@@ -205,7 +205,9 @@ As respostas são desenhadas na tela; basta pedir ("resolva passo a passo", "mos
 | Fórmulas | `$…$`, `$$…$$`, `\( … \)`, `\[ … \]`, `\begin{align}`, ```` ```math ```` | KaTeX, com passo a passo alinhado, `\boxed{}` e química `\ce{}` |
 | Gráficos de dados | ```` ```grafico ```` com JSON: `{"tipo":"barra","rotulos":[…],"series":[{"nome":"…","dados":[…]}]}` | linha, barras, área, pizza, rosca, dispersão, radar; baixar PNG |
 | Gráficos de funções | ```` ```grafico ```` com `{"tipo":"funcao","funcoes":["x^2-5*x+6"],"intervalo":[0,5],"pontos":[{"x":2,"y":0,"nome":"raiz"}]}` | curvas, assíntotas, raízes e vértices marcados |
-| Diagramas | ```` ```mermaid ```` | fluxogramas, sequências, linhas do tempo; baixar SVG |
+| Diagramas | ```` ```mermaid ```` | fluxogramas, sequências, linhas do tempo, com tema claro; baixar SVG e PNG |
+| Mapas mentais | artefato `tipo: mapa` (ou `mindmap` em Mermaid) | páginas com centro, cartões com referência, dica e fonte; baixar PDF, PNG, PowerPoint, SVG |
+| Infográficos | artefato `tipo: infografico` | números em destaque, etapas, cartões e fonte; baixar PDF, PNG, HTML |
 | Figuras técnicas | ```` ```svg ```` | desenho como imagem (scripts nunca rodam); baixar SVG |
 | Imagens | `![descrição](endereço)` | clique para ampliar; no modo Agente, arquivos da pasta (ex.: gráficos do matplotlib) |
 
@@ -256,6 +258,23 @@ Em **⌘K → Assistentes e skills** (ou no atalho da barra lateral) você cria 
 - **Pesquisa profunda**: botão na caixa de mensagem. Pesquisa e lê várias fontes e entrega um relatório com citações. Leva alguns minutos.
 - **Conectores (MCP)**: Configurações → Conectores (só administradores; só com o ChatGPT). Cadastre Notion ou outro servidor MCP e ligue o botão "Conectores" na mensagem. Dê ao serviço só as permissões necessárias.
 - **Imagens**: `/imagem descrição`. Escolha o provedor (com chave de API) e o modelo em Configurações → Geral.
+
+## Vozes (v5.2)
+
+Em **Personalização → Voz** escolha o motor, a voz (com botão para ouvir cada uma), o jeito de falar e a velocidade:
+
+| Motor | Como funciona |
+| --- | --- |
+| Google Gemini | 30 vozes neurais e 7 jeitos de falar; usa a chave do Google AI Studio já cadastrada (o texto vai para o Google) |
+| Voz por API | provedor e modelo escolhidos pelo administrador em Configurações → Geral → Voz neural (OpenAI e compatíveis) |
+| Vozes do Mac | geradas pelo Mac onde o Casa GPT roda, sem internet; tocam em qualquer aparelho |
+| Navegador | voz do próprio aparelho; nada sai dele |
+
+O modo **Automático** usa a melhor disponível (Gemini → API → Mac → navegador).
+
+## PDF
+
+Documentos, apresentações, planilhas, mapas mentais e infográficos baixam como PDF gerado pelo Chrome, Edge, Brave ou Chromium instalado no computador do servidor (`CASA_CHROME` indica outro caminho). O HTML é limpo antes e o Chrome roda sem rede. Sem navegador instalado, abre a janela de impressão.
 
 ## Voz, uso e agendamentos (v4.3)
 

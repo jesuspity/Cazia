@@ -16,7 +16,8 @@ import { usageReport } from './lib/usage.js';
 import { healthMap, recordHealth, startTest, testJob } from './lib/health.js';
 import { withRecovery, errorHint, failureKind } from './lib/recovery.js';
 import { logError, readErrors, summarizeErrors, clearErrors, ERROR_LOG } from './lib/errorlog.js';
-import { synthesize, ttsConfig } from './lib/tts.js';
+import { synthesize, ttsConfig, voiceCatalog } from './lib/tts.js';
+import { findChrome, htmlToPdf } from './lib/pdf.js';
 import { INTERNAL_SECRET, listSchedules, createSchedule, updateSchedule, deleteSchedule, runNow, startScheduler } from './lib/schedules.js';
 import { listConnectors, createConnector, updateConnector, deleteConnector, testConnector, enabledConnectors, CONNECTOR_PRESETS } from './lib/connectors.js';
 import { listSkills, createSkill, updateSkill, deleteSkill, importSkills, listAssistants, getAssistant, createAssistant, updateAssistant, deleteAssistant, listTemplates, installTemplate, buildSkillContext } from './lib/skills.js';
@@ -89,7 +90,9 @@ app.use((req, res, next) => {
   next();
 });
 
-app.use(express.json({ limit: '4mb' }));
+const jsonSmall = express.json({ limit: '4mb' });
+const jsonLarge = express.json({ limit: '13mb' });
+app.use((req, res, next) => (req.path === '/api/export/pdf' ? jsonLarge : jsonSmall)(req, res, next));
 
 app.get('/api/ping', (_req, res) => res.json({ app: 'casa-gpt', version: VERSION }));
 
@@ -161,15 +164,37 @@ app.get('/api/images/config', userRoute(() => { const c = imageConfig(); return 
 
 // ---------- Voz neural (síntese de fala) ----------
 app.get('/api/tts/config', userRoute(() => { const c = ttsConfig(); return { ready: c.ready, reason: c.reason || '', provider: c.provider?.name || '', model: c.model || '', voice: c.voice || '' }; }));
+app.get('/api/tts/voices', (req, res) => { voiceCatalog().then(c => res.json(c)).catch(e => res.status(500).json({ error: e.message })); });
 app.post('/api/tts', async (req, res) => {
   try {
     const controller = new AbortController();
     res.on('close', () => { if (!res.writableFinished) controller.abort(); });
-    const { buffer, mime } = await synthesize(req.body?.text, { signal: controller.signal });
+    const b = req.body || {};
+    const { buffer, mime } = await synthesize(b.text, { engine: String(b.engine || 'auto'), voice: String(b.voice || '').slice(0, 80), style: String(b.style || 'natural').slice(0, 20), signal: controller.signal });
     res.setHeader('Content-Type', mime);
     res.setHeader('Cache-Control', 'no-store');
     res.send(buffer);
   } catch (error) { if (!res.headersSent) res.status(error.status || 500).json({ error: error.message }); }
+});
+
+// ---------- PDF dos artefatos (Chrome em segundo plano, sem scripts e sem rede) ----------
+const pdfBusy = new Set();
+app.get('/api/export/pdf', userRoute(() => ({ available: Boolean(findChrome()) })));
+app.post('/api/export/pdf', async (req, res) => {
+  const who = req.user.username;
+  if (pdfBusy.has(who)) return res.status(429).json({ error: 'Já estou gerando um PDF para você; aguarde.' });
+  pdfBusy.add(who);
+  try {
+    const pdf = await htmlToPdf(String(req.body?.html || ''));
+    const name = String(req.body?.filename || 'documento.pdf').replace(/[^\p{L}\p{N} ._-]/gu, '').slice(0, 80) || 'documento.pdf';
+    res.setHeader('Content-Type', 'application/pdf');
+    res.setHeader('Content-Disposition', `attachment; filename*=UTF-8''${encodeURIComponent(name)}`);
+    res.setHeader('Cache-Control', 'no-store');
+    res.send(pdf);
+  } catch (error) {
+    if ((error.status || 500) >= 500 && error.status !== 501) logError({ kind: 'servidor', user: who, message: `PDF: ${error.message}` });
+    res.status(error.status || 500).json({ error: error.message });
+  } finally { pdfBusy.delete(who); }
 });
 
 // ---------- Uso e custo ----------

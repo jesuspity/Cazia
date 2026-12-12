@@ -1,39 +1,76 @@
 import React, { useEffect, useState } from 'react';
-import { AudioLines, Brain, Check, Pencil, Plus, Trash2, UserRound, X } from 'lucide-react';
+import { AudioLines, Brain, Check, Pencil, Play, Plus, Square, Trash2, UserRound, X } from 'lucide-react';
 import { Dialog } from './common.jsx';
 import { api } from './api.js';
-import { getVoicePrefs, setVoicePrefs, listBrowserVoices, loadNeuralStatus, speak, stopSpeaking, speechSupported } from './speech.js';
+import { activeEngine, getVoicePrefs, setVoicePrefs, listBrowserVoices, loadVoiceCatalog, speak, stopSpeaking, speechSupported } from './speech.js';
 
 function VoiceTab() {
   const [prefs, setPrefs] = useState(getVoicePrefs());
-  const [neural, setNeural] = useState(null);
+  const [catalog, setCatalog] = useState(null);
   const [voices, setVoices] = useState(listBrowserVoices());
+  const [playing, setPlaying] = useState('');
   useEffect(() => {
-    loadNeuralStatus(true).then(setNeural);
+    loadVoiceCatalog(true).then(setCatalog);
     if (speechSupported) { const update = () => setVoices(listBrowserVoices()); window.speechSynthesis.addEventListener?.('voiceschanged', update); return () => window.speechSynthesis.removeEventListener?.('voiceschanged', update); }
     return undefined;
   }, []);
   const set = patch => setPrefs(setVoicePrefs(patch));
-  const sample = 'Olá! Esta é a voz que vai ler as respostas. Se ela soar robótica, tente outra voz ou ative a voz neural.';
+  const sample = 'Olá! Esta é a voz que vai ler as respostas do Casa GPT. Posso explicar com calma, resumir um documento ou ler um texto inteiro para você.';
+  const engines = catalog?.engines || [];
+  const current = activeEngine(prefs);
+  const engine = engines.find(e => e.id === current);
+  const pickVoice = id => set({ voices: { ...prefs.voices, [current]: id } });
+  const chosenVoice = prefs.voices[current] || engine?.defaultVoice || (current === 'gemini' ? 'Kore' : engine?.voices?.[0]?.id || '');
+  const listen = id => {
+    const next = setVoicePrefs({ voices: { ...prefs.voices, [current]: id } });
+    setPrefs(next); setPlaying(id);
+    speak(`Olá, eu sou a voz ${engine?.voices?.find(v => v.id === id)?.name || id}. É assim que vou ler as respostas.`, { onEnd: () => setPlaying(''), onFallback: m => window.alert(`A voz falhou (${m}); usei a do navegador.`) });
+  };
   return (
     <div className="voice-tab">
       <label className="field"><span>Motor de voz</span>
         <select className="text-input" value={prefs.engine} onChange={e => set({ engine: e.target.value })}>
-          <option value="auto">Automático (neural se estiver configurada, senão a do navegador)</option>
-          <option value="neural">Voz neural (API)</option>
-          <option value="browser">Voz do navegador (offline, nada sai do computador)</option>
+          <option value="auto">Automático (a melhor disponível{catalog ? `: ${engines.find(e => e.id === catalog.auto)?.name || 'voz do navegador'}` : ''})</option>
+          {engines.map(e => <option key={e.id} value={e.id} disabled={!e.ready}>{e.name}{e.ready ? '' : ' (indisponível)'}</option>)}
+          <option value="browser">Voz do navegador (offline, nada sai do aparelho)</option>
         </select>
-        <small className="muted">{neural?.ready ? `Voz neural pronta: ${neural.provider} · ${neural.model} · ${neural.voice}.` : `Voz neural não configurada. ${neural?.reason || 'O administrador define em Configurações → Geral → Voz neural.'}`}</small>
+        <small className="muted">{engine ? `${engine.note} ` : ''}{prefs.engine !== 'auto' && prefs.engine !== 'browser' && current === 'browser' ? `Este motor não está disponível agora (${engines.find(e => e.id === prefs.engine)?.reason || 'sem configuração'}); usarei a voz do navegador.` : ''}</small>
       </label>
-      <label className="field"><span>Voz do navegador</span>
-        <select className="text-input" value={prefs.voice} onChange={e => set({ voice: e.target.value })} disabled={!speechSupported}>
-          <option value="">Melhor disponível (automático)</option>
-          {voices.map(v => <option key={v.name} value={v.name}>{v.name} ({v.lang}){v.score >= 130 ? ' ★ natural' : ''}</option>)}
-        </select>
-        <small className="muted">Dica: no Edge, as vozes “Natural” são bem melhores; no Mac, baixe vozes “Premium” ou “Aprimorada” em Ajustes do Sistema → Acessibilidade → Conteúdo falado → Voz do sistema → Gerenciar vozes.</small>
-      </label>
+
+      {engine && (
+        <div className="field"><span>Voz ({engine.voices.length})</span>
+          <div className="voice-scroll"><div className="voice-grid">
+            {engine.voices.map(v => (
+              <div key={v.id} className={`voice-card ${chosenVoice === v.id ? 'on' : ''}`}>
+                <button type="button" className="voice-pick" onClick={() => pickVoice(v.id)} title="Usar esta voz">
+                  <strong>{v.name}</strong><small>{[v.gender === 'f' ? 'feminina' : v.gender === 'm' ? 'masculina' : '', v.desc].filter(Boolean).join(' · ')}</small>
+                </button>
+                <button type="button" className="icon-button small" onClick={() => (playing === v.id ? (stopSpeaking(), setPlaying('')) : listen(v.id))} title={playing === v.id ? 'Parar' : 'Ouvir esta voz'}>{playing === v.id ? <Square size={13} /> : <Play size={13} />}</button>
+              </div>
+            ))}
+          </div></div>
+        </div>
+      )}
+
+      {engine?.styles && catalog?.styles?.length > 0 && (
+        <div className="field"><span>Jeito de falar</span>
+          <div className="chip-row">
+            {catalog.styles.map(st => <button key={st.id} type="button" className={`chip ${prefs.style === st.id ? 'on' : ''}`} onClick={() => set({ style: st.id })}>{st.name}</button>)}
+          </div>
+        </div>
+      )}
+
+      {current === 'browser' && (
+        <label className="field"><span>Voz do navegador</span>
+          <select className="text-input" value={prefs.voice} onChange={e => set({ voice: e.target.value })} disabled={!speechSupported}>
+            <option value="">Melhor disponível (automático)</option>
+            {voices.map(v => <option key={v.name} value={v.name}>{v.name} ({v.lang}){v.score >= 130 ? ' ★ natural' : ''}</option>)}
+          </select>
+          <small className="muted">Dica: no Edge, as vozes “Natural” são bem melhores; no Mac, baixe vozes “Premium” ou “Aprimorada” em Ajustes do Sistema → Acessibilidade → Conteúdo falado → Voz do sistema → Gerenciar vozes.</small>
+        </label>
+      )}
       <label className="field"><span>Velocidade: {Number(prefs.rate).toFixed(2)}×</span><input type="range" min="0.7" max="1.6" step="0.05" value={prefs.rate} onChange={e => set({ rate: Number(e.target.value) })} /></label>
-      <div className="lib-actions"><button className="primary-button" onClick={() => speak(sample, { onFallback: m => window.alert(`A voz neural falhou (${m}); usei a do navegador.`) })}>Ouvir exemplo</button> <button className="secondary-button" onClick={stopSpeaking}>Parar</button></div>
+      <div className="lib-actions"><button className="primary-button" onClick={() => speak(sample, { onFallback: m => window.alert(`A voz falhou (${m}); usei a do navegador.`) })}>Ouvir exemplo</button> <button className="secondary-button" onClick={() => { stopSpeaking(); setPlaying(''); }}>Parar</button></div>
     </div>
   );
 }

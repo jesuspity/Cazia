@@ -6,7 +6,7 @@ import { ChartBlock, MermaidBlock, SvgBlock } from './RichBlocks.jsx';
 import { ARTIFACT_TYPES, artifactFilename, slugify } from './artifacts.js';
 import { TYPE_ICONS } from './artifactIcons.js';
 import { THEMES, themeKey } from './artifactThemes.js';
-import { DocEditor, HtmlTextEditor, SheetGrid, SlideDeck, SlidesEditor, ThemedDoc } from './ArtifactViews.jsx';
+import { DocEditor, HtmlTextEditor, InfographicView, MindmapView, SheetGrid, SlideDeck, SlidesEditor, ThemedDoc } from './ArtifactViews.jsx';
 import { splitSlides } from './richtext.js';
 import { parseSheet } from './sheet.js';
 
@@ -26,14 +26,16 @@ export function buildSrcDoc(html) {
 }
 
 const fenceFor = text => '`'.repeat(Math.max(3, ...(String(text).match(/`+/g) || []).map(m => m.length + 1)));
-const VISUAL_EDIT = new Set(['documento', 'apresentacao', 'planilha', 'html']);
-const THEMED = new Set(['documento', 'apresentacao', 'planilha']);
+const VISUAL_EDIT = new Set(['documento', 'apresentacao', 'planilha', 'html', 'infografico']);
+const THEMED = new Set(['documento', 'apresentacao', 'planilha', 'mapa', 'infografico']);
 
 // Formatos de download por tipo.
 const FORMATS = {
   documento: [['docx', 'Word (.docx)'], ['pdf', 'PDF'], ['html', 'Página HTML'], ['png', 'Imagem (.png)'], ['md', 'Markdown (.md)']],
   apresentacao: [['pptx', 'PowerPoint (.pptx)'], ['pdf', 'PDF (um slide por página)'], ['html', 'Página HTML (apresentável)'], ['png', 'Imagem do slide atual (.png)'], ['md', 'Markdown (.md)']],
   planilha: [['xlsx', 'Excel (.xlsx)'], ['csv', 'CSV'], ['pdf', 'PDF'], ['html', 'Página HTML'], ['png', 'Imagem (.png)']],
+  mapa: [['pdf', 'PDF (todas as páginas)'], ['png', 'Imagem (.png; várias páginas vão num .zip)'], ['pptx', 'PowerPoint (.pptx)'], ['svg', 'SVG (página atual)'], ['html', 'Página HTML'], ['md', 'Markdown (.md)']],
+  infografico: [['pdf', 'PDF'], ['png', 'Imagem (.png)'], ['html', 'Página HTML'], ['md', 'Markdown (.md)']],
   html: [['html', 'Página HTML'], ['pdf', 'PDF'], ['png', 'Imagem (.png)']],
   svg: [['svg', 'SVG'], ['png', 'Imagem (.png)']],
   mermaid: [['svg', 'SVG'], ['png', 'Imagem (.png)'], ['mmd', 'Mermaid (.mmd)']],
@@ -49,6 +51,8 @@ function Preview({ artifact, content, theme, slide, onSlide, viewRef, frameRef }
   if (artifact.type === 'documento') return <ThemedDoc ref={viewRef} content={content} theme={theme} />;
   if (artifact.type === 'apresentacao') return <SlideDeck ref={viewRef} content={content} theme={theme} index={slide} onIndex={onSlide} />;
   if (artifact.type === 'planilha') return <SheetGrid ref={viewRef} content={content} theme={theme} editable={false} />;
+  if (artifact.type === 'mapa') return <MindmapView ref={viewRef} content={content} theme={theme} eyebrow={artifact.title} index={slide} onIndex={onSlide} />;
+  if (artifact.type === 'infografico') return <InfographicView ref={viewRef} content={content} theme={theme} />;
   const body = artifact.type === 'svg' ? <SvgBlock code={content} closed />
     : artifact.type === 'mermaid' ? <MermaidBlock code={content} closed />
       : artifact.type === 'grafico' ? <ChartBlock code={content} closed />
@@ -224,7 +228,18 @@ export default function ArtifactPanel({ artifacts, activeId, live, sending, onSe
       else if (format === 'docx') await x.exportDocx(`${base}.docx`, artifact.title, content, theme);
       else if (format === 'pptx') await x.exportPptx(`${base}.pptx`, artifact.title, splitSlides(content), theme);
       else if (format === 'xlsx') await x.exportXlsx(`${base}.xlsx`, artifact.title, parseSheet(content), theme);
-      else if (format === 'html') {
+      else if (type === 'mapa' && ['pdf', 'png', 'pptx', 'svg', 'html'].includes(format)) {
+        const pages = x.mindmapPages(content, theme, artifact.title);
+        if (format === 'pdf') { if (!(await x.downloadPdf(`${base}.pdf`, x.mindmapExportHtml(artifact.title, content, theme, artifact.title)))) notify?.('Na janela de impressão, escolha “Salvar como PDF”.'); }
+        else if (format === 'png') await x.exportMindmapImages(base, pages);
+        else if (format === 'pptx') await x.exportMindmapPptx(`${base}.pptx`, artifact.title, pages);
+        else if (format === 'svg') { const p = pages[Math.min(slide, pages.length - 1)]; x.saveText(`${base}${pages.length > 1 ? `-${slide + 1}` : ''}.svg`, p.svg, 'image/svg+xml'); }
+        else x.saveText(`${base}.html`, x.mindmapExportHtml(artifact.title, content, theme, artifact.title), 'text/html');
+      } else if (type === 'infografico' && ['pdf', 'html'].includes(format)) {
+        const html = x.infoHtml(artifact.title, content, theme);
+        if (format === 'html') x.saveText(`${base}.html`, html, 'text/html');
+        else if (!(await x.downloadPdf(`${base}.pdf`, html))) notify?.('Na janela de impressão, escolha “Salvar como PDF”.');
+      } else if (format === 'html') {
         const html = type === 'documento' ? x.docHtml(artifact.title, content, theme) : type === 'apresentacao' ? x.slidesHtml(artifact.title, splitSlides(content), theme) : x.sheetHtml(artifact.title, parseSheet(content), theme);
         x.saveText(`${base}.html`, html, 'text/html');
       } else if (format === 'pdf') {
@@ -233,9 +248,9 @@ export default function ArtifactPanel({ artifacts, activeId, live, sending, onSe
           frameRef.current?.contentWindow?.postMessage({ type: 'casa-print' }, '*');
         } else {
           const html = type === 'documento' ? x.docHtml(artifact.title, content, theme) : type === 'apresentacao' ? x.slidesHtml(artifact.title, splitSlides(content), theme, { print: true }) : x.sheetHtml(artifact.title, parseSheet(content), theme);
-          x.printHtml(html);
+          if (!(await x.downloadPdf(`${base}.pdf`, html))) notify?.('Na janela de impressão, escolha “Salvar como PDF”.');
         }
-        notify?.('Na janela de impressão, escolha “Salvar como PDF”.');
+        if (type === 'html') notify?.('Na janela de impressão, escolha “Salvar como PDF”.');
       } else if (format === 'png') {
         if (type === 'svg') await x.svgToPng(content, `${base}.png`);
         else if (type === 'html') {
@@ -265,6 +280,7 @@ export default function ArtifactPanel({ artifacts, activeId, live, sending, onSe
     if (artifact.type === 'documento') return <DocEditor ref={editorRef} content={draft} theme={theme} />;
     if (artifact.type === 'apresentacao') return <SlidesEditor ref={editorRef} content={draft} theme={theme} index={slide} onIndex={setSlide} />;
     if (artifact.type === 'planilha') return <SheetGrid ref={editorRef} content={draft} theme={theme} editable />;
+    if (artifact.type === 'infografico') return <DocEditor ref={editorRef} content={draft} theme={theme} />;
     if (artifact.type === 'html') return <HtmlTextEditor ref={editorRef} content={draft} buildSrcDoc={buildSrcDoc} />;
     return null;
   };

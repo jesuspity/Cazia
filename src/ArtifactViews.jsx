@@ -7,8 +7,10 @@ import {
 } from 'lucide-react';
 import MarkdownMessage from './MarkdownMessage.jsx';
 import { docCss, slideCss, sheetCss, themeOf } from './artifactThemes.js';
-import { htmlToMarkdown, joinSlides, markdownToHtml, slideKind, splitSlides } from './richtext.js';
+import { htmlToMarkdown, joinSlides, markdownToHtml, slideDensity, slideKind, splitSlides } from './richtext.js';
 import { colName, evaluateSheet, formatValue, parseSheet, toCsv } from './sheet.js';
+import { canvasMeasure, renderMindmap } from './mindmap.js';
+import { infoCss, infographicHtml } from './infographic.js';
 
 // ---------------- Documento ----------------
 export const ThemedDoc = forwardRef(function ThemedDoc({ content, theme }, ref) {
@@ -46,7 +48,7 @@ export const SlideDeck = forwardRef(function SlideDeck({ content, theme, index, 
   }, [presenting, current, slides.length, onIndex]);
   const renderSlide = (md, i, extra = {}) => {
     const kind = slideKind(md, i);
-    return <section {...extra} className={`casa-slide ${kind === 'title' ? 'title-slide' : kind === 'section' ? 'section-slide' : ''}`}><MarkdownMessage content={md} /></section>;
+    return <section {...extra} className={`casa-slide ${kind === 'title' ? 'title-slide' : kind === 'section' ? 'section-slide' : slideDensity(md)}`}><MarkdownMessage content={md} /></section>;
   };
   if (!slides.length) return <div className="artifact-empty">Apresentação vazia.</div>;
   return (
@@ -68,6 +70,41 @@ export const SlideDeck = forwardRef(function SlideDeck({ content, theme, index, 
           </button>
         ))}
       </div>
+    </div>
+  );
+});
+
+// ---------------- Mapa mental ----------------
+/** Páginas do mapa (SVG gerado pelo próprio Casa GPT, com texto escapado). */
+export const MindmapView = forwardRef(function MindmapView({ content, theme, eyebrow, index = 0, onIndex }, ref) {
+  const pages = useMemo(() => renderMindmap(content, { theme, eyebrow, measure: canvasMeasure }), [content, theme, eyebrow]);
+  const current = Math.min(index, pages.length - 1);
+  const pageRef = useRef(null);
+  useImperativeHandle(ref, () => ({ pages: () => pages, current: () => current, element: () => pageRef.current }), [pages, current]);
+  const go = i => onIndex?.(Math.max(0, Math.min(pages.length - 1, i)));
+  return (
+    <div className="mindmap-view">
+      {pages.length > 1 && (
+        <div className="deck-bar mindmap-bar">
+          <button className="icon-button small" disabled={current === 0} onClick={() => go(current - 1)} aria-label="Página anterior"><ChevronLeft size={15} /></button>
+          <span>Página {current + 1} de {pages.length}</span>
+          <button className="icon-button small" disabled={current >= pages.length - 1} onClick={() => go(current + 1)} aria-label="Próxima página"><ChevronRight size={15} /></button>
+          <span className="mindmap-tabs">{pages.map((p, i) => <button key={i} className={i === current ? 'on' : ''} onClick={() => go(i)} title={p.page.title}>{i + 1}</button>)}</span>
+        </div>
+      )}
+      <div className="mindmap-page" ref={pageRef} dangerouslySetInnerHTML={{ __html: pages[current]?.svg || '' }} />
+    </div>
+  );
+});
+
+// ---------------- Infográfico ----------------
+export const InfographicView = forwardRef(function InfographicView({ content, theme }, ref) {
+  const t = themeOf(theme);
+  const html = useMemo(() => infographicHtml(content), [content]);
+  return (
+    <div className="artifact-paper-wrap">
+      <style>{infoCss(t, '.artifact-info .casa-info')}</style>
+      <div className="artifact-info" ref={ref}><div className="casa-info" dangerouslySetInnerHTML={{ __html: html }} /></div>
     </div>
   );
 });

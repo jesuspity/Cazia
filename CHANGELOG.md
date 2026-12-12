@@ -1,5 +1,35 @@
 # Histórico de versões
 
+## 5.2.0 — mapas mentais e infográficos no nível do ChatGPT, PDF de verdade, vozes neurais
+
+**Respostas mais completas**
+- Instrução de qualidade enviada a todos os modelos: resposta completa e de especialista, sem inventar; em leis, cada inciso e parágrafo com a citação e a redação vigente; material de estudo ou trabalho vira artefato; revisão antes de responder. Com o mesmo modelo (GPT-6 Luna, esforço muito alto), "Crie um mapa mental do art. 37 da Constituição" passou de um diagrama Mermaid com rótulos curtos a um mapa de 7 páginas com 33 cartões, cada um com o inciso ou § de origem.
+
+**Mapa mental** (novo artefato `mapa`)
+- Desenho próprio, no estilo dos mapas do ChatGPT: centro, cartões coloridos com título, referência (inciso/§) e tópicos com negrito, linha de dica e rodapé com a fonte; uma página por ramo, com cores diferentes por página.
+- Baixar em PDF (uma página por folha, do tamanho do mapa), PNG em alta resolução (zip quando há várias páginas), PowerPoint (uma página por slide), SVG e HTML.
+- Mapas em Mermaid (`mindmap`) também passam a usar esse desenho.
+
+**Infográfico** (novo artefato `infografico`)
+- Faixa de título, blocos de números em destaque, etapas numeradas, citação em faixa, cartões e fonte; temas de cores; baixar em PDF, PNG e HTML; edição visual.
+
+**PDF de verdade**
+- Documentos, apresentações, planilhas, mapas e infográficos baixam como arquivo PDF gerado no servidor pelo Chrome/Edge do computador (texto selecionável, cores e páginas certas), sem a janela de impressão. Por segurança, o HTML é limpo antes (sem scripts, sem endereços externos e com a rede do Chrome bloqueada). Sem Chrome, volta à janela de impressão.
+
+**Diagramas e slides**
+- Diagramas Mermaid com tema claro, rótulos curtos e quebra de linha; o SVG baixado agora abre em qualquer programa (antes saía inválido por causa de `<br>`).
+- Slides ajustam o tamanho da letra à quantidade de texto (menos espaço vazio, sem estourar).
+- Planilhas: a IA coloca aspas em textos com vírgula e confere as linhas das fórmulas.
+
+**Vozes**
+- **30 vozes neurais do Google Gemini** (usa a chave do Google AI Studio já cadastrada), com descrição e botão para ouvir cada uma, e **7 jeitos de falar** (natural, calmo, animado, professor, narrador, jornalista, amigo).
+- **Vozes do Mac** (Luciana, Eddy, Flo, Joana…) geradas pelo computador onde o Casa GPT roda, sem internet, tocando em qualquer aparelho.
+- Continua havendo a voz por API (OpenAI e compatíveis) e a do navegador. Em Personalização → Voz: motor, voz, jeito de falar e velocidade; o modo automático escolhe a melhor disponível. A primeira frase é gerada separada, para a leitura começar mais rápido.
+
+**Outros**
+- Nomes de arquivo baixados não terminam mais com hífen cortado.
+- Testes: 83 no total.
+
 ## 5.1.0 — artefatos editáveis e formatados, recuperação de erros e registro de erros
 
 **Erros de modelos**

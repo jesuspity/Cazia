@@ -73,6 +73,11 @@ ${scope}.title-slide::after { background: rgba(255,255,255,.5); }
 ${scope}.title-slide h1 { color: #fff; font-size: 6cqw; margin-bottom: 2cqw; }
 ${scope}.title-slide p, ${scope}.title-slide strong { color: rgba(255,255,255,.9); font-size: 2.8cqw; }
 ${scope}.title-slide h2, ${scope}.title-slide h3 { color: rgba(255,255,255,.88); font-size: 3cqw; font-weight: 500; margin: 0 0 1cqw; }
+${scope}.sparse p, ${scope}.sparse li, ${scope}.sparse td, ${scope}.sparse th, ${scope}.sparse blockquote { font-size: 2.85cqw; }
+${scope}.sparse li { margin: 1.2cqw 0; }
+${scope}.sparse h2 { margin-bottom: 3.6cqw; }
+${scope}.dense p, ${scope}.dense li, ${scope}.dense td, ${scope}.dense th, ${scope}.dense blockquote { font-size: 1.95cqw; }
+${scope}.dense li { margin: .35cqw 0; }
 ${scope}.section-slide { justify-content: center; background: ${t.soft}; }
 ${scope}.section-slide h1, ${scope}.section-slide h2 { font-size: 5.4cqw; }
 `;

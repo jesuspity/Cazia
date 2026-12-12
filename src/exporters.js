@@ -2,8 +2,11 @@
 // Word (.docx), PowerPoint (.pptx), Excel (.xlsx), PDF (pela impressão do navegador), HTML e imagem (PNG).
 // Carregado só quando o usuário pede um download (as bibliotecas são grandes).
 import { docCss, slideCss, sheetCss, themeOf } from './artifactThemes.js';
-import { markdownToHtml, markdownTokens, slideKind } from './richtext.js';
+import { markdownToHtml, markdownTokens, slideDensity, slideKind } from './richtext.js';
 import { evaluateSheet, excelFormula, formatValue, toNumber, colName } from './sheet.js';
+import { canvasMeasure, mindmapHtml, renderMindmap } from './mindmap.js';
+import { infoCss, infographicHtml } from './infographic.js';
+import { apiBlob } from './api.js';
 
 const escapeHtml = s => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 
@@ -41,20 +44,77 @@ export async function elementToPng(element, filename, { width = 1600 } = {}) {
   saveBlob(filename, blob);
 }
 
-/** SVG (texto) → PNG. */
-export async function svgToPng(svgText, filename) {
+/** SVG (texto) → PNG (Blob). */
+export async function svgToPngBlob(svgText, { width = 1600 } = {}) {
   const blob = new Blob([svgText], { type: 'image/svg+xml' });
   const url = URL.createObjectURL(blob);
   try {
     const img = await new Promise((resolve, reject) => { const i = new Image(); i.onload = () => resolve(i); i.onerror = () => reject(new Error('SVG inválido.')); i.src = url; });
-    const scale = Math.max(1, 1600 / (img.width || 800));
+    const scale = Math.max(1, width / (img.width || 800));
     const canvas = document.createElement('canvas');
     canvas.width = Math.round((img.width || 800) * scale); canvas.height = Math.round((img.height || 600) * scale);
     const ctx = canvas.getContext('2d');
     ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, canvas.width, canvas.height);
     ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
-    await new Promise(resolve => canvas.toBlob(b => { saveBlob(filename, b); resolve(); }, 'image/png'));
+    return await new Promise((resolve, reject) => canvas.toBlob(b => (b ? resolve(b) : reject(new Error('Não consegui gerar a imagem.'))), 'image/png'));
   } finally { URL.revokeObjectURL(url); }
+}
+export async function svgToPng(svgText, filename, opts) { saveBlob(filename, await svgToPngBlob(svgText, opts)); }
+
+/**
+ * PDF de verdade, gerado no computador do Casa GPT (Chrome em segundo plano), com o HTML já formatado.
+ * Sem Chrome no servidor, abre a janela de impressão do navegador. Devolve true se baixou o arquivo.
+ */
+export async function downloadPdf(filename, html) {
+  try {
+    const blob = await apiBlob('/export/pdf', { json: { html, filename } });
+    if (blob.type && !blob.type.includes('pdf')) throw new Error('resposta inesperada');
+    saveBlob(filename, blob);
+    return true;
+  } catch {
+    printHtml(html);
+    return false;
+  }
+}
+
+// ---------- Mapa mental ----------
+export const mindmapPages = (md, theme, eyebrow) => renderMindmap(md, { theme, eyebrow, measure: canvasMeasure });
+export const mindmapExportHtml = (title, md, theme, eyebrow) => mindmapHtml(title, mindmapPages(md, theme, eyebrow));
+
+/** Todas as páginas em PNG, num .zip (ou um PNG só, se houver uma página). */
+export async function exportMindmapImages(base, pages) {
+  if (pages.length === 1) { saveBlob(`${base}.png`, await svgToPngBlob(pages[0].svg, { width: 2800 })); return; }
+  const { default: JSZip } = await import('jszip');
+  const zip = new JSZip();
+  for (const [i, p] of pages.entries()) zip.file(`${base}-${String(i + 1).padStart(2, '0')}.png`, await svgToPngBlob(p.svg, { width: 2800 }));
+  saveBlob(`${base}-imagens.zip`, await zip.generateAsync({ type: 'blob' }));
+}
+
+/** PowerPoint: uma página do mapa por slide (imagem em alta resolução, centralizada). */
+export async function exportMindmapPptx(filename, title, pages) {
+  const { default: PptxGenJS } = await import('pptxgenjs');
+  const pptx = new PptxGenJS();
+  pptx.layout = 'LAYOUT_WIDE';
+  pptx.title = title;
+  const W = 13.333, H = 7.5, pad = 0.15;
+  for (const p of pages) {
+    const blob = await svgToPngBlob(p.svg, { width: 2800 });
+    const data = await new Promise(resolve => { const r = new FileReader(); r.onload = () => resolve(r.result); r.readAsDataURL(blob); });
+    const scale = Math.min((W - 2 * pad) / p.width, (H - 2 * pad) / p.height);
+    const w = p.width * scale, h = p.height * scale;
+    pptx.addSlide().addImage({ data, x: (W - w) / 2, y: (H - h) / 2, w, h });
+  }
+  saveBlob(filename, await pptx.write({ outputType: 'blob' }));
+}
+
+// ---------- Infográfico ----------
+export function infoHtml(title, md, theme) {
+  const t = themeOf(theme);
+  return `<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${escapeHtml(title)}</title>
+<style>body{margin:0;background:#eef0f3;padding:28px}.casa-info{padding:26px;border-radius:8px;box-shadow:0 4px 24px rgba(0,0,0,.08)}
+${infoCss(t)}
+@page{size:A4;margin:10mm}@media print{body{background:#fff;padding:0}.casa-info{box-shadow:none;padding:0;max-width:none}section,.ig-stat,.ig-steps li{break-inside:avoid}*{-webkit-print-color-adjust:exact;print-color-adjust:exact}}</style></head>
+<body><div class="casa-info">${infographicHtml(md)}</div></body></html>`;
 }
 
 // ---------- Documento ----------
@@ -154,7 +214,7 @@ export function slidesHtml(title, slides, theme, { print = false } = {}) {
   const t = themeOf(theme);
   const items = slides.map((md, i) => {
     const kind = slideKind(md, i);
-    return `<section class="casa-slide ${kind === 'title' ? 'title-slide' : kind === 'section' ? 'section-slide' : ''}">${markdownToHtml(md)}<span class="num">${i + 1}</span></section>`;
+    return `<section class="casa-slide ${kind === 'title' ? 'title-slide' : kind === 'section' ? 'section-slide' : slideDensity(md)}">${markdownToHtml(md)}<span class="num">${i + 1}</span></section>`;
   }).join('\n');
   const nav = print ? '' : `<script>
 const s=[...document.querySelectorAll('.casa-slide')];let i=0;const show=n=>{i=Math.max(0,Math.min(s.length-1,n));s.forEach((e,k)=>e.style.display=k===i?'flex':'none');};

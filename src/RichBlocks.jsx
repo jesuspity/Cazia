@@ -7,6 +7,7 @@ import { AlertCircle, BarChart3, Check, Code2, Copy, Download, ExternalLink, Ima
 import { parseChartSpec, sampleFunctions, PALETTE } from './chartSpec.js';
 import { KATEX_OPTIONS } from './mathText.js';
 import { fileUrl } from './api.js';
+import { canvasMeasure, isMermaidMindmap, renderMindmap } from './mindmap.js';
 
 function useTheme() {
   const read = () => document.documentElement.dataset.theme || 'dark';
@@ -258,8 +259,42 @@ export function ChartBlock({ code, closed }) {
 
 let mermaidQueue = Promise.resolve();
 
+/** SVG do Mermaid → XML válido (o HTML dos rótulos traz <br> sem fechar, o que estraga o arquivo .svg). */
+export function mermaidSvgFile(svgHtml) {
+  const doc = new DOMParser().parseFromString(`<!DOCTYPE html><body>${svgHtml}</body>`, 'text/html');
+  const svg = doc.querySelector('svg');
+  if (!svg) return svgHtml;
+  svg.setAttribute('xmlns', 'http://www.w3.org/2000/svg');
+  if (!svg.getAttribute('style')?.includes('background')) svg.setAttribute('style', `${svg.getAttribute('style') || ''};background:#ffffff`);
+  return `<?xml version="1.0" encoding="UTF-8"?>\n${new XMLSerializer().serializeToString(svg)}`;
+}
+
+/** Mapa mental (```mermaid mindmap): desenhado pelo Casa GPT em cartões legíveis, com as referências e cores. */
+function MindmapBlock({ code, closed }) {
+  const pages = useMemo(() => (closed ? renderMindmap(code, { theme: 'oceano', measure: canvasMeasure }) : []), [code, closed]);
+  const download = async kind => {
+    const x = await import('./exporters.js');
+    for (const [i, p] of pages.entries()) {
+      const name = `mapa-mental${pages.length > 1 ? `-${i + 1}` : ''}`;
+      if (kind === 'svg') saveBlob(new Blob([p.svg], { type: 'image/svg+xml' }), `${name}.svg`);
+      else await x.svgToPng(p.svg, `${name}.png`, { width: 2800 });
+    }
+  };
+  return (
+    <VisualFrame icon={<Workflow size={13} />} label="Mapa mental" code={code} status={closed ? 'ok' : 'pending'} className="mindmap-block"
+      onDownload={() => download('png')} downloadLabel="Baixar PNG">
+      {pages.map((p, i) => <div key={i} className="mindmap-page" dangerouslySetInnerHTML={{ __html: p.svg }} />)}
+      {closed && <div className="mindmap-more"><button type="button" className="link-button" onClick={() => download('svg')}>Baixar SVG</button></div>}
+    </VisualFrame>
+  );
+}
+
 export function MermaidBlock({ code, closed }) {
-  const theme = useTheme();
+  if (isMermaidMindmap(code)) return <MindmapBlock code={code} closed={closed} />;
+  return <MermaidDiagram code={code} closed={closed} />;
+}
+
+function MermaidDiagram({ code, closed }) {
   const [state, setState] = useState({ status: 'pending' });
 
   useEffect(() => {
@@ -270,7 +305,19 @@ export function MermaidBlock({ code, closed }) {
       const id = `mmd-${Math.random().toString(36).slice(2)}`;
       try {
         const mermaid = (await import('mermaid')).default;
-        mermaid.initialize({ startOnLoad: false, securityLevel: 'strict', theme: theme === 'light' ? 'default' : 'dark', fontFamily: 'system-ui, -apple-system, Segoe UI, sans-serif' });
+        // Diagramas sempre claros (como uma figura): leitura melhor e o mesmo visual no arquivo baixado.
+        mermaid.initialize({
+          startOnLoad: false, securityLevel: 'strict', theme: 'base', fontFamily: "'Segoe UI', 'Helvetica Neue', Arial, sans-serif",
+          themeVariables: {
+            fontSize: '15px', background: '#ffffff', primaryColor: '#EAF1FB', primaryBorderColor: '#2E75B6', primaryTextColor: '#1E2430',
+            secondaryColor: '#FDF0E6', secondaryBorderColor: '#E07A2E', tertiaryColor: '#E9F5EE', tertiaryBorderColor: '#2E8B57',
+            lineColor: '#5B6573', textColor: '#1E2430', mainBkg: '#EAF1FB', nodeBorder: '#2E75B6', clusterBkg: '#F6F8FB', clusterBorder: '#C9D3E0',
+            edgeLabelBackground: '#ffffff', noteBkgColor: '#FFF6DA', noteBorderColor: '#E0B34A', actorBkg: '#EAF1FB', actorBorder: '#2E75B6'
+          },
+          flowchart: { wrappingWidth: 300, nodeSpacing: 40, rankSpacing: 46, padding: 12, curve: 'basis' },
+          sequence: { wrap: true, width: 180 },
+          gantt: { useWidth: 1100 }
+        });
         const valid = await mermaid.parse(code, { suppressErrors: true });
         if (!valid) throw new Error('o diagrama tem um erro de sintaxe.');
         const { svg } = await mermaid.render(id, code);
@@ -283,11 +330,11 @@ export function MermaidBlock({ code, closed }) {
       }
     });
     return () => { cancelled = true; };
-  }, [code, closed, theme]);
+  }, [code, closed]);
 
   return (
     <VisualFrame icon={<Workflow size={13} />} label="Diagrama" code={code} status={closed ? state.status : 'pending'} error={state.error}
-      onDownload={() => saveBlob(new Blob([state.svg], { type: 'image/svg+xml' }), 'diagrama.svg')} downloadLabel="Baixar SVG">
+      onDownload={() => saveBlob(new Blob([mermaidSvgFile(state.svg)], { type: 'image/svg+xml' }), 'diagrama.svg')} downloadLabel="Baixar SVG">
       {state.status === 'ok' && <div className="mermaid-view" dangerouslySetInnerHTML={{ __html: state.svg }} />}
     </VisualFrame>
   );

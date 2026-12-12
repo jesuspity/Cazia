@@ -17,6 +17,8 @@ export const ARTIFACT_TYPES = {
   documento: { label: 'Documento', ext: 'md', mime: 'text/markdown' },
   apresentacao: { label: 'Apresentação', ext: 'md', mime: 'text/markdown' },
   planilha: { label: 'Planilha', ext: 'csv', mime: 'text/csv' },
+  mapa: { label: 'Mapa mental', ext: 'md', mime: 'text/markdown' },
+  infografico: { label: 'Infográfico', ext: 'md', mime: 'text/markdown' },
   codigo: { label: 'Código', ext: 'txt', mime: 'text/plain' },
   svg: { label: 'Figura', ext: 'svg', mime: 'image/svg+xml' },
   mermaid: { label: 'Diagrama', ext: 'mmd', mime: 'text/plain' },
@@ -29,6 +31,8 @@ const TYPE_ALIASES = {
   code: 'codigo', código: 'codigo', script: 'codigo', programa: 'codigo',
   figura: 'svg', imagem: 'svg', diagrama: 'mermaid', chart: 'grafico', gráfico: 'grafico',
   apresentação: 'apresentacao', slides: 'apresentacao', slide: 'apresentacao', presentation: 'apresentacao', deck: 'apresentacao', powerpoint: 'apresentacao', pptx: 'apresentacao',
+  'mapa mental': 'mapa', 'mapa-mental': 'mapa', mapamental: 'mapa', mindmap: 'mapa', 'mind map': 'mapa', 'mind-map': 'mapa', mapas: 'mapa',
+  infográfico: 'infografico', infographic: 'infografico', 'info-grafico': 'infografico', poster: 'infografico', cartaz: 'infografico',
   tabela: 'planilha', spreadsheet: 'planilha', sheet: 'planilha', excel: 'planilha', xlsx: 'planilha', csv: 'planilha'
 };
 
@@ -39,7 +43,7 @@ const OPEN_RE = /^[ \t]{0,3}(`{3,}|~{3,})[ \t]*(?:artefato|artifact)\b[^\n]*$/i;
 const strip = value => String(value || '').normalize('NFD').replace(/[̀-ͯ]/g, '');
 
 export function slugify(value, fallback = '') {
-  const slug = strip(value).toLowerCase().replace(/[^a-z0-9_-]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40);
+  const slug = strip(value).toLowerCase().replace(/[^a-z0-9_-]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 48).replace(/-+$/, '');
   return slug || fallback;
 }
 

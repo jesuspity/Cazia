@@ -72,3 +72,12 @@ export function slideKind(md, index) {
   if (tokens.length === 1 && headings.length === 1) return 'section';
   return 'content';
 }
+
+/** Quanto texto o slide tem: 'sparse' (letra maior), 'dense' (letra menor) ou ''. */
+export function slideDensity(md) {
+  const text = String(md || '').replace(/^#{1,6}\s.*$/gm, '').replace(/[*_`>#|-]/g, '').replace(/\s+/g, ' ').trim();
+  const lines = String(md || '').split('\n').filter(l => /^\s*([-*+]|\d+[.)])\s/.test(l) || /^\s*\|/.test(l)).length;
+  if (text.length > 820 || lines > 9) return 'dense';
+  if (text.length < 480 && lines <= 6) return 'sparse';
+  return '';
+}

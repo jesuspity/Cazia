@@ -1,13 +1,20 @@
-// Respostas faladas. Dois motores:
-//  - "neural": voz de um provedor por API (Configurações → Geral → Voz neural), bem mais natural;
-//  - "browser": voz do próprio navegador/sistema (nada sai do computador). Escolhe a melhor voz em português.
+// Respostas faladas. Motores:
+//  - "gemini": vozes neurais do Google (30 vozes, com estilo de fala), geradas pelo servidor;
+//  - "api": provedor por API escolhido pelo administrador (OpenAI e compatíveis);
+//  - "mac": vozes do Mac onde o Casa GPT roda (sem internet), tocadas em qualquer aparelho;
+//  - "browser": voz do próprio navegador/sistema (nada sai do aparelho). Escolhe a melhor voz em português.
 import { api, apiBlob } from './api.js';
 
 export const speechSupported = typeof window !== 'undefined' && 'speechSynthesis' in window && typeof SpeechSynthesisUtterance !== 'undefined';
 
 const PREFS_KEY = 'casa-gpt-tts';
+const DEFAULTS = { engine: 'auto', voice: '', rate: 1, style: 'natural', voices: {} };
 export function getVoicePrefs() {
-  try { return { engine: 'auto', voice: '', rate: 1, ...JSON.parse(localStorage.getItem(PREFS_KEY) || '{}') }; } catch { return { engine: 'auto', voice: '', rate: 1 }; }
+  let prefs;
+  try { prefs = { ...DEFAULTS, ...JSON.parse(localStorage.getItem(PREFS_KEY) || '{}') }; } catch { prefs = { ...DEFAULTS }; }
+  if (prefs.engine === 'neural') prefs.engine = 'api'; // nome antigo
+  prefs.voices = prefs.voices && typeof prefs.voices === 'object' ? prefs.voices : {};
+  return prefs;
 }
 export function setVoicePrefs(patch) {
   const next = { ...getVoicePrefs(), ...patch };
@@ -15,11 +22,23 @@ export function setVoicePrefs(patch) {
   return next;
 }
 
-let neural = null; // { ready, ... } da última consulta
+let catalog = null; // { engines: [{ id, name, ready, voices, styles }], styles, auto }
+export async function loadVoiceCatalog(force = false) {
+  if (catalog && !force) return catalog;
+  try { catalog = await api('/tts/voices'); } catch { catalog = { engines: [], styles: [], auto: 'browser' }; }
+  return catalog;
+}
+/** Compatibilidade: diz se há alguma voz do servidor pronta. */
 export async function loadNeuralStatus(force = false) {
-  if (neural && !force) return neural;
-  try { neural = await api('/tts/config'); } catch { neural = { ready: false }; }
-  return neural;
+  const c = await loadVoiceCatalog(force);
+  const engine = c.engines.find(e => e.id === c.auto);
+  return { ready: Boolean(engine?.ready), provider: engine?.name || '', reason: engine ? '' : 'Nenhuma voz neural disponível.' };
+}
+/** Motor que será usado de fato. */
+export function activeEngine(prefs = getVoicePrefs()) {
+  const wanted = prefs.engine === 'auto' ? (catalog?.auto || 'browser') : prefs.engine;
+  if (wanted === 'browser') return 'browser';
+  return catalog?.engines?.find(e => e.id === wanted && e.ready) ? wanted : 'browser';
 }
 
 /** Tira da resposta o que não se lê em voz alta: código, artefatos, links, tabelas e símbolos de Markdown. */
@@ -102,10 +121,12 @@ function speakBrowser(text, { onEnd, rate }) {
 }
 
 // ---------- Voz neural (servidor) ----------
-async function speakNeural(text, { onEnd, rate, onFallback }) {
+async function speakNeural(text, { onEnd, rate, onFallback, engine, voice, style }) {
   const mine = token;
-  const parts = splitSpeech(text, 380);
-  const fetchPart = part => apiBlob('/tts', { json: { text: part } }).then(blob => URL.createObjectURL(blob));
+  // O primeiro trecho é curto para a voz começar logo; os seguintes são maiores (menos pausas e chamadas).
+  const all = splitSpeech(text, 420);
+  const parts = all.length && all[0].length > 170 ? [...splitSpeech(all[0], 150), ...all.slice(1)] : all;
+  const fetchPart = part => apiBlob('/tts', { json: { text: part, engine, voice, style } }).then(blob => URL.createObjectURL(blob));
   const queue = parts.map((part, i) => (i < 2 ? fetchPart(part) : null)); // pede 2 na frente para não haver pausas
   const urlOf = i => { if (!queue[i]) queue[i] = fetchPart(parts[i]); return queue[i]; };
   // Ao ser interrompida, libera os áudios já baixados.
@@ -143,7 +164,7 @@ export function speak(markdown, { onEnd, onFallback } = {}) {
   const text = cleanForSpeech(markdown);
   const prefs = getVoicePrefs();
   if (!text) { onEnd?.(false); return false; }
-  const useNeural = prefs.engine !== 'browser' && neural?.ready;
-  if (useNeural) { speakNeural(text, { onEnd, rate: prefs.rate, onFallback }); return true; }
+  const engine = activeEngine(prefs);
+  if (engine !== 'browser') { speakNeural(text, { onEnd, rate: prefs.rate, onFallback, engine, voice: prefs.voices[engine] || '', style: prefs.style }); return true; }
   return speakBrowser(text, { onEnd, rate: prefs.rate });
 }

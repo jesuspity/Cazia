@@ -694,7 +694,7 @@ a.icon-button { text-decoration: none; }
 .chart-wrap { position: relative; height: 340px; }
 .chart-wrap.pie { height: 320px; max-width: 520px; margin: 0 auto; }
 .chart-wrap[hidden] { display: none; }
-.mermaid-view { display: flex; justify-content: center; overflow-x: auto; }
+.mermaid-view { display: flex; justify-content: center; overflow-x: auto; background: #fff; border-radius: 8px; padding: 12px; }
 .mermaid-view svg { max-width: 100%; height: auto; }
 .svg-figure { display: flex; justify-content: center; padding: 14px; border-radius: 8px; background: #fff; }
 .svg-figure img { display: block; width: 100%; max-width: 640px; height: auto; cursor: zoom-in; }
@@ -1048,3 +1048,29 @@ a.icon-button { text-decoration: none; }
 .artifact-empty { padding: 30px; color: var(--muted); text-align: center; }
 .artifact-paper .markdown-body, .artifact-deck .casa-slide .markdown-body { color: inherit; font-size: inherit; line-height: inherit; font-family: inherit; }
 .artifact-paper .casa-doc .table-wrap, .artifact-deck .casa-slide .table-wrap { border: 0; background: none; overflow: visible; }
+
+/* Mapa mental e infográfico (v5.2) */
+.mindmap-view { flex: 1; overflow: auto; padding: 14px; background: #e9ebef; display: flex; flex-direction: column; gap: 10px; }
+.mindmap-bar { flex-wrap: wrap; }
+.mindmap-tabs { display: inline-flex; gap: 4px; margin-left: 6px; flex-wrap: wrap; }
+.mindmap-tabs button { min-width: 26px; height: 24px; border-radius: 6px; border: 1px solid var(--border); background: var(--panel); color: var(--text); font-size: 12px; cursor: pointer; }
+.mindmap-tabs button.on { background: var(--accent); border-color: var(--accent); color: #fff; }
+.mindmap-page { background: #fff; border-radius: 6px; box-shadow: 0 2px 14px rgba(0,0,0,.12); }
+.mindmap-page svg { display: block; width: 100%; height: auto; }
+.artifact-info { max-width: 1100px; margin: 0 auto; background: #fff; border-radius: 6px; box-shadow: 0 2px 14px rgba(0,0,0,.12); padding: 22px; }
+@media (max-width: 700px) { .artifact-info { padding: 10px; } .mindmap-view { padding: 6px; } }
+.mindmap-block .mindmap-page { box-shadow: none; border: 1px solid var(--border); }
+.mindmap-block .mindmap-view { background: transparent; padding: 0; overflow: visible; }
+.mindmap-more { text-align: right; padding: 4px 2px 0; font-size: 12.5px; }
+.voice-scroll { max-height: 250px; overflow-y: auto; display: block; border: 1px solid var(--border); border-radius: 10px; padding: 4px; margin-bottom: 10px; }
+.voice-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); grid-auto-rows: min-content; gap: 6px; padding: 2px; }
+.voice-card { display: flex; align-items: center; gap: 4px; border: 1px solid var(--border); border-radius: 10px; padding: 4px 6px 4px 4px; background: var(--panel); }
+.voice-card.on { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent) inset; }
+.voice-pick { flex: 1; min-width: 0; text-align: left; background: none; border: 0; color: var(--text); cursor: pointer; padding: 4px 6px; display: flex; flex-direction: column; }
+.voice-pick strong { font-size: 13px; }
+.voice-pick small { color: var(--muted); font-size: 11.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.voice-tab .chip-row { display: flex; flex-wrap: wrap; gap: 6px; }
+.voice-tab .chip { border: 1px solid var(--border); background: var(--panel); color: var(--text); border-radius: 999px; padding: 5px 12px; font-size: 12.5px; cursor: pointer; }
+.voice-tab .chip.on { background: var(--accent); border-color: var(--accent); color: #fff; }
+.voice-tab > * { flex-shrink: 0; }
+.voice-tab > .field { margin-bottom: 10px; }
