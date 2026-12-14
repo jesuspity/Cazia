@@ -1,5 +1,9 @@
 # Histórico de versões
 
+## 5.3.2 — fundo do tema claro
+
+- O fundo do tema claro passa a ser `#EEF1F7` (azul-acinzentado claro), com barra lateral um tom mais escuro e cartões brancos. O creme continua nos textos do tema escuro.
+
 ## 5.3.1 — tema claro como padrão, cor e logo ajustados
 
 - O tema **claro** passa a ser o padrão (a escolha é guardada; trocar continua no botão de tema).

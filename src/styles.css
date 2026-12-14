@@ -25,11 +25,11 @@
 
 :root[data-theme='light'] {
   color-scheme: light;
-  --sidebar: #f3eee4;
-  --sidebar-2: #ebe5d8;
-  --main: #faf6ef;
-  --panel: #fffdf9;
-  --panel-2: #f4efe4;
+  --sidebar: #e4e9f2;
+  --sidebar-2: #d9e0ed;
+  --main: #eef1f7;
+  --panel: #ffffff;
+  --panel-2: #f6f8fc;
   --border: rgba(32,44,69,.10);
   --border-strong: rgba(32,44,69,.17);
   --text: #202c45;
