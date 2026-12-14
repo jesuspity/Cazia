@@ -1,5 +1,11 @@
 # Histórico de versões
 
+## 5.4.0 — provedores por usuário
+
+- Configurações → **Usuários** → **Provedores**: o administrador escolhe quais provedores cada usuário pode usar (ou "Todos"). O usuário só vê os modelos desses provedores, e o servidor recusa pedidos a outros. Fica no `users.json` como `"provedores": ["groq", "google"]`; sem a lista, vale tudo. Administradores usam todos.
+- Telas de login e do site com o nome Cazia.
+- Testes: 84 no total.
+
 ## 5.3.2 — fundo do tema claro
 
 - O fundo do tema claro passa a ser `#EEF1F7` (azul-acinzentado claro), com barra lateral um tom mais escuro e cartões brancos. O creme continua nos textos do tema escuro.

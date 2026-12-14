@@ -69,3 +69,13 @@ test('trocar a senha encerra a sessão antiga e exige a senha atual', () => {
 });
 
 test.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+
+test('provedores por usuário: lista limpa e verificação', async () => {
+  const { cleanProviderList, canUseProvider } = await import('../server/lib/auth.js');
+  assert.equal(cleanProviderList(null), null);
+  assert.equal(cleanProviderList([]), null);
+  assert.deepEqual(cleanProviderList(['groq', ' groq ', '', 'google']), ['groq', 'google']);
+  assert.ok(canUseProvider({ providers: null }, 'chatgpt'));
+  assert.ok(canUseProvider({ providers: ['groq'] }, 'groq'));
+  assert.ok(!canUseProvider({ providers: ['groq'] }, 'chatgpt'));
+});

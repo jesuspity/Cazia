@@ -55,6 +55,7 @@ O programa pede login. Os usuários ficam em **`users.json`**, na pasta do progr
 - **Troque as senhas padrão** (a tela Usuários marca quem ainda usa "senha padrão"; elas não entram de fora de casa).
 - Trocar a senha ou remover um usuário desconecta as sessões abertas dele.
 - Esqueceu uma senha? Um administrador define outra em Configurações → Usuários. Se esquecer a do único administrador, apague o `users.json` (ele é recriado com as contas padrão) ou escreva uma senha nova no campo `senha`.
+- `"provedores": ["groq", "google"]` limita os provedores que o usuário pode usar (também em Configurações → Usuários → Provedores). Sem a lista, todos.
 - `"admin": true` permite alterar Configurações (provedores e chaves). Cada usuário vê só as próprias conversas.
 - `"agente": true` libera o **modo Agente** para um usuário comum (administradores já têm por padrão). Exemplo: `{ "usuario": "eletrica", "senha": "…", "nome": "Elétrica", "admin": false, "agente": true }`.
 - Conversas criadas antes do login existir ficam com os administradores.

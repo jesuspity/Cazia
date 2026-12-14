@@ -70,7 +70,9 @@ export function loadUsers() {
             name: String(u.nome ?? u.name ?? u.usuario ?? u.username ?? ''),
             admin: Boolean(u.admin),
             // Modo Agente (arquivos e comandos): administradores por padrão; outros só com "agente": true.
-            agent: Boolean(u.agente ?? u.agent ?? u.admin)
+            agent: Boolean(u.agente ?? u.agent ?? u.admin),
+            // Provedores liberados: lista de ids em "provedores"; ausente ou vazia = todos. Administradores sempre têm todos.
+            providers: u.admin || !Array.isArray(u.provedores ?? u.providers) || !(u.provedores ?? u.providers).length ? null : (u.provedores ?? u.providers).map(String).slice(0, 100)
           }))
           .filter(u => u.username && u.password)
       };
@@ -173,7 +175,7 @@ export function authenticate(token) {
 }
 
 export function publicUser(user) {
-  return { username: user.username, name: user.name || user.username, admin: user.admin, agent: Boolean(user.agent) };
+  return { username: user.username, name: user.name || user.username, admin: user.admin, agent: Boolean(user.agent), providers: Array.isArray(user.providers) ? user.providers : null };
 }
 
 export function tokenFrom(req) {
@@ -199,14 +201,26 @@ function findRaw(list, username) {
 }
 const adminCount = list => list.filter(u => u.admin).length;
 
-export function createUser({ username, name, password, admin = false, agent = false }) {
+/** Lista de ids de provedores válida (texto curto, sem repetição) ou null para "todos". */
+export function cleanProviderList(value) {
+  if (!Array.isArray(value)) return null;
+  const ids = [...new Set(value.map(v => String(v).trim().slice(0, 60)).filter(Boolean))].slice(0, 100);
+  return ids.length ? ids : null;
+}
+
+/** O usuário pode usar este provedor? (null = sem restrição) */
+export function canUseProvider(user, providerID) {
+  return !user || !Array.isArray(user.providers) || user.providers.includes(providerID);
+}
+
+export function createUser({ username, name, password, admin = false, agent = false, providers = null }) {
   const login = String(username || '').trim().toLowerCase();
   if (!USERNAME_RE.test(login)) throw fail('Usuário: 2 a 32 letras minúsculas, números, ponto, hífen ou sublinhado.');
   const problem = validateNewPassword(password);
   if (problem) throw fail(problem);
   const { json, list } = readUsersFile();
   if (findRaw(list, login)) throw fail('Já existe um usuário com esse nome.', 409);
-  list.push({ usuario: login, senha: hashPassword(password), nome: String(name || login).trim().slice(0, 60) || login, admin: Boolean(admin), agente: Boolean(agent || admin) });
+  list.push({ usuario: login, senha: hashPassword(password), nome: String(name || login).trim().slice(0, 60) || login, admin: Boolean(admin), agente: Boolean(agent || admin), ...(cleanProviderList(providers) && !admin ? { provedores: cleanProviderList(providers) } : {}) });
   writeUsersFile(json);
   return publicUser(loadUsers().find(u => u.username === login));
 }
@@ -223,6 +237,11 @@ export function updateUser(username, patch, { actor } = {}) {
     raw.admin = Boolean(patch.admin);
   }
   if (patch.agent !== undefined) raw.agente = Boolean(patch.agent);
+  if (patch.providers !== undefined) {
+    const ids = cleanProviderList(patch.providers);
+    delete raw.providers;
+    if (ids) raw.provedores = ids; else delete raw.provedores;
+  }
   if (patch.password !== undefined && patch.password !== '') {
     const problem = validateNewPassword(patch.password);
     if (problem) throw fail(problem);

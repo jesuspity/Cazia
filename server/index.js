@@ -29,7 +29,7 @@ import { sandboxAvailable } from './lib/sandbox.js';
 import { AGENT_PROMPT } from './lib/agentTools.js';
 import { runAgent } from './lib/agent.js';
 import { streamChatGPT } from './lib/chatgpt.js';
-import { login, logout, authenticate, tokenFrom, loadUsers, USERS_FILE, listUsersAdmin, createUser, updateUser, deleteUser, changeOwnPassword, startSession, publicUser } from './lib/auth.js';
+import { login, logout, authenticate, tokenFrom, loadUsers, USERS_FILE, listUsersAdmin, createUser, updateUser, deleteUser, changeOwnPassword, startSession, publicUser, canUseProvider } from './lib/auth.js';
 import { listProjects, getProject, createProject, updateProject, deleteProject, addProjectFiles, removeProjectFile, getPrefs, setPrefs, listMemories, addMemory, updateMemory, deleteMemory, buildUserContext } from './lib/projects.js';
 import { startTunnel, stopTunnel, tunnelState } from './lib/tunnel.js';
 
@@ -325,10 +325,13 @@ function makeTitle(text, files) {
 // ---------- Status, modelos e configurações ----------
 
 app.get('/api/status', wrap(async (req, res) => {
-  const { models, providers } = await listAllModels({ force: req.query.force === '1' });
+  const all = await listAllModels({ force: req.query.force === '1' });
+  const models = all.models.filter(m => canUseProvider(req.user, m.providerID));
+  const providers = all.providers.filter(p => canUseProvider(req.user, p.id));
   const settings = getSettings();
   const health = healthMap();
-  res.json({ version: VERSION, builtinOrigins: BUILTIN_ORIGINS, models: models.map(m => (health[m.key] ? { ...m, health: health[m.key] } : m)), providers, defaultModel: settings.defaultModel, favorites: settings.favorites || [] });
+  const defaultModel = canUseProvider(req.user, parseModelKey(settings.defaultModel).providerID) ? settings.defaultModel : '';
+  res.json({ version: VERSION, builtinOrigins: BUILTIN_ORIGINS, models: models.map(m => (health[m.key] ? { ...m, health: health[m.key] } : m)), providers, defaultModel, favorites: settings.favorites || [] });
 }));
 
 // Teste de todos os modelos (exceto ChatGPT) em segundo plano; o resultado entra no registro de saúde.
@@ -711,6 +714,7 @@ app.post('/api/chats/:id/messages', uploadFiles, wrap(async (req, res) => {
   if (!chat) return res.status(404).json({ error: 'Conversa não encontrada.' });
   const { providerID, modelID } = parseModelKey(req.body?.model);
   if (!providerID || !modelID) return res.status(400).json({ error: 'Selecione um modelo.' });
+  if (!canUseProvider(req.user, providerID)) return res.status(403).json({ error: 'Seu usuário não tem acesso a este provedor. Escolha outro modelo.' });
   const provider = findProvider(providerID);
   const regenerate = req.body?.regenerate === '1';
   const effort = normalizeEffort(req.body?.effort);

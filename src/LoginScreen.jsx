@@ -31,7 +31,7 @@ export default function LoginScreen({ onLogin, message }) {
     <div className="connect-screen">
       <form className="login-card" onSubmit={submit}>
         <div className="welcome-orb"><img src="./favicon.svg" alt="" width="58" height="58" /></div>
-        <div className="eyebrow">CASA GPT</div>
+        <div className="eyebrow">CAZIA</div>
         <h1>Entrar</h1>
         <p>{IS_HOSTED ? `Programa local em ${getServer()}` : 'Use seu usuário e senha para acessar.'}</p>
         {(error || message) && <div className="login-error"><AlertCircle size={15} /> {error || message}</div>}
