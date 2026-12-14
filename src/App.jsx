@@ -54,7 +54,7 @@ export default function App() {
   const [artifactId, setArtifactId] = useState(null);
   const [artifactEdits, setArtifactEdits] = useState({});
   const [filesVersion, setFilesVersion] = useState(0);
-  const [theme, setTheme] = useState(() => storage('casa-gpt-theme', 'dark'));
+  const [theme, setTheme] = useState(() => storage('cazia-theme', 'light'));
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [paletteOpen, setPaletteOpen] = useState(false);
@@ -119,7 +119,7 @@ export default function App() {
 
   useEffect(() => {
     document.documentElement.dataset.theme = theme;
-    store('casa-gpt-theme', theme);
+    store('cazia-theme', theme);
   }, [theme]);
 
   useEffect(() => { if (selectedModel) store('casa-gpt-model', selectedModel); }, [selectedModel]);

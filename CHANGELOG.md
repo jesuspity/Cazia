@@ -1,5 +1,12 @@
 # Histórico de versões
 
+## 5.3.1 — tema claro como padrão, cor e logo ajustados
+
+- O tema **claro** passa a ser o padrão (a escolha é guardada; trocar continua no botão de tema).
+- Azul-noite agora é `#202C45`.
+- Símbolo redesenhado: contorno branco da casa com a janela âmbar no centro.
+- Tema escuro revisado: fundos em camadas mais distintas, bordas mais visíveis e textos secundários mais claros.
+
 ## 5.3.0 — nova identidade: Cazia
 
 - O Casa GPT passa a se chamar **Cazia**: nome em toda a interface, nas instruções enviadas aos modelos, nas exportações, nos scripts de início e no manifesto do aplicativo. Pasta, repositório e variáveis `CASA_*` continuam iguais, para nada quebrar.
