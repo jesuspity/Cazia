@@ -119,6 +119,13 @@ export function getSettings() {
   const stored = readJSON(SETTINGS_FILE, null);
   if (stored) {
     cache = { ...defaultSettings(), ...stored };
+    // Pasta do programa renomeada ou movida: o caminho salvo do arquivo de chaves deixa de existir.
+    // Se houver um apis.json na pasta atual, passa a usar ele.
+    const localApis = path.join(ROOT, 'apis.json');
+    if (cache.apisFile !== localApis && !fs.existsSync(cache.apisFile) && fs.existsSync(localApis)) {
+      cache.apisFile = localApis;
+      writeJSON(SETTINGS_FILE, cache);
+    }
     // v3.3: adiciona o ChatGPT (login da conta) uma única vez em instalações existentes.
     if (!stored.chatgptAdded) {
       if (!cache.providers.some(p => p.id === 'chatgpt')) cache.providers.unshift(presetToProvider(PROVIDER_PRESETS[0], true));
