@@ -1,10 +1,17 @@
-import React, { useState } from 'react';
-import { AlertCircle, Download, ExternalLink, LoaderCircle, Monitor, Plug, Sparkles } from 'lucide-react';
+import React, { useEffect, useState } from 'react';
+import { AlertCircle, Download, ExternalLink, Globe, LoaderCircle, Monitor, Plug, Sparkles } from 'lucide-react';
 import { DEFAULT_SERVER, DOWNLOAD_URL, REPO_URL, getServer, setServer } from './api.js';
 
 /** Tela exibida no site quando o programa local não responde. */
 export default function ConnectScreen({ onRetry, checking, error }) {
   const [server, setServerValue] = useState(getServer());
+  const [remote, setRemote] = useState('');
+  // Endereço "de qualquer lugar" publicado junto com o site (public/acesso.json; veja npm run site:endereco).
+  useEffect(() => {
+    fetch('./acesso.json', { cache: 'no-store' }).then(r => (r.ok ? r.json() : null)).then(j => {
+      if (j?.url && /^https:\/\/[a-z0-9.-]+\.trycloudflare\.com\/?$/i.test(j.url)) setRemote(j.url.replace(/\/$/, ''));
+    }).catch(() => {});
+  }, []);
   const isSafari = /^((?!chrome|android|crios|fxios).)*safari/i.test(navigator.userAgent);
 
   function retry(event) {
@@ -21,6 +28,9 @@ export default function ConnectScreen({ onRetry, checking, error }) {
         <h1>Conecte ao seu <span>programa local</span></h1>
         <p>Este site é só a janela. As conversas, os arquivos e as chaves de API ficam no programa Casa GPT rodando no seu computador. O site troca mensagens com ele pelo endereço abaixo.</p>
 
+        {remote && (
+          <a className="primary-button connect-remote" href={remote}><Globe size={15} /> Abrir o Casa GPT de qualquer lugar</a>
+        )}
         <div className="connect-error"><AlertCircle size={15} /> {error || 'Programa local não encontrado.'}</div>
 
         <div className="connect-steps">

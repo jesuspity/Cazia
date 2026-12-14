@@ -1,6 +1,6 @@
 {
   "name": "casa-gpt",
-  "version": "5.2.0",
+  "version": "5.2.1",
   "private": true,
   "description": "Casa GPT v3 — chatbot local com vários provedores de IA (FreeLLM API, OpenRouter, Groq, Google AI Studio, Ollama e outros)",
   "type": "module",
@@ -15,6 +15,7 @@
     "start": "node server/index.js",
     "app": "vite build && node server/index.js",
     "check": "node --check server/index.js",
+    "site:endereco": "node scripts/site-endereco.js",
     "test": "node --test tests/*.test.js"
   },
   "dependencies": {

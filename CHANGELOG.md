@@ -1,5 +1,10 @@
 # Histórico de versões
 
+## 5.2.1 — endereço de qualquer lugar no site, automático
+
+- A tela do site (GitHub Pages) ganhou o botão **Abrir o Casa GPT de qualquer lugar**, que leva ao endereço do túnel (`public/acesso.json`).
+- Sempre que o túnel ganha um endereço novo, o programa atualiza esse arquivo sozinho: faz um commit só dele e envia ao `main`; o site é republicado em cerca de 1 minuto. Desligar com `CASA_SITE_ADDRESS=0`. Manualmente: `npm run site:endereco`.
+
 ## 5.2.0 — mapas mentais e infográficos no nível do ChatGPT, PDF de verdade, vozes neurais
 
 **Respostas mais completas**

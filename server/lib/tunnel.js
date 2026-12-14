@@ -2,6 +2,7 @@ import { spawn, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { DATA_DIR } from './storage.js';
+import { publishSiteAddress } from './siteAddress.js';
 
 // Túnel Cloudflare ("quick tunnel"): cria um endereço https://….trycloudflare.com
 // que encaminha para o programa local, sem abrir portas no roteador e sem conta.
@@ -51,6 +52,7 @@ function launch() {
       state = { status: 'on', url: match[0], error: '', since: Date.now() };
       fs.writeFileSync(URL_FILE, `${match[0]}\n`);
       console.log(`\n🌐 Acesso de qualquer lugar: ${match[0]}\n`);
+      publishSiteAddress(match[0]);
     }
   };
   self.stdout.on('data', onData);

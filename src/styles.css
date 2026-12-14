@@ -1074,3 +1074,4 @@ a.icon-button { text-decoration: none; }
 .voice-tab .chip.on { background: var(--accent); border-color: var(--accent); color: #fff; }
 .voice-tab > * { flex-shrink: 0; }
 .voice-tab > .field { margin-bottom: 10px; }
+.connect-remote { display: inline-flex; align-items: center; gap: 8px; text-decoration: none; margin: 4px 0 12px; }
