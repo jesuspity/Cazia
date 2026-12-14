@@ -24,7 +24,7 @@ async function handle(message) {
     return reply(id, {
       protocolVersion: params.protocolVersion || '2025-06-18',
       capabilities: { tools: { listChanged: false } },
-      serverInfo: { name: 'casa-gpt-workspace', version: '1.0.0' },
+      serverInfo: { name: 'cazia-workspace', version: '1.0.0' },
       instructions: 'Ferramentas para trabalhar na pasta de trabalho desta conversa da Cazia.'
     });
   }

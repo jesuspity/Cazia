@@ -220,7 +220,7 @@ export async function runTool(name, args = {}, ctx) {
       let url = await assertPublicUrl(args.url);
       let response;
       for (let hop = 0; hop < 5; hop += 1) {
-        response = await fetch(url, { redirect: 'manual', signal: ctx.signal, headers: { 'User-Agent': 'CasaGPT-Agent' } });
+        response = await fetch(url, { redirect: 'manual', signal: ctx.signal, headers: { 'User-Agent': 'Cazia-Agent' } });
         if (response.status >= 300 && response.status < 400 && response.headers.get('location')) {
           url = await assertPublicUrl(new URL(response.headers.get('location'), url).toString());
           continue;

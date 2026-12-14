@@ -8,7 +8,7 @@ export const QUALITY_PROMPT = ({ agent = false } = {}) => `PADRÃO DE QUALIDADE 
 
 export const FORMAT_PROMPT = ({ agent = false } = {}) => `${QUALITY_PROMPT({ agent })}
 
-FORMATOS QUE O CASA GPT DESENHA (use quando ajudarem a entender; não force em respostas simples):
+FORMATOS QUE A CAZIA DESENHA (use quando ajudarem a entender; não force em respostas simples):
 - Matemática em LaTeX: $...$ no meio do texto e $$...$$ em linhas próprias para equações em destaque. Ao resolver exercícios, mostre o passo a passo (\\begin{aligned} ... \\end{aligned}) e destaque o resultado final com \\boxed{...}. Química: \\ce{...}.
 - Gráficos: bloco de código \`\`\`grafico com JSON puro (sem comentários).
   Dados: {"tipo":"linha|barra|barra-horizontal|area|pizza|rosca|dispersao|radar","titulo":"…","eixoX":"…","eixoY":"…","rotulos":["A","B"],"series":[{"nome":"…","dados":[1,2]}]}. Com x numérico ou dispersão: "dados":[[x,y],…].

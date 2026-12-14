@@ -44,7 +44,9 @@ export const testJob = () => job && { ...job, results: undefined, running: job.r
 export function startTest(models, { concurrency = 4, timeoutMs = 30000 } = {}) {
   if (job?.running) return testJob();
   const settings = getSettings();
-  const list = models.filter(m => m.providerID !== 'chatgpt');
+  // Contas do ChatGPT (assinatura) ficam fora do teste em lote para não gastar o limite de uso.
+  const chatgptIds = new Set(settings.providers.filter(p => p.type === 'chatgpt').map(p => p.id));
+  const list = models.filter(m => !chatgptIds.has(m.providerID));
   job = { running: true, total: list.length, done: 0, ok: 0, broken: 0, limited: 0, startedAt: Date.now() };
   let next = 0;
   const worker = async () => {

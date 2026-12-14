@@ -1,6 +1,6 @@
 {
-  "name": "casa-gpt",
-  "version": "5.4.0",
+  "name": "cazia",
+  "version": "5.5.0",
   "private": true,
   "description": "Cazia — chatbot local com vários provedores de IA (FreeLLM API, OpenRouter, Groq, Google AI Studio, Ollama e outros)",
   "type": "module",

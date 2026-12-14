@@ -1,5 +1,13 @@
 # Histórico de versões
 
+## 5.5.0 — várias contas do ChatGPT, mais contraste e o nome Cazia em tudo
+
+- **Várias contas do ChatGPT**: em Configurações → Provedores → "Adicionar provedor…" → **Outra conta do ChatGPT**. Cada conta tem nome próprio, login próprio (pasta `~/.casagpt/codex-home-<id>`) e aparece como um provedor separado na lista de modelos; entrar ou sair numa não mexe nas outras. Também dá para liberar contas diferentes para usuários diferentes (Usuários → Provedores).
+- **Mais contraste** (WCAG AA, mínimo 4,5:1 em todos os textos nos dois temas): textos secundários, verde e vermelho mais fortes no tema claro; letras pequenas aumentadas; blocos de código com letra maior e cores de realce próprias para o tema claro.
+- O nome **Cazia** em todo lugar: repositório, site, arquivos baixados, identificação do servidor e do agente.
+- Revisão geral: cancelar a troca de conta do ChatGPT agora devolve o login anterior (antes a conta ficava desconectada); os modelos aparecem logo após entrar; um erro ao abrir o login não derruba mais o servidor; a sugestão de outro modelo, quando um falha, respeita os provedores liberados para o usuário.
+- Testes: 86 no total.
+
 ## 5.4.0 — provedores por usuário
 
 - Configurações → **Usuários** → **Provedores**: o administrador escolhe quais provedores cada usuário pode usar (ou "Todos"). O usuário só vê os modelos desses provedores, e o servidor recusa pedidos a outros. Fica no `users.json` como `"provedores": ["groq", "google"]`; sem a lista, vale tudo. Administradores usam todos.

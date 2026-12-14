@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Bug, Copy, Globe, AlertCircle, Check, ChevronDown, ChevronRight, ExternalLink, Info, KeyRound, LoaderCircle,
   BarChart3, CalendarClock, Plug, Plus, Save, Settings2, SlidersHorizontal, Trash2, X, LogIn, Users
@@ -11,12 +11,12 @@ import SchedulesPanel from './SchedulesPanel.jsx';
 import ErrorLogPanel from './ErrorLogPanel.jsx';
 
 // Login da conta do ChatGPT (assinatura) pelo Codex oficial da OpenAI: código de dispositivo ou navegador deste computador.
-function ChatGPTAccount() {
+function ChatGPTAccount({ account = 'chatgpt', onLoggedIn }) {
   const [info, setInfo] = useState(null);
   const [error, setError] = useState('');
   const [tick, setTick] = useState(0);
   // A cada tentativa (mesmo com erro) o contador muda, para a espera nunca travar.
-  const load = useCallback((force = false) => api(`/chatgpt${force ? '?force=1' : ''}`).then(setInfo).catch(e => setError(e.message)).finally(() => setTick(t => t + 1)), []);
+  const load = useCallback((force = false) => api(`/chatgpt?provider=${encodeURIComponent(account)}${force ? '&force=1' : ''}`).then(setInfo).catch(e => setError(e.message)).finally(() => setTick(t => t + 1)), [account]);
   useEffect(() => { load(); }, [load]);
   const waiting = info?.login?.status === 'starting' || info?.login?.status === 'waiting';
   useEffect(() => {
@@ -25,9 +25,23 @@ function ChatGPTAccount() {
     return () => clearTimeout(timer);
   }, [info, tick, waiting, load]);
 
+  // Login concluído: atualiza a lista de modelos do app.
+  const wasWaiting = useRef(false);
+  useEffect(() => {
+    if (waiting) { wasWaiting.current = true; return; }
+    if (wasWaiting.current && info?.status?.loggedIn) { wasWaiting.current = false; onLoggedIn?.(); }
+  }, [waiting, info, onLoggedIn]);
+
+  // Conta ainda não salva: confere de novo até as configurações serem salvas.
+  useEffect(() => {
+    if (!info?.status?.unsaved) return;
+    const timer = setTimeout(() => load(), 3000);
+    return () => clearTimeout(timer);
+  }, [info, tick, load]);
+
   async function start(method = 'device') {
     setError('');
-    try { const { login } = await api('/chatgpt/login', { method: 'POST', json: { method } }); setInfo(prev => ({ ...prev, login })); }
+    try { const { login } = await api('/chatgpt/login', { method: 'POST', json: { method, provider: account } }); setInfo(prev => ({ ...prev, login })); }
     catch (e) { setError(e.message); }
   }
   const browserButton = (
@@ -36,7 +50,7 @@ function ChatGPTAccount() {
     </button>
   );
   async function cancel() {
-    try { const { login } = await api('/chatgpt/cancel', { method: 'POST' }); setInfo(prev => ({ ...prev, login })); }
+    try { const { login } = await api('/chatgpt/cancel', { method: 'POST', json: { provider: account } }); setInfo(prev => ({ ...prev, login })); }
     catch (e) { setError(e.message); }
   }
 
@@ -49,7 +63,8 @@ function ChatGPTAccount() {
         <div className="chatgpt-line"><Check size={15} /> <span>Conectado com a sua conta {status.method ? `(${status.method})` : ''}. Os modelos do ChatGPT aparecem na lista.</span>
           <button className="secondary-button" onClick={() => start()}><LogIn size={13} /> Trocar de conta</button></div>
       )}
-      {status.installed && !status.loggedIn && !waiting && (
+      {status.unsaved && <div className="chatgpt-line"><Info size={15} /> <span>Clique em <strong>Salvar</strong> (embaixo) para criar esta conta; depois entre com o ChatGPT.</span></div>}
+      {status.installed && !status.loggedIn && !status.unsaved && !waiting && (
         <div className="chatgpt-line"><AlertCircle size={15} /> <span>Não conectado.</span>
           <button className="primary-button" onClick={() => start()}><LogIn size={14} /> Entrar com o ChatGPT</button>
           {browserButton}</div>
@@ -84,7 +99,7 @@ function ChatGPTAccount() {
   );
 }
 
-function ProviderCard({ provider, statusInfo, keyRefs, onChange, onRemove, preset }) {
+function ProviderCard({ provider, statusInfo, keyRefs, onChange, onRemove, preset, onLoggedIn }) {
   const [expanded, setExpanded] = useState(false);
   const [testing, setTesting] = useState(false);
   const [test, setTest] = useState(null);
@@ -130,7 +145,8 @@ function ProviderCard({ provider, statusInfo, keyRefs, onChange, onRemove, prese
       {expanded && provider.type === 'chatgpt' && (
         <div className="provider-body">
           {preset?.note && <div className="provider-note"><Info size={13} /> {preset.note}</div>}
-          <ChatGPTAccount />
+          <label className="field"><span>Nome desta conta</span><input value={provider.name} onChange={e => onChange({ name: e.target.value.slice(0, 60) })} placeholder="ex.: ChatGPT (trabalho)" /></label>
+          <ChatGPTAccount account={provider.id} onLoggedIn={onLoggedIn} />
           <label className="field"><span>Filtrar modelos (palavras separadas por vírgula)</span><input value={provider.modelFilter} onChange={e => onChange({ modelFilter: e.target.value })} placeholder="ex.: sol, astra" /></label>
           <div className="provider-actions">
             <button className="danger-link" onClick={onRemove}><Trash2 size={13} /> Remover</button>
@@ -267,8 +283,10 @@ export default function SettingsModal({ onClose, onSaved, status, notify, models
     let id = preset ? preset.id : 'custom';
     let n = 2;
     while (settings.providers.some(p => p.id === id)) id = `${preset ? preset.id : 'custom'}-${n++}`;
+    const chatgptCount = settings.providers.filter(p => p.type === 'chatgpt').length;
+    const name = preset?.type === 'chatgpt' && chatgptCount ? `ChatGPT (conta ${chatgptCount + 1})` : preset ? preset.name : 'Provedor personalizado';
     const provider = {
-      id, name: preset ? preset.name : 'Provedor personalizado', baseURL: preset?.baseURL || 'https://', apiKey: preset?.keyRef ? '' : ' ',
+      id, name, baseURL: preset?.baseURL || 'https://', apiKey: preset?.keyRef ? '' : ' ',
       keyRef: preset?.keyRef || '', enabled: true, freeOnly: Boolean(preset?.freeOnly), modelFilter: '', extraModels: '', headers: preset?.headers || {},
       ...(preset?.type ? { type: preset.type, apiKey: '' } : {})
     };
@@ -343,14 +361,14 @@ export default function SettingsModal({ onClose, onSaved, status, notify, models
                 {settings.providers.map(provider => (
                   <ProviderCard key={provider.id} provider={provider} statusInfo={statusById[provider.id]} keyRefs={settings.apisFileKeys}
                     preset={settings.presets.find(p => p.id === provider.id.replace(/-\d+$/, ''))}
-                    onChange={next => patchProvider(provider.id, next)}
+                    onChange={next => patchProvider(provider.id, next)} onLoggedIn={onSaved}
                     onRemove={() => { if (window.confirm(`Remover ${provider.name}?`)) patch({ providers: settings.providers.filter(p => p.id !== provider.id) }); }} />
                 ))}
               </div>
               <div className="add-provider">
                 <select value={adding} onChange={e => setAdding(e.target.value)}>
                   <option value="">Adicionar provedor…</option>
-                  {settings.presets.filter(p => !settings.providers.some(x => x.id === p.id)).map(p => <option key={p.id} value={p.id}>{p.name}</option>)}
+                  {settings.presets.filter(p => p.type === 'chatgpt' || !settings.providers.some(x => x.id === p.id)).map(p => <option key={p.id} value={p.id}>{p.type === 'chatgpt' && settings.providers.some(x => x.type === 'chatgpt') ? 'Outra conta do ChatGPT' : p.name}</option>)}
                   <option value="__custom">Personalizado (qualquer API compatível com OpenAI)</option>
                 </select>
                 <button className="secondary-button" onClick={addProvider} disabled={!adding}><Plus size={14} /> Adicionar</button>

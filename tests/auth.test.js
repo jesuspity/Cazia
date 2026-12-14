@@ -79,3 +79,24 @@ test('provedores por usuário: lista limpa e verificação', async () => {
   assert.ok(canUseProvider({ providers: ['groq'] }, 'groq'));
   assert.ok(!canUseProvider({ providers: ['groq'] }, 'chatgpt'));
 });
+
+test('várias contas do ChatGPT: cada uma com sua pasta de login', async () => {
+  const { accountHome } = await import('../server/lib/chatgpt.js');
+  const main = accountHome('chatgpt');
+  assert.equal(accountHome(), main);
+  assert.equal(accountHome('chatgpt-2'), `${main}-chatgpt-2`);
+  assert.notEqual(accountHome('chatgpt-2'), accountHome('chatgpt-3'));
+  assert.ok(!accountHome('../../etc').includes('..'));
+});
+
+test('conta extra do ChatGPT removida perde o login; a principal nunca é apagada', async () => {
+  const fsm = await import('node:fs');
+  const { accountHome, forgetAccount } = await import('../server/lib/chatgpt.js');
+  const extra = accountHome('chatgpt-77');
+  fsm.mkdirSync(extra, { recursive: true });
+  fsm.writeFileSync(`${extra}/auth.json`, '{}');
+  forgetAccount('chatgpt-77');
+  assert.ok(!fsm.existsSync(extra));
+  forgetAccount('chatgpt');
+  assert.ok(fsm.existsSync(accountHome('chatgpt')));
+});

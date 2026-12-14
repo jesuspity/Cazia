@@ -64,11 +64,11 @@ export async function listProviderModels(provider, { force = false } = {}) {
   let value;
   if (provider.type === 'chatgpt') {
     try {
-      const status = await loginStatus({ force });
+      const status = await loginStatus({ force, account: provider.id });
       if (!status.installed) throw new Error('Codex não instalado (rode npm install).');
       if (!status.loggedIn) throw new Error('Entre com sua conta do ChatGPT nas Configurações.');
       const filters = String(provider.modelFilter || '').split(',').map(f => f.trim().toLowerCase()).filter(Boolean);
-      const list = (await listChatGPTModels()).filter(m => !filters.length || filters.some(f => m.id.toLowerCase().includes(f) || m.name.toLowerCase().includes(f)));
+      const list = (await listChatGPTModels({ account: provider.id })).filter(m => !filters.length || filters.some(f => m.id.toLowerCase().includes(f) || m.name.toLowerCase().includes(f)));
       const models = list.map(m => ({ ...m, providerID: provider.id, providerName: provider.name, key: `${provider.id}::${m.id}` }));
       value = { ok: true, models, ms: Date.now() - started };
     } catch (error) {
@@ -151,7 +151,7 @@ async function postChat(provider, settings, body, { signal, effort, onEvent }) {
 }
 
 export async function streamChat({ provider, model, messages, signal, onEvent, effort = '' }) {
-  if (provider.type === 'chatgpt') return streamChatGPT({ model, messages, signal, onEvent, reasoningEffort: effort });
+  if (provider.type === 'chatgpt') return streamChatGPT({ model, messages, signal, onEvent, reasoningEffort: effort, account: provider.id });
   const settings = getSettings();
   const body = { model, messages, stream: true };
   if (settings.temperature !== undefined && settings.temperature !== null) body.temperature = Number(settings.temperature);

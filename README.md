@@ -1,4 +1,4 @@
-# Cazia v4.0
+# Cazia
 
 Chat no estilo ChatGPT que conversa **diretamente** com vários provedores de IA (ChatGPT pela sua conta, FreeLLM API, OpenRouter, Groq, Google AI Studio, Ollama e outros), lê PDFs (inclusive digitalizados), arquivos do Office e do LibreOffice, gera programas e documentos para baixar, **pesquisa na internet**, mostra **fórmulas, gráficos, diagramas, figuras e imagens**, aceita **ditado por voz** e, no **modo Agente**, cria, edita e executa arquivos numa pasta de trabalho de cada conversa.
 
@@ -6,7 +6,7 @@ Chat no estilo ChatGPT que conversa **diretamente** com vários provedores de IA
 
 | | Endereço | Onde roda |
 |---|---|---|
-| 🌐 Site | **https://jesuspity.github.io/CasaGPT/** | A interface vem do GitHub Pages e troca mensagens com o programa no seu computador |
+| 🌐 Site | **https://jesuspity.github.io/Cazia/** | A interface vem do GitHub Pages e troca mensagens com o programa no seu computador |
 | 💻 Local | http://127.0.0.1:3210 | Interface e programa no seu computador |
 
 Em ambos os casos, **conversas, anexos e chaves de API ficam só no seu computador**. O site é apenas a janela: ele fala com `http://127.0.0.1:3210` direto do seu navegador, sem passar por nenhum servidor na internet.
@@ -21,7 +21,7 @@ Programa Cazia (Node.js, no seu computador) ── chaves do apis.json
 FreeLLM API · OpenRouter · Groq · Google AI Studio · Ollama · ...
 ```
 
-> Versões anteriores: tags [`v1.0.0`](https://github.com/jesuspity/CasaGPT/tree/v1.0.0) e [`v2.0.0`](https://github.com/jesuspity/CasaGPT/tree/v2.0.0) no GitHub (e pastas locais `backup-v1/`, `backup-v2/`).
+> Versões anteriores: tags [`v1.0.0`](https://github.com/jesuspity/Cazia/tree/v1.0.0) e [`v2.0.0`](https://github.com/jesuspity/Cazia/tree/v2.0.0) no GitHub (e pastas locais `backup-v1/`, `backup-v2/`).
 
 ## Acesso de qualquer lugar (celular, trabalho, viagem)
 
@@ -63,9 +63,9 @@ O programa pede login. Os usuários ficam em **`users.json`**, na pasta do progr
 
 ## Usar pelo site
 
-1. Baixe o programa ([.zip](https://github.com/jesuspity/CasaGPT/archive/refs/heads/main.zip)) ou `git clone https://github.com/jesuspity/CasaGPT.git`.
+1. Baixe o programa ([.zip](https://github.com/jesuspity/Cazia/archive/refs/heads/main.zip)) ou `git clone https://github.com/jesuspity/Cazia.git`.
 2. Coloque seu `apis.json` na pasta (veja abaixo) e inicie: `start.command` (macOS), `start.bat` (Windows) ou `npm install && npm run app`.
-3. Abra https://jesuspity.github.io/CasaGPT/. Se o navegador perguntar sobre acesso à rede local, clique em **Permitir**.
+3. Abra https://jesuspity.github.io/Cazia/. Se o navegador perguntar sobre acesso à rede local, clique em **Permitir**.
 
 Navegadores: Chrome, Edge, Brave e Firefox funcionam. O **Safari** bloqueia sites HTTPS de acessar `127.0.0.1`; nele, use o endereço local.
 
@@ -98,6 +98,7 @@ O provedor **ChatGPT (sua conta)** usa o login da sua assinatura do ChatGPT (Plu
 > - Abra [chatgpt.com → Configurações → Segurança](https://chatgpt.com/#settings/Security), ative o **login com código de dispositivo para o Codex** e clique em **Entrar com o ChatGPT** de novo (funciona de qualquer lugar); ou
 > - No próprio computador onde a Cazia roda, use **Entrar pelo navegador (neste computador)**: abre a página de login da OpenAI e o retorno vai para `127.0.0.1:1455`, sem mudar nada na conta. Pelo celular ou pelo endereço público isso não funciona.
 
+- **Várias contas**: em Provedores → "Adicionar provedor…" → **Outra conta do ChatGPT**. Cada conta tem nome e login próprios (`~/.casagpt/codex-home-<id>`) e vira um provedor separado; dá para liberar contas diferentes para usuários diferentes. Remover a conta apaga o login dela.
 - O login da Cazia fica em `~/.casagpt/codex-home`, **separado** do app Codex do computador e fora do Google Drive. Se um novo login for cancelado ou falhar, o anterior é restaurado.
 - As ferramentas próprias do Codex (terminal, navegador, plugins) ficam **desligadas** e ele roda em modo somente leitura. Nos modos Chat e Programador o ChatGPT só responde texto. No **modo Agente** ele recebe as ferramentas da Cazia (as mesmas dos outros provedores, pela pasta de trabalho da conversa e pelo sandbox).
 - O uso conta nos limites da sua assinatura. A resposta chega inteira ao final (sem efeito de digitação).
@@ -346,7 +347,7 @@ Por padrão o servidor escuta só em `127.0.0.1`. Para abrir na rede local (ex.:
 ## Estrutura
 
 ```text
-CasaGPT/
+Cazia/
 ├── apis.json              # suas chaves (não versionar)
 ├── users.json             # usuários e senhas (não versionar)
 ├── users.example.json     # modelo de users.json

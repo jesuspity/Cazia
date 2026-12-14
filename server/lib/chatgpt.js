@@ -17,9 +17,17 @@ import { codexConnectorArgs, connectorPrompt } from './connectors.js';
 const require = createRequire(import.meta.url);
 const WORK_DIR = path.join(DATA_DIR, 'chatgpt-work');
 const CODEX_HOME = process.env.CASA_CODEX_HOME || path.join(os.homedir(), '.casagpt', 'codex-home');
-const AUTH_FILE = path.join(CODEX_HOME, 'auth.json');
-const AUTH_BACKUP = path.join(CODEX_HOME, 'auth.json.backup');
-const codexEnv = () => ({ ...process.env, CODEX_HOME, NO_COLOR: '1' });
+// Várias contas do ChatGPT: a conta principal ("chatgpt") usa CODEX_HOME; cada conta extra ("chatgpt-2", …)
+// tem a sua própria pasta de login ao lado dela, então entrar ou sair numa não mexe nas outras.
+export function accountHome(account = 'chatgpt') {
+  const id = String(account || 'chatgpt').toLowerCase().replace(/[^a-z0-9_-]/g, '').slice(0, 60) || 'chatgpt';
+  if (id === 'chatgpt') return CODEX_HOME;
+  return `${CODEX_HOME}-${id}`;
+}
+const authFile = home => path.join(home, 'auth.json');
+const authBackup = home => path.join(home, 'auth.json.backup');
+const ensureHome = home => { fs.mkdirSync(home, { recursive: true, mode: 0o700 }); return home; };
+const codexEnv = (home = CODEX_HOME) => ({ ...process.env, CODEX_HOME: home, NO_COLOR: '1' });
 const DISABLED_FEATURES = [
   'shell_tool', 'unified_exec', 'shell_snapshot', 'apps', 'plugins', 'remote_plugin', 'browser_use', 'browser_use_external',
   'in_app_browser', 'computer_use', 'hooks', 'view_image', 'multi_agent', 'image_generation', 'tool_suggest', 'sleep_tool',
@@ -39,13 +47,13 @@ export function codexInstalled() {
   return Boolean(codexScript());
 }
 
-function run(args, { input, signal, timeout = 30000 } = {}) {
+function run(args, { input, signal, timeout = 30000, home = CODEX_HOME } = {}) {
   return new Promise((resolve, reject) => {
     const script = codexScript();
     if (!script) return reject(new Error('Codex não instalado. Rode "npm install" na pasta da Cazia.'));
     const isJs = script.endsWith('.js');
     const child = spawn(isJs ? process.execPath : script, isJs ? [script, ...args] : args, {
-      cwd: WORK_DIR, env: codexEnv(), stdio: ['pipe', 'pipe', 'pipe']
+      cwd: WORK_DIR, env: codexEnv(ensureHome(home)), stdio: ['pipe', 'pipe', 'pipe']
     });
     let stdout = '';
     let stderr = '';
@@ -66,28 +74,31 @@ function run(args, { input, signal, timeout = 30000 } = {}) {
 }
 
 fs.mkdirSync(WORK_DIR, { recursive: true });
-fs.mkdirSync(CODEX_HOME, { recursive: true, mode: 0o700 });
+ensureHome(CODEX_HOME);
 
 // ---------- Login ----------
-let statusCache = { at: 0, value: null };
+const statusCache = new Map();
 
-export async function loginStatus({ force = false } = {}) {
-  if (!force && statusCache.value && Date.now() - statusCache.at < 30000) return statusCache.value;
+export async function loginStatus({ force = false, account = 'chatgpt' } = {}) {
+  const home = accountHome(account);
+  const cached = statusCache.get(home);
+  if (!force && cached && Date.now() - cached.at < 30000) return cached.value;
   let value;
   if (!codexInstalled()) value = { installed: false, loggedIn: false, method: '' };
   else {
-    const { stdout, stderr } = await run(['login', 'status']).catch(e => ({ stdout: '', stderr: e.message }));
+    const { stdout, stderr } = await run(['login', 'status'], { home }).catch(e => ({ stdout: '', stderr: e.message }));
     const text = `${stdout}\n${stderr}`;
     const loggedIn = /logged in/i.test(text) && !/not logged in/i.test(text);
     value = { installed: true, loggedIn, method: /chatgpt/i.test(text) ? 'ChatGPT' : (/api key/i.test(text) ? 'chave de API' : ''), detail: text.trim().split('\n').at(-1) };
   }
-  statusCache = { at: Date.now(), value };
+  statusCache.set(home, { at: Date.now(), value });
   return value;
 }
 
-let loginProcess = null;
 const IDLE = { status: 'idle', method: '', url: '', code: '', error: '', hint: '' };
-let loginState = { ...IDLE };
+// Um login em andamento por conta (o login pelo navegador usa a porta 1455, então só um desses por vez).
+const logins = new Map(); // home -> { process, state }
+const loginOf = home => { if (!logins.has(home)) logins.set(home, { process: null, state: { ...IDLE } }); return logins.get(home); };
 
 /** O ChatGPT vem com o login por código de dispositivo desligado; o Codex avisa para ativar em Segurança. */
 function friendlyLoginError(output) {
@@ -107,20 +118,26 @@ function friendlyLoginError(output) {
  *   em chatgpt.com → Configurações → Segurança.
  * - 'browser': login pelo navegador com retorno para 127.0.0.1:1455; só funciona num navegador deste computador.
  */
-export function startLogin({ method = 'device' } = {}) {
-  if (loginProcess) return loginState;
+export function startLogin({ method = 'device', account = 'chatgpt' } = {}) {
+  const home = ensureHome(accountHome(account));
+  const entry = loginOf(home);
+  if (entry.process) return entry.state;
   const script = codexScript();
   if (!script) throw new Error('Codex não instalado. Rode "npm install" na pasta da Cazia.');
   const browser = method === 'browser';
-  loginState = { ...IDLE, status: 'starting', method: browser ? 'browser' : 'device' };
+  if (browser && [...logins.values()].some(e => e.process && e.state.method === 'browser')) {
+    throw new Error('Já há um login pelo navegador em andamento em outra conta do ChatGPT. Conclua ou cancele aquele primeiro.');
+  }
+  entry.state = { ...IDLE, status: 'starting', method: browser ? 'browser' : 'device' };
+  const loginState = entry.state;
   // O Codex apaga o login atual ao iniciar um novo: guarda uma cópia para restaurar se o novo não for concluído.
-  try { if (fs.existsSync(AUTH_FILE)) fs.copyFileSync(AUTH_FILE, AUTH_BACKUP); } catch { /* sem login anterior */ }
+  try { if (fs.existsSync(authFile(home))) fs.copyFileSync(authFile(home), authBackup(home)); } catch { /* sem login anterior */ }
   const isJs = script.endsWith('.js');
   const args = browser ? ['login'] : ['login', '--device-auth'];
   const child = spawn(isJs ? process.execPath : script, [...(isJs ? [script] : []), ...args], {
-    cwd: WORK_DIR, env: codexEnv(), stdio: ['ignore', 'pipe', 'pipe']
+    cwd: WORK_DIR, env: codexEnv(home), stdio: ['ignore', 'pipe', 'pipe']
   });
-  loginProcess = child;
+  entry.process = child;
   let output = '';
   const onData = data => {
     output += String(data).replace(/\x1b\[[0-9;]*m/g, '');
@@ -137,48 +154,71 @@ export function startLogin({ method = 'device' } = {}) {
   };
   child.stdout.on('data', onData);
   child.stderr.on('data', onData);
+  child.on('error', error => {
+    clearTimeout(timer);
+    if (entry.process !== child) return;
+    entry.process = null;
+    restoreBackup(home, false);
+    entry.state = { ...IDLE, status: 'error', method: loginState.method, error: error.message };
+  });
   const timer = setTimeout(() => child.kill('SIGTERM'), 15 * 60 * 1000);
   child.on('close', code => {
     clearTimeout(timer);
     // Um login cancelado que termina depois de outro ter começado não mexe no estado do novo.
-    if (child.cancelled || loginProcess !== child) return;
-    loginProcess = null;
-    statusCache = { at: 0, value: null };
-    modelsCache = { at: 0, value: null };
-    restoreBackup(code === 0);
+    // Cancelado: devolve o login anterior (o Codex apaga o auth.json ao começar um novo login).
+    if (child.cancelled) { if (!entry.process) restoreBackup(home, false); statusCache.delete(home); return; }
+    if (entry.process !== child) return;
+    entry.process = null;
+    statusCache.delete(home);
+    modelsCache.delete(home);
+    restoreBackup(home, code === 0);
     const method = loginState.method;
-    loginState = child.cancelled ? { ...IDLE } : code === 0
+    entry.state = child.cancelled ? { ...IDLE } : code === 0
       ? { ...IDLE, status: 'done', method }
       : { ...IDLE, status: 'error', method, ...friendlyLoginError(output) };
   });
   return loginState;
 }
 
-function restoreBackup(succeeded) {
+function restoreBackup(home, succeeded) {
   try {
-    if (!fs.existsSync(AUTH_BACKUP)) return;
-    if (!succeeded && !fs.existsSync(AUTH_FILE)) fs.renameSync(AUTH_BACKUP, AUTH_FILE);
-    else fs.rmSync(AUTH_BACKUP, { force: true });
+    if (!fs.existsSync(authBackup(home))) return;
+    if (!succeeded && !fs.existsSync(authFile(home))) fs.renameSync(authBackup(home), authFile(home));
+    else fs.rmSync(authBackup(home), { force: true });
   } catch { /* ignore */ }
 }
 
-export function cancelLogin() {
-  if (loginProcess) { loginProcess.cancelled = true; loginProcess.kill('SIGTERM'); }
-  loginProcess = null;
-  loginState = { ...IDLE };
-  return loginState;
+/** Apaga o login de uma conta extra removida, para uma conta nova com o mesmo id não herdar o login antigo. */
+export function forgetAccount(account) {
+  const home = accountHome(account);
+  if (home === CODEX_HOME) return;
+  cancelLogin({ account });
+  statusCache.delete(home);
+  modelsCache.delete(home);
+  logins.delete(home);
+  fs.rmSync(home, { recursive: true, force: true });
 }
 
-export function getLoginState() {
-  return loginState;
+export function cancelLogin({ account = 'chatgpt' } = {}) {
+  const entry = loginOf(accountHome(account));
+  if (entry.process) { entry.process.cancelled = true; entry.process.kill('SIGTERM'); }
+  entry.process = null;
+  entry.state = { ...IDLE };
+  return entry.state;
+}
+
+export function getLoginState({ account = 'chatgpt' } = {}) {
+  return loginOf(accountHome(account)).state;
 }
 
 // ---------- Modelos ----------
-let modelsCache = { at: 0, value: null };
+const modelsCache = new Map();
 
-export async function listModels() {
-  if (modelsCache.value && Date.now() - modelsCache.at < 30 * 60 * 1000) return modelsCache.value;
-  const { stdout, code } = await run(['debug', 'models'], { timeout: 30000 });
+export async function listModels({ account = 'chatgpt' } = {}) {
+  const home = accountHome(account);
+  const cached = modelsCache.get(home);
+  if (cached && Date.now() - cached.at < 30 * 60 * 1000) return cached.value;
+  const { stdout, code } = await run(['debug', 'models'], { timeout: 30000, home });
   if (code !== 0) throw new Error('Não foi possível listar os modelos do ChatGPT.');
   const json = JSON.parse(stdout);
   const list = (Array.isArray(json) ? json : json.models || [])
@@ -190,7 +230,7 @@ export async function listModels() {
         effort: levels.length ? { levels, default: m.default_reasoning_level || '' } : undefined
       };
     });
-  modelsCache = { at: Date.now(), value: list };
+  modelsCache.set(home, { at: Date.now(), value: list });
   return list;
 }
 
@@ -247,8 +287,9 @@ const toml = value => JSON.stringify(value);
  * as ferramentas da Cazia (servidor MCP) para trabalhar na pasta de trabalho.
  * oss = 'ollama' usa um modelo local no lugar do ChatGPT (usado em testes).
  */
-export async function streamChatGPT({ model, messages, signal, onEvent, reasoningEffort, agent = null, oss = null, web = false, connectors = [] }) {
-  const status = oss ? { installed: true, loggedIn: true } : await loginStatus();
+export async function streamChatGPT({ model, messages, signal, onEvent, reasoningEffort, agent = null, oss = null, web = false, connectors = [], account = 'chatgpt' }) {
+  const home = ensureHome(accountHome(account));
+  const status = oss ? { installed: true, loggedIn: true } : await loginStatus({ account });
   if (!status.installed) throw new Error('ChatGPT: o Codex não está instalado. Rode "npm install" na pasta da Cazia.');
   if (!status.loggedIn) throw new Error('ChatGPT: entre com sua conta em Configurações → Provedores → ChatGPT.');
   const workDir = agent ? agent.root : WORK_DIR;
@@ -257,7 +298,7 @@ export async function streamChatGPT({ model, messages, signal, onEvent, reasonin
   const script = codexScript();
   if (!script) throw new Error('ChatGPT: o Codex não está instalado. Rode "npm install" na pasta da Cazia.');
   if (signal?.aborted) throw Object.assign(new Error('Interrompido'), { name: 'AbortError' });
-  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'casagpt-img-'));
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'cazia-img-'));
   const images = writeImages(messages, tmp);
   const conn = codexConnectorArgs(connectors);
   const serverNames = Object.fromEntries(connectors.map(c => [String(c.id).toLowerCase().replace(/[^a-z0-9_]/g, '_'), c.name]));
@@ -284,7 +325,7 @@ export async function streamChatGPT({ model, messages, signal, onEvent, reasonin
 
   const isJs = script.endsWith('.js');
   const child = spawn(isJs ? process.execPath : script, isJs ? [script, ...args] : args, {
-    cwd: workDir, env: { ...codexEnv(), ...conn.env }, stdio: ['pipe', 'pipe', 'pipe']
+    cwd: workDir, env: { ...codexEnv(home), ...conn.env }, stdio: ['pipe', 'pipe', 'pipe']
   });
   child.stdin.on('error', () => { /* idem: a saída antecipada já é tratada pelo código de saída */ });
   const onAbort = () => child.kill('SIGTERM');
@@ -380,7 +421,7 @@ export async function streamChatGPT({ model, messages, signal, onEvent, reasonin
   if (!pending && !wroteText) {
     const reason = failure || stderr.trim().split('\n').filter(l => !/^WARNING|^- /.test(l)).at(-1) || 'sem resposta';
     if (/usage limit|rate limit|quota/i.test(reason)) throw new Error(`ChatGPT: limite de uso da sua assinatura atingido. ${reason}`);
-    if (/log ?in|auth|401|unauthorized/i.test(reason)) { statusCache = { at: 0, value: null }; throw new Error(`ChatGPT: é preciso entrar de novo com sua conta. ${reason}`); }
+    if (/log ?in|auth|401|unauthorized/i.test(reason)) { statusCache.delete(home); throw new Error(`ChatGPT: é preciso entrar de novo com sua conta. ${reason}`); }
     throw new Error(`ChatGPT: ${reason}`);
   }
   return { steps };

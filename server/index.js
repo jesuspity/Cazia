@@ -22,7 +22,7 @@ import { INTERNAL_SECRET, listSchedules, createSchedule, updateSchedule, deleteS
 import { listConnectors, createConnector, updateConnector, deleteConnector, testConnector, enabledConnectors, CONNECTOR_PRESETS } from './lib/connectors.js';
 import { listSkills, createSkill, updateSkill, deleteSkill, importSkills, listAssistants, getAssistant, createAssistant, updateAssistant, deleteAssistant, listTemplates, installTemplate, buildSkillContext } from './lib/skills.js';
 import { processUploads, toProviderMessage, MAX_FILES, MAX_FILE_SIZE } from './lib/attachments.js';
-import { loginStatus, startLogin, cancelLogin, getLoginState } from './lib/chatgpt.js';
+import { loginStatus, startLogin, cancelLogin, getLoginState, forgetAccount } from './lib/chatgpt.js';
 import { extractCodeBlocks, collectProjectFiles } from '../src/codefiles.js';
 import { workspaceDir, removeWorkspace, resolvePath, listTree, zipWorkspace, relativePath } from './lib/workspace.js';
 import { sandboxAvailable } from './lib/sandbox.js';
@@ -94,7 +94,7 @@ const jsonSmall = express.json({ limit: '4mb' });
 const jsonLarge = express.json({ limit: '13mb' });
 app.use((req, res, next) => (req.path === '/api/export/pdf' ? jsonLarge : jsonSmall)(req, res, next));
 
-app.get('/api/ping', (_req, res) => res.json({ app: 'casa-gpt', version: VERSION }));
+app.get('/api/ping', (_req, res) => res.json({ app: 'cazia', version: VERSION }));
 
 // ---------- Login ----------
 app.post('/api/auth/login', (req, res) => {
@@ -297,14 +297,32 @@ const wrap = fn => (req, res) => Promise.resolve(fn(req, res)).catch(error => {
 });
 
 // Login da conta do ChatGPT (via Codex oficial), só para administradores.
+// Cada provedor do tipo ChatGPT é uma conta com login próprio (?provider=chatgpt-2 etc.).
+const chatgptAccount = req => {
+  const id = String(req.query.provider || req.body?.provider || 'chatgpt');
+  const provider = getSettings().providers.find(p => p.id === id && p.type === 'chatgpt');
+  // Conta recém-adicionada e ainda não salva: nunca cai na conta principal.
+  return provider ? provider.id : id === 'chatgpt' ? 'chatgpt' : null;
+};
+const UNSAVED = 'Salve as configurações antes de entrar nesta conta do ChatGPT.';
 app.get('/api/chatgpt', requireAdmin, wrap(async (req, res) => {
-  res.json({ status: await loginStatus({ force: req.query.force === '1' }), login: getLoginState() });
+  const account = chatgptAccount(req);
+  if (!account) return res.json({ status: { installed: true, loggedIn: false, unsaved: true, method: '' }, login: { status: 'idle' } });
+  const login = getLoginState({ account });
+  // Login concluído: os modelos desta conta passam a aparecer sem esperar o cache vencer.
+  if (login.status === 'done') { clearModelCache(); cancelLogin({ account }); }
+  res.json({ status: await loginStatus({ force: req.query.force === '1' || login.status === 'done', account }), login });
 }));
 app.post('/api/chatgpt/login', requireAdmin, wrap(async (req, res) => {
+  const account = chatgptAccount(req);
+  if (!account) return res.status(400).json({ error: UNSAVED });
   clearModelCache();
-  res.json({ login: startLogin({ method: req.body?.method === 'browser' ? 'browser' : 'device' }) });
+  res.json({ login: startLogin({ method: req.body?.method === 'browser' ? 'browser' : 'device', account }) });
 }));
-app.post('/api/chatgpt/cancel', requireAdmin, (_req, res) => res.json({ login: cancelLogin() }));
+app.post('/api/chatgpt/cancel', requireAdmin, (req, res) => {
+  const account = chatgptAccount(req);
+  res.json({ login: account ? cancelLogin({ account }) : { status: 'idle' } });
+});
 function parseModelKey(value) {
   const [providerID, ...rest] = String(value || '').split('::');
   return { providerID, modelID: rest.join('::') };
@@ -342,7 +360,7 @@ app.get('/api/errors', requireAdmin, (req, res) => {
 });
 app.get('/api/errors/download', requireAdmin, (_req, res) => {
   res.setHeader('Content-Type', 'application/x-ndjson; charset=utf-8');
-  res.setHeader('Content-Disposition', 'attachment; filename="casa-gpt-erros.jsonl"');
+  res.setHeader('Content-Disposition', 'attachment; filename="cazia-erros.jsonl"');
   res.send(readErrors({ limit: 100000 }).errors.reverse().map(r => JSON.stringify(r)).join('\n'));
 });
 app.delete('/api/errors', requireAdmin, (_req, res) => { clearErrors(); res.json({ ok: true }); });
@@ -378,7 +396,12 @@ app.put('/api/settings', wrap(async (req, res) => {
     patch.allowedOrigins = (Array.isArray(patch.allowedOrigins) ? patch.allowedOrigins : String(patch.allowedOrigins).split(/[\s,]+/))
       .map(o => String(o).trim().replace(/\/+$/, '')).filter(o => /^https?:\/\/[^/]+$/.test(o));
   }
+  const before = getSettings().providers.filter(p => p.type === 'chatgpt' && p.id !== 'chatgpt').map(p => p.id);
   saveSettings(patch);
+  if (patch.providers) {
+    const kept = new Set(getSettings().providers.map(p => p.id));
+    for (const id of before) if (!kept.has(id)) forgetAccount(id);
+  }
   if (patch.providers || patch.apisFile) clearModelCache();
   res.json(publicSettings());
 }));
@@ -857,10 +880,10 @@ app.post('/api/chats/:id/messages', uploadFiles, wrap(async (req, res) => {
       await recover(messages, msgs => runResearch({ provider, model: modelID, messages: msgs, signal: controller.signal, onEvent: watched, effort }));
     } else if (agentMode) {
       const ctx = { root, network: settings.agentNetwork !== false, allowCommands: settings.agentCommands !== false };
-      if (provider.type === 'chatgpt') await recover(messages, msgs => streamChatGPT({ model: modelID, messages: msgs, signal: controller.signal, onEvent: watched, agent: ctx, reasoningEffort: effort, web, connectors }));
+      if (provider.type === 'chatgpt') await recover(messages, msgs => streamChatGPT({ account: provider.id, model: modelID, messages: msgs, signal: controller.signal, onEvent: watched, agent: ctx, reasoningEffort: effort, web, connectors }));
       else await recover(messages, msgs => runAgent({ provider, model: modelID, messages: msgs, ctx, signal: controller.signal, onEvent: watched, effort, toolset: { files: true, web: webTools } }));
     } else if ((web || connectors.length) && provider.type === 'chatgpt') {
-      await recover(messages, msgs => streamChatGPT({ model: modelID, messages: msgs, signal: controller.signal, onEvent: watched, reasoningEffort: effort, web, connectors }));
+      await recover(messages, msgs => streamChatGPT({ account: provider.id, model: modelID, messages: msgs, signal: controller.signal, onEvent: watched, reasoningEffort: effort, web, connectors }));
     } else if (web) {
       try {
         await recover(messages, msgs => runAgent({
@@ -892,7 +915,7 @@ app.post('/api/chats/:id/messages', uploadFiles, wrap(async (req, res) => {
     // Sugere um modelo que respondeu bem recentemente (mesmo provedor primeiro).
     try {
       const health = healthMap();
-      const okKeys = Object.entries(health).filter(([k, h]) => h.status === 'ok' && k !== `${providerID}::${modelID}`).sort((a, b) => b[1].at - a[1].at).map(([k]) => k);
+      const okKeys = Object.entries(health).filter(([k, h]) => h.status === 'ok' && k !== `${providerID}::${modelID}` && canUseProvider(req.user, k.split('::')[0])).sort((a, b) => b[1].at - a[1].at).map(([k]) => k);
       const sameProvider = okKeys.find(k => k.startsWith(`${providerID}::`));
       const suggestion = sameProvider || okKeys.find(k => k.startsWith('chatgpt::')) || okKeys[0];
       if (suggestion && suggestion !== `${providerID}::${modelID}`) assistant.suggest = suggestion;
@@ -942,7 +965,7 @@ app.listen(PORT, HOST, () => {
     startTunnel(PORT);
   }
   const enabled = getSettings().providers.filter(p => p.enabled).map(p => p.name);
-  console.log(`Site: https://jesuspity.github.io/CasaGPT/ (conecta neste programa)`);
+  console.log(`Site: https://jesuspity.github.io/Cazia/ (conecta neste programa)`);
   console.log(`Usuários: ${loadUsers().map(u => u.username).join(', ') || 'NENHUM'} — edite ${USERS_FILE}`);
   console.log(`Provedores ativos: ${enabled.join(', ') || 'nenhum (configure em ⚙ Configurações)'}\n`);
 });
