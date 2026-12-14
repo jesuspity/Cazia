@@ -1,5 +1,5 @@
 // Ciclo do modo Agente para provedores compatíveis com OpenAI (Groq, Gemini,
-// OpenRouter, FreeLLM API, Ollama…): o modelo pede ferramentas, o Casa GPT executa
+// OpenRouter, FreeLLM API, Ollama…): o modelo pede ferramentas, a Cazia executa
 // na pasta de trabalho e devolve o resultado, até o modelo responder sem pedir mais nada.
 import { streamChatWithTools } from './providers.js';
 import { openAITools, runTool } from './agentTools.js';

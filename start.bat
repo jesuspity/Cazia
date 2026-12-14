@@ -7,7 +7,7 @@ if not exist node_modules (
 )
 echo Compilando a interface...
 call npm run build >nul || exit /b 1
-echo Abrindo Casa GPT em http://127.0.0.1:%PORT%
+echo Abrindo a Cazia em http://127.0.0.1:%PORT%
 start "" cmd /c "timeout /t 2 >nul & start http://127.0.0.1:%PORT%"
 call npm start
 pause

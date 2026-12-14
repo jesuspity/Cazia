@@ -23,13 +23,13 @@ export default function ConnectScreen({ onRetry, checking, error }) {
   return (
     <div className="connect-screen">
       <div className="connect-card">
-        <div className="welcome-orb"><Sparkles size={27} /></div>
+        <div className="welcome-orb"><img src="./favicon.svg" alt="" width="58" height="58" /></div>
         <div className="eyebrow">CASA GPT · SITE</div>
         <h1>Conecte ao seu <span>programa local</span></h1>
-        <p>Este site é só a janela. As conversas, os arquivos e as chaves de API ficam no programa Casa GPT rodando no seu computador. O site troca mensagens com ele pelo endereço abaixo.</p>
+        <p>Este site é só a janela. As conversas, os arquivos e as chaves de API ficam no programa Cazia rodando no seu computador. O site troca mensagens com ele pelo endereço abaixo.</p>
 
         {remote && (
-          <a className="primary-button connect-remote" href={remote}><Globe size={15} /> Abrir o Casa GPT de qualquer lugar</a>
+          <a className="primary-button connect-remote" href={remote}><Globe size={15} /> Abrir a Cazia de qualquer lugar</a>
         )}
         <div className="connect-error"><AlertCircle size={15} /> {error || 'Programa local não encontrado.'}</div>
 

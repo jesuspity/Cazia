@@ -1,4 +1,4 @@
-// Mapas mentais desenhados pelo Casa GPT (artefato "mapa" e blocos ```mermaid do tipo mindmap).
+// Mapas mentais desenhados pela Cazia (artefato "mapa" e blocos ```mermaid do tipo mindmap).
 // Cada página tem um nó central, cartões à esquerda e à direita (título, referência e tópicos),
 // uma dica de memorização e uma linha de fonte. O resultado é um SVG pronto (visualização, PNG, PDF, PowerPoint).
 // Sem dependências do navegador: a medida do texto pode ser trocada pela do canvas para quebrar as linhas com precisão.
@@ -58,7 +58,7 @@ function fromMermaid(text) {
   return page;
 }
 
-/** Lê o texto do mapa (Markdown do Casa GPT ou Mermaid mindmap) e devolve as páginas. */
+/** Lê o texto do mapa (Markdown da Cazia ou Mermaid mindmap) e devolve as páginas. */
 export function parseMindmap(source) {
   const text = String(source || '').replace(/\r\n/g, '\n');
   if (/^\s*mindmap\b/im.test(text) && !/^\s*##\s/m.test(text)) return { pages: [fromMermaid(text)] };

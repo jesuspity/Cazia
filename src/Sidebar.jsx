@@ -93,8 +93,8 @@ export default function Sidebar({
   return (
     <aside className={`sidebar ${open ? 'sidebar-open' : ''}`}>
       <div className="sidebar-brand">
-        <div className="brand-mark"><Sparkles size={19} strokeWidth={2.1} /></div>
-        <div className="brand-copy"><strong>Casa GPT</strong><span>Seu espaço de IA · v{version || '3'}</span></div>
+        <div className="brand-mark"><img src="./favicon.svg" alt="" width="36" height="36" /></div>
+        <div className="brand-copy"><strong>Cazia</strong><span>A IA da sua casa · v{version || '3'}</span></div>
         <button className="icon-button mobile-close" onClick={onClose} aria-label="Fechar menu"><X size={18} /></button>
       </div>
 

@@ -187,7 +187,7 @@ export async function runTool(name, args = {}, ctx) {
       return { output: hits.length ? hits.join('\n') : 'Nada encontrado.', summary: `Procurou “${String(args.query).slice(0, 40)}” (${hits.length} resultado(s))` };
     }
     case 'run_command': {
-      if (!ctx.allowCommands) throw new Error('A execução de comandos está desativada nas configurações do Casa GPT.');
+      if (!ctx.allowCommands) throw new Error('A execução de comandos está desativada nas configurações da Cazia.');
       if (!sandboxAvailable()) throw new Error('A execução de comandos só está disponível no macOS (sandbox de segurança).');
       const command = String(args.command || '').trim();
       if (!command) throw new Error('Comando vazio.');

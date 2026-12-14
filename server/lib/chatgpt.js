@@ -1,5 +1,5 @@
 // Conversa com o ChatGPT usando o login da sua conta (assinatura), sem chave de API.
-// Usa o Codex CLI oficial da OpenAI com um login PRÓPRIO do Casa GPT (pasta
+// Usa o Codex CLI oficial da OpenAI com um login PRÓPRIO da Cazia (pasta
 // ~/.casagpt/codex-home, fora do Google Drive), separado do app Codex do computador: entrar ou sair aqui não
 // mexe no login do Codex. Todas as ferramentas do Codex (terminal, arquivos,
 // navegador, plugins) ficam desligadas: ele só responde texto.
@@ -42,7 +42,7 @@ export function codexInstalled() {
 function run(args, { input, signal, timeout = 30000 } = {}) {
   return new Promise((resolve, reject) => {
     const script = codexScript();
-    if (!script) return reject(new Error('Codex não instalado. Rode "npm install" na pasta do Casa GPT.'));
+    if (!script) return reject(new Error('Codex não instalado. Rode "npm install" na pasta da Cazia.'));
     const isJs = script.endsWith('.js');
     const child = spawn(isJs ? process.execPath : script, isJs ? [script, ...args] : args, {
       cwd: WORK_DIR, env: codexEnv(), stdio: ['pipe', 'pipe', 'pipe']
@@ -110,7 +110,7 @@ function friendlyLoginError(output) {
 export function startLogin({ method = 'device' } = {}) {
   if (loginProcess) return loginState;
   const script = codexScript();
-  if (!script) throw new Error('Codex não instalado. Rode "npm install" na pasta do Casa GPT.');
+  if (!script) throw new Error('Codex não instalado. Rode "npm install" na pasta da Cazia.');
   const browser = method === 'browser';
   loginState = { ...IDLE, status: 'starting', method: browser ? 'browser' : 'device' };
   // O Codex apaga o login atual ao iniciar um novo: guarda uma cópia para restaurar se o novo não for concluído.
@@ -223,12 +223,12 @@ function buildPrompt(messages, { agent = false, web = false, connectors = [] } =
   const history = chat.slice(0, -1).map(m => `### ${m.role === 'user' ? 'Usuário' : 'Assistente'}\n${textOf(m.content)}`).join('\n\n');
   return [
     agent
-      ? 'Você está respondendo dentro do Casa GPT, no modo Agente. Para trabalhar com arquivos, comandos, documentos e downloads use SOMENTE as ferramentas do servidor MCP "casa" (list_files, read_file, write_file, edit_file, delete_path, move_path, make_dir, search_files, run_command, create_document, download_url). Elas atuam na pasta de trabalho desta conversa. Responda em Markdown.'
+      ? 'Você está respondendo dentro da Cazia, no modo Agente. Para trabalhar com arquivos, comandos, documentos e downloads use SOMENTE as ferramentas do servidor MCP "casa" (list_files, read_file, write_file, edit_file, delete_path, move_path, make_dir, search_files, run_command, create_document, download_url). Elas atuam na pasta de trabalho desta conversa. Responda em Markdown.'
       : connectors.length && !web
-        ? 'Você está respondendo dentro do Casa GPT, um aplicativo de chat. Responda com texto (Markdown). Você não tem terminal, arquivos locais nem internet; as únicas ferramentas permitidas são as dos conectores descritos abaixo.'
+        ? 'Você está respondendo dentro da Cazia, um aplicativo de chat. Responda com texto (Markdown). Você não tem terminal, arquivos locais nem internet; as únicas ferramentas permitidas são as dos conectores descritos abaixo.'
       : web
-        ? 'Você está respondendo dentro do Casa GPT, um aplicativo de chat. Responda com texto (Markdown). Nesta conversa você PODE pesquisar na internet com a ferramenta de busca (web search): use-a sempre que a pergunta depender de informações atuais, específicas ou que você não tem certeza, confira nas fontes (sites oficiais primeiro) e cite os links. Não invente dados. Você não tem acesso a terminal nem a arquivos nesta conversa.'
-        : 'Você está respondendo dentro do Casa GPT, um aplicativo de chat. Responda apenas com texto (Markdown). Você não tem acesso a terminal, arquivos ou internet nesta conversa; não tente usar ferramentas.',
+        ? 'Você está respondendo dentro da Cazia, um aplicativo de chat. Responda com texto (Markdown). Nesta conversa você PODE pesquisar na internet com a ferramenta de busca (web search): use-a sempre que a pergunta depender de informações atuais, específicas ou que você não tem certeza, confira nas fontes (sites oficiais primeiro) e cite os links. Não invente dados. Você não tem acesso a terminal nem a arquivos nesta conversa.'
+        : 'Você está respondendo dentro da Cazia, um aplicativo de chat. Responda apenas com texto (Markdown). Você não tem acesso a terminal, arquivos ou internet nesta conversa; não tente usar ferramentas.',
     connectors.length ? connectorPrompt(connectors) : '',
     agent && web ? 'Você também pode pesquisar na internet com a ferramenta de busca (web search) quando precisar; cite as fontes com links.' : '',
     web ? `Data de hoje: ${new Date().toLocaleDateString('pt-BR')}.` : '',
@@ -244,18 +244,18 @@ const toml = value => JSON.stringify(value);
 
 /**
  * Conversa com o ChatGPT. Com agent = { root, network, allowCommands }, o Codex recebe
- * as ferramentas do Casa GPT (servidor MCP) para trabalhar na pasta de trabalho.
+ * as ferramentas da Cazia (servidor MCP) para trabalhar na pasta de trabalho.
  * oss = 'ollama' usa um modelo local no lugar do ChatGPT (usado em testes).
  */
 export async function streamChatGPT({ model, messages, signal, onEvent, reasoningEffort, agent = null, oss = null, web = false, connectors = [] }) {
   const status = oss ? { installed: true, loggedIn: true } : await loginStatus();
-  if (!status.installed) throw new Error('ChatGPT: o Codex não está instalado. Rode "npm install" na pasta do Casa GPT.');
+  if (!status.installed) throw new Error('ChatGPT: o Codex não está instalado. Rode "npm install" na pasta da Cazia.');
   if (!status.loggedIn) throw new Error('ChatGPT: entre com sua conta em Configurações → Provedores → ChatGPT.');
   const workDir = agent ? agent.root : WORK_DIR;
   const steps = [];
 
   const script = codexScript();
-  if (!script) throw new Error('ChatGPT: o Codex não está instalado. Rode "npm install" na pasta do Casa GPT.');
+  if (!script) throw new Error('ChatGPT: o Codex não está instalado. Rode "npm install" na pasta da Cazia.');
   if (signal?.aborted) throw Object.assign(new Error('Interrompido'), { name: 'AbortError' });
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'casagpt-img-'));
   const images = writeImages(messages, tmp);
@@ -303,7 +303,7 @@ export async function streamChatGPT({ model, messages, signal, onEvent, reasonin
   const handle = event => {
     const item = event.item || {};
     if (item.type === 'web_search' && (event.type === 'item.started' || event.type === 'item.completed')) {
-      // Pesquisas da busca da OpenAI aparecem na lista de ações, como as ferramentas do Casa GPT.
+      // Pesquisas da busca da OpenAI aparecem na lista de ações, como as ferramentas da Cazia.
       const action = item.action || {};
       const query = item.query || (action.queries || [])[0] || action.query || '';
       const url = action.url || '';

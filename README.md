@@ -1,4 +1,4 @@
-# Casa GPT v4.0
+# Cazia v4.0
 
 Chat no estilo ChatGPT que conversa **diretamente** com vários provedores de IA (ChatGPT pela sua conta, FreeLLM API, OpenRouter, Groq, Google AI Studio, Ollama e outros), lê PDFs (inclusive digitalizados), arquivos do Office e do LibreOffice, gera programas e documentos para baixar, **pesquisa na internet**, mostra **fórmulas, gráficos, diagramas, figuras e imagens**, aceita **ditado por voz** e, no **modo Agente**, cria, edita e executa arquivos numa pasta de trabalho de cada conversa.
 
@@ -15,7 +15,7 @@ Em ambos os casos, **conversas, anexos e chaves de API ficam só no seu computad
 Navegador (site no GitHub Pages)
         │  fetch http://127.0.0.1:3210/api/...
         ▼
-Programa Casa GPT (Node.js, no seu computador) ── chaves do apis.json
+Programa Cazia (Node.js, no seu computador) ── chaves do apis.json
         │
         ▼
 FreeLLM API · OpenRouter · Groq · Google AI Studio · Ollama · ...
@@ -95,10 +95,10 @@ O provedor **ChatGPT (sua conta)** usa o login da sua assinatura do ChatGPT (Plu
 
 > **"Ative o login com código de dispositivo…"**: o ChatGPT vem com esse tipo de login desligado. Duas saídas:
 > - Abra [chatgpt.com → Configurações → Segurança](https://chatgpt.com/#settings/Security), ative o **login com código de dispositivo para o Codex** e clique em **Entrar com o ChatGPT** de novo (funciona de qualquer lugar); ou
-> - No próprio computador onde o Casa GPT roda, use **Entrar pelo navegador (neste computador)**: abre a página de login da OpenAI e o retorno vai para `127.0.0.1:1455`, sem mudar nada na conta. Pelo celular ou pelo endereço público isso não funciona.
+> - No próprio computador onde a Cazia roda, use **Entrar pelo navegador (neste computador)**: abre a página de login da OpenAI e o retorno vai para `127.0.0.1:1455`, sem mudar nada na conta. Pelo celular ou pelo endereço público isso não funciona.
 
-- O login do Casa GPT fica em `~/.casagpt/codex-home`, **separado** do app Codex do computador e fora do Google Drive. Se um novo login for cancelado ou falhar, o anterior é restaurado.
-- As ferramentas próprias do Codex (terminal, navegador, plugins) ficam **desligadas** e ele roda em modo somente leitura. Nos modos Chat e Programador o ChatGPT só responde texto. No **modo Agente** ele recebe as ferramentas do Casa GPT (as mesmas dos outros provedores, pela pasta de trabalho da conversa e pelo sandbox).
+- O login da Cazia fica em `~/.casagpt/codex-home`, **separado** do app Codex do computador e fora do Google Drive. Se um novo login for cancelado ou falhar, o anterior é restaurado.
+- As ferramentas próprias do Codex (terminal, navegador, plugins) ficam **desligadas** e ele roda em modo somente leitura. Nos modos Chat e Programador o ChatGPT só responde texto. No **modo Agente** ele recebe as ferramentas da Cazia (as mesmas dos outros provedores, pela pasta de trabalho da conversa e pelo sandbox).
 - O uso conta nos limites da sua assinatura. A resposta chega inteira ao final (sem efeito de digitação).
 
 ## Arquivos que o programa lê
@@ -178,7 +178,7 @@ Ao lado do modelo, na barra de mensagem, o botão **Esforço** escolhe quanto o 
 
 - **Padrão** deixa o provedor decidir. A escolha fica salva para cada modelo e aparece na resposta ("esforço alto"). Vale também no modo Agente.
 - Mais esforço deixa a resposta mais cuidadosa, porém mais lenta, e no ChatGPT gasta mais do limite da assinatura (principalmente Máximo e Ultra).
-- Se o provedor recusar o nível escolhido, o Casa GPT refaz o pedido no padrão do modelo e avisa na conversa.
+- Se o provedor recusar o nível escolhido, a Cazia refaz o pedido no padrão do modelo e avisa na conversa.
 
 ## Acesso à internet
 
@@ -187,13 +187,13 @@ O botão **Internet** (globo), ao lado do Esforço na barra de mensagem, deixa o
 | Provedor | Como pesquisa |
 | --- | --- |
 | ChatGPT (sua conta) | busca da própria OpenAI (o terminal e a execução de código continuam desligados) |
-| Groq, Gemini, OpenRouter, FreeLLM API, Ollama | ferramentas do Casa GPT: `web_search` (DuckDuckGo, com o Bing de reserva) e `read_url` (páginas, PDF, Word, Excel…) |
+| Groq, Gemini, OpenRouter, FreeLLM API, Ollama | ferramentas da Cazia: `web_search` (DuckDuckGo, com o Bing de reserva) e `read_url` (páginas, PDF, Word, Excel…) |
 | Modelos sem ferramentas (ex.: Allam) | respondem sem internet e a conversa avisa "sem internet" |
 
 - As pesquisas aparecem ao vivo em **Ações (N)** e a resposta mostra "internet". O modelo é orientado a preferir fontes oficiais, citar os links e não inventar.
 - Só endereços públicos: rede local, `localhost` e `file://` ficam bloqueados (também em redirecionamentos). Aos buscadores vai apenas a consulta, com identificação genérica.
 - No modo Agente, as ferramentas de internet entram junto com as de arquivos, se a internet estiver liberada em **Configurações → Geral → Modo Agente**.
-- Provedores gratuitos com limite por minuto (ex.: Groq) podem demorar em pesquisas longas: o Casa GPT espera, resume os resultados e tenta de novo. Para pesquisas grandes, o ChatGPT pela sua conta é o mais rápido.
+- Provedores gratuitos com limite por minuto (ex.: Groq) podem demorar em pesquisas longas: a Cazia espera, resume os resultados e tenta de novo. Para pesquisas grandes, o ChatGPT pela sua conta é o mais rápido.
 - Alguns sites recusam leitores automáticos (ex.: Qconcursos responde 403); nesses casos o modelo procura outra fonte.
 
 ## Fórmulas, gráficos, diagramas, figuras e imagens
@@ -240,7 +240,7 @@ Quando você pede algo grande e autônomo (uma página ou aplicativo HTML, um re
 - **Editar**: você mexe no conteúdo e salva como **nova versão**. Na mensagem seguinte a IA enxerga a sua edição e continua a partir dela.
 - **Versões**: ‹ v2/3 › navega entre as versões da IA e as suas edições. Pedir uma alteração gera uma nova versão do mesmo artefato.
 - **Baixar / Copiar** o conteúdo, **Tela cheia** e o botão do painel na barra superior para reabrir os artefatos da conversa. Os artefatos também entram no .zip de códigos da conversa.
-- **Execução isolada**: a página roda num quadro sem acesso ao Casa GPT, ao seu login, às conversas nem à rede local, e sem poder enviar dados (`connect-src 'none'`); só carrega scripts embutidos ou de CDNs conhecidas. Mesmo assim, só use "Baixar" e abra fora do programa o que você confiar.
+- **Execução isolada**: a página roda num quadro sem acesso à Cazia, ao seu login, às conversas nem à rede local, e sem poder enviar dados (`connect-src 'none'`); só carrega scripts embutidos ou de CDNs conhecidas. Mesmo assim, só use "Baixar" e abra fora do programa o que você confiar.
 - A publicação por link ficou de fora de propósito: publicar é tornar algo público, então só entra se você pedir.
 
 **Desde a v5.1:**
@@ -267,7 +267,7 @@ Em **Personalização → Voz** escolha o motor, a voz (com botão para ouvir ca
 | --- | --- |
 | Google Gemini | 30 vozes neurais e 7 jeitos de falar; usa a chave do Google AI Studio já cadastrada (o texto vai para o Google) |
 | Voz por API | provedor e modelo escolhidos pelo administrador em Configurações → Geral → Voz neural (OpenAI e compatíveis) |
-| Vozes do Mac | geradas pelo Mac onde o Casa GPT roda, sem internet; tocam em qualquer aparelho |
+| Vozes do Mac | geradas pelo Mac onde a Cazia roda, sem internet; tocam em qualquer aparelho |
 | Navegador | voz do próprio aparelho; nada sai dele |
 
 O modo **Automático** usa a melhor disponível (Gemini → API → Mac → navegador).
@@ -360,7 +360,7 @@ CasaGPT/
 │   │   ├── effort.js      # esforço de raciocínio: níveis por modelo e formato de cada provedor
 │   │   ├── settings.js    # provedores, presets e leitura do apis.json
 │   │   ├── attachments.js # anexos: PDF com OCR, Office, LibreOffice, planilhas, .zip
-│   │   ├── chatgpt.js     # ChatGPT pela sua conta (Codex oficial; ferramentas do Casa GPT no modo Agente)
+│   │   ├── chatgpt.js     # ChatGPT pela sua conta (Codex oficial; ferramentas da Cazia no modo Agente)
 │   │   ├── agent.js       # ciclo do modo Agente (chamada de ferramentas)
 │   │   ├── agentTools.js  # ferramentas: arquivos, comandos, documentos, downloads
 │   │   ├── web.js         # internet: pesquisa (DuckDuckGo/Bing), leitura de páginas e bloqueio da rede local
@@ -408,5 +408,5 @@ CasaGPT/
 
 ## Erros: recuperação automática e registro (v5.1)
 
-- O Casa GPT ajusta a conversa ao tamanho de cada modelo e tenta de novo sozinho quando o provedor está ocupado ou com limite de uso. Quando não dá, explica o erro em português e oferece um botão para tentar com outro modelo que respondeu há pouco.
+- A Cazia ajusta a conversa ao tamanho de cada modelo e tenta de novo sozinho quando o provedor está ocupado ou com limite de uso. Quando não dá, explica o erro em português e oferece um botão para tentar com outro modelo que respondeu há pouco.
 - Todos os erros (modelos, servidor e interface) ficam em `data/logs/erros.jsonl` e em Configurações → **Erros** (administrador), com os modelos que mais falharam na semana.

@@ -30,7 +30,7 @@ export default function LoginScreen({ onLogin, message }) {
   return (
     <div className="connect-screen">
       <form className="login-card" onSubmit={submit}>
-        <div className="welcome-orb"><Sparkles size={27} /></div>
+        <div className="welcome-orb"><img src="./favicon.svg" alt="" width="58" height="58" /></div>
         <div className="eyebrow">CASA GPT</div>
         <h1>Entrar</h1>
         <p>{IS_HOSTED ? `Programa local em ${getServer()}` : 'Use seu usuário e senha para acessar.'}</p>

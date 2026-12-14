@@ -45,7 +45,7 @@ const FORMATS = {
 
 function Preview({ artifact, content, theme, slide, onSlide, viewRef, frameRef }) {
   if (artifact.type === 'html') {
-    // Sem allow-same-origin: a página roda numa origem isolada e não alcança o Casa GPT, o login nem as conversas.
+    // Sem allow-same-origin: a página roda numa origem isolada e não alcança a Cazia, o login nem as conversas.
     return <iframe ref={frameRef} key={content} className="artifact-frame" title={artifact.title} sandbox="allow-scripts allow-forms allow-modals" srcDoc={buildSrcDoc(content)} referrerPolicy="no-referrer" />;
   }
   if (artifact.type === 'documento') return <ThemedDoc ref={viewRef} content={content} theme={theme} />;

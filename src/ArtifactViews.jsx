@@ -75,7 +75,7 @@ export const SlideDeck = forwardRef(function SlideDeck({ content, theme, index, 
 });
 
 // ---------------- Mapa mental ----------------
-/** Páginas do mapa (SVG gerado pelo próprio Casa GPT, com texto escapado). */
+/** Páginas do mapa (SVG gerado pela própria Cazia, com texto escapado). */
 export const MindmapView = forwardRef(function MindmapView({ content, theme, eyebrow, index = 0, onIndex }, ref) {
   const pages = useMemo(() => renderMindmap(content, { theme, eyebrow, measure: canvasMeasure }), [content, theme, eyebrow]);
   const current = Math.min(index, pages.length - 1);
@@ -198,7 +198,7 @@ function Toolbar() {
   );
 }
 
-// Colar sempre como texto simples (nada de HTML externo dentro do Casa GPT).
+// Colar sempre como texto simples (nada de HTML externo dentro da Cazia).
 const pastePlain = e => { e.preventDefault(); document.execCommand('insertText', false, e.clipboardData.getData('text/plain')); };
 
 const Editable = forwardRef(function Editable({ html, className }, ref) {
@@ -290,7 +290,7 @@ export function prepareEditableHtml(html) {
   doc.body.appendChild(editor);
   return `<!DOCTYPE html>\n${doc.documentElement.outerHTML}`;
 }
-/** Desfaz o preparo: devolve os scripts e eventos originais e tira o que o Casa GPT inseriu. */
+/** Desfaz o preparo: devolve os scripts e eventos originais e tira o que a Cazia inseriu. */
 export function restoreEditedHtml(html) {
   const doc = new DOMParser().parseFromString(String(html || ''), 'text/html');
   doc.querySelectorAll('[data-casa-csp], [data-casa-helper], #casa-editor').forEach(el => el.remove());

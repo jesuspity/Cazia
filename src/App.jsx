@@ -615,7 +615,7 @@ export default function App() {
         <header className="topbar">
           <div className="topbar-left">
             <button className="icon-button mobile-menu" onClick={() => setSidebarOpen(true)} aria-label="Abrir menu"><Menu size={19} /></button>
-            <div className="mobile-brand"><span className="brand-mark small-mark"><Sparkles size={15} /></span></div>
+            <div className="mobile-brand"><span className="brand-mark small-mark"><img src="./favicon.svg" alt="" width="26" height="26" /></span></div>
             <ModelPicker status={status} selected={selectedModel} onSelect={setSelectedModel} favorites={favorites} canTest={user.admin}
               onToggleFavorite={toggleFavorite} onRefresh={() => refreshStatus(true)} onOpenSettings={() => openSettings()} />
           </div>
@@ -641,7 +641,7 @@ export default function App() {
         <section className={`conversation-area ${isEmpty ? 'conversation-empty' : ''}`} ref={scrollRef} onScroll={onScroll}>
           {isEmpty ? (
             <div className="welcome-content">
-              <div className="welcome-orb"><Sparkles size={27} /></div>
+              <div className="welcome-orb"><img src="./favicon.svg" alt="" width="58" height="58" /></div>
               <div className="eyebrow">{activeAssistant ? `ASSISTENTE · ${activeAssistant.name.toUpperCase()}` : activeProject ? `PROJETO · ${activeProject.name.toUpperCase()}` : 'SEU ASSISTENTE PESSOAL'}</div>
               <h1>O que vamos <span>explorar</span> hoje?</h1>
               <p>{activeProject
@@ -674,7 +674,7 @@ export default function App() {
                 <article className="message-row assistant streaming-row">
                   <div className="message-avatar assistant-avatar"><Sparkles size={16} /></div>
                   <div className="message-content">
-                    <div className="message-meta"><strong>Casa GPT</strong><span className="model-tag">{currentModel?.name || selectedModel}{streaming.servedBy && streaming.servedBy !== currentModel?.id ? ` → ${streaming.servedBy}` : ''}{currentEffort && !streaming.effortIgnored ? ` · esforço ${effortLabel(currentEffort).toLowerCase()}` : ''}{webOn ? ' · internet' : ''}</span><span>gerando…</span></div>
+                    <div className="message-meta"><strong>Cazia</strong><span className="model-tag">{currentModel?.name || selectedModel}{streaming.servedBy && streaming.servedBy !== currentModel?.id ? ` → ${streaming.servedBy}` : ''}{currentEffort && !streaming.effortIgnored ? ` · esforço ${effortLabel(currentEffort).toLowerCase()}` : ''}{webOn ? ' · internet' : ''}</span><span>gerando…</span></div>
                     <Reasoning text={streaming.reasoning} live={!streaming.text && !streaming.steps.length} />
                     <ToolSteps steps={streaming.steps} live />
                     {streaming.text && <MarkdownMessage content={streaming.text} chatId={activeId} streaming />}

@@ -62,7 +62,7 @@ export async function svgToPngBlob(svgText, { width = 1600 } = {}) {
 export async function svgToPng(svgText, filename, opts) { saveBlob(filename, await svgToPngBlob(svgText, opts)); }
 
 /**
- * PDF de verdade, gerado no computador do Casa GPT (Chrome em segundo plano), com o HTML já formatado.
+ * PDF de verdade, gerado no computador da Cazia (Chrome em segundo plano), com o HTML já formatado.
  * Sem Chrome no servidor, abre a janela de impressão do navegador. Devolve true se baixou o arquivo.
  */
 export async function downloadPdf(filename, html) {
@@ -191,7 +191,7 @@ export async function exportDocx(filename, title, md, theme) {
   const numberLevels = [0, 1, 2, 3, 4].map(level => ({ level, format: [LevelFormat.DECIMAL, LevelFormat.LOWER_LETTER, LevelFormat.LOWER_ROMAN, LevelFormat.DECIMAL, LevelFormat.LOWER_LETTER][level], text: `%${level + 1}.`, alignment: AlignmentType.LEFT, style: { paragraph: { indent: { left: 360 + level * 360, hanging: 300 } }, run: { color: hex(t.secondary), bold: true } } }));
 
   const doc = new Document({
-    creator: 'Casa GPT', title,
+    creator: 'Cazia', title,
     numbering: { config: [{ reference: 'casa-bullets', levels: bulletLevels }, { reference: 'casa-numbers', levels: numberLevels }] },
     styles: {
       default: { document: { run: { font: 'Calibri', size: 22, color: hex(t.ink) }, paragraph: { spacing: { after: 120, line: 300 } } } },
@@ -237,7 +237,7 @@ export async function exportPptx(filename, title, slides, theme) {
   const pptx = new PptxGenJS();
   pptx.layout = 'LAYOUT_WIDE'; // 13,33 × 7,5 pol.
   pptx.title = title;
-  pptx.company = 'Casa GPT';
+  pptx.company = 'Cazia';
   const W = 13.333; const H = 7.5;
   const plain = tokens => (tokens || []).map(tok => (tok.tokens ? plain(tok.tokens) : String(tok.text ?? tok.raw ?? ''))).join('').replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;/g, "'");
   const runs = (tokens, base = {}) => {
@@ -348,7 +348,7 @@ export async function exportXlsx(filename, title, rows, theme) {
   const ExcelJS = mod.default || mod;
   const values = evaluateSheet(rows);
   const wb = new ExcelJS.Workbook();
-  wb.creator = 'Casa GPT';
+  wb.creator = 'Cazia';
   const ws = wb.addWorksheet(String(title || 'Planilha').replace(/[[\]:*?/\\]/g, ' ').slice(0, 31) || 'Planilha', { views: [{ state: 'frozen', ySplit: 1 }] });
   const border = { style: 'thin', color: { argb: 'FFD0D5DD' } };
   rows.forEach((row, r) => row.forEach((raw, col) => {

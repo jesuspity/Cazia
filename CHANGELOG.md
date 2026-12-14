@@ -1,5 +1,11 @@
 # Histórico de versões
 
+## 5.3.0 — nova identidade: Cazia
+
+- O Casa GPT passa a se chamar **Cazia**: nome em toda a interface, nas instruções enviadas aos modelos, nas exportações, nos scripts de início e no manifesto do aplicativo. Pasta, repositório e variáveis `CASA_*` continuam iguais, para nada quebrar.
+- Novo símbolo (casa com janela acesa) e novos ícones: favicon, ícone do celular e do aplicativo.
+- Nova paleta: azul-noite `#1B2A4A`, creme `#FAF6EF` e âmbar `#F4C95D`, nos temas escuro e claro. Botões de destaque em âmbar.
+
 ## 5.2.1 — endereço de qualquer lugar no site, automático
 
 - A tela do site (GitHub Pages) ganhou o botão **Abrir o Casa GPT de qualquer lugar**, que leva ao endereço do túnel (`public/acesso.json`).

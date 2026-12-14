@@ -209,7 +209,7 @@ function RemoteAccess({ notify }) {
   }, [state, tick, load]);
 
   async function toggle(enabled) {
-    if (enabled && !window.confirm('O Casa GPT ficará acessível pela internet, protegido pelo login. Confirme que trocou as senhas padrão no users.json. Ativar?')) return;
+    if (enabled && !window.confirm('A Cazia ficará acessível pela internet, protegido pelo login. Confirme que trocou as senhas padrão no users.json. Ativar?')) return;
     setBusy(true);
     try { setState(await api('/remote', { method: 'POST', json: { enabled } })); }
     catch (error) { notify(error.message); }
@@ -409,7 +409,7 @@ export default function SettingsModal({ onClose, onSaved, status, notify, models
             </div>
           ) : (
             <div className="about">
-              <h3>Casa GPT {status.version}</h3>
+              <h3>Cazia {status.version}</h3>
               <p>Interface local de chat que conversa diretamente com provedores de IA compatíveis com a API da OpenAI. Conversas, anexos e configurações ficam na pasta <code>data/</code> do projeto, no seu computador.</p>
               <ul>
                 <li><strong>FreeLLM API</strong> — roteador local gratuito (precisa estar aberto).</li>

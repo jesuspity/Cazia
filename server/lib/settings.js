@@ -19,7 +19,7 @@ export const PROVIDER_PRESETS = [
   {
     id: 'openrouter', name: 'OpenRouter', baseURL: 'https://openrouter.ai/api/v1',
     keyRef: 'openrouter.api_key', docs: 'https://openrouter.ai/keys', freeOnly: true,
-    headers: { 'HTTP-Referer': 'http://localhost', 'X-Title': 'Casa GPT' },
+    headers: { 'HTTP-Referer': 'http://localhost', 'X-Title': 'Cazia' },
     note: 'Centenas de modelos. Ative “somente gratuitos” para listar só os modelos :free.'
   },
   {
@@ -50,7 +50,7 @@ export const PROVIDER_PRESETS = [
   { id: 'xai', name: 'xAI (Grok)', baseURL: 'https://api.x.ai/v1', keyRef: 'xai.api_key', docs: 'https://console.x.ai' }
 ];
 
-const DEFAULT_SYSTEM_PROMPT = 'Você é o Casa GPT, um assistente útil, claro e cuidadoso. Responda no idioma usado pelo usuário, salvo pedido em contrário. Use Markdown quando ajudar a leitura (listas, tabelas, blocos de código, fórmulas em LaTeX). Analise os arquivos anexados quando houver. Não afirme ter acessado a internet ou sistemas externos se isso não ocorreu.';
+const DEFAULT_SYSTEM_PROMPT = 'Você é a Cazia, um assistente útil, claro e cuidadoso. Responda no idioma usado pelo usuário, salvo pedido em contrário. Use Markdown quando ajudar a leitura (listas, tabelas, blocos de código, fórmulas em LaTeX). Analise os arquivos anexados quando houver. Não afirme ter acessado a internet ou sistemas externos se isso não ocorreu.';
 
 function presetToProvider(preset, enabled) {
   return {

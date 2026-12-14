@@ -1,7 +1,7 @@
 // Respostas faladas. Motores:
 //  - "gemini": vozes neurais do Google (30 vozes, com estilo de fala), geradas pelo servidor;
 //  - "api": provedor por API escolhido pelo administrador (OpenAI e compatíveis);
-//  - "mac": vozes do Mac onde o Casa GPT roda (sem internet), tocadas em qualquer aparelho;
+//  - "mac": vozes do Mac onde a Cazia roda (sem internet), tocadas em qualquer aparelho;
 //  - "browser": voz do próprio navegador/sistema (nada sai do aparelho). Escolhe a melhor voz em português.
 import { api, apiBlob } from './api.js';
 

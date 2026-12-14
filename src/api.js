@@ -38,7 +38,7 @@ async function doFetch(path, init = {}) {
     response = await fetch(apiUrl(path), { ...init, headers });
   } catch (error) {
     if (error.name === 'AbortError') throw error;
-    throw new OfflineError('Não foi possível falar com o programa Casa GPT no seu computador.');
+    throw new OfflineError('Não foi possível falar com o programa Cazia no seu computador.');
   }
   if (response.status === 401 && !path.startsWith('/auth/login')) {
     setToken('');

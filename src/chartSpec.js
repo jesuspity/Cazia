@@ -1,5 +1,5 @@
 // Converte o bloco ```grafico (JSON) das respostas numa configuração do Chart.js.
-// Aceita o formato do Casa GPT (em português ou inglês) e o formato do próprio Chart.js.
+// Aceita o formato da Cazia (em português ou inglês) e o formato do próprio Chart.js.
 
 const TYPES = {
   linha: 'line', linhas: 'line', line: 'line', lines: 'line',
@@ -13,7 +13,7 @@ const TYPES = {
   funcao: 'function', 'função': 'function', funcoes: 'function', 'funções': 'function', function: 'function', functions: 'function', plot: 'function'
 };
 
-export const PALETTE = ['#8f78ee', '#22a06b', '#e5a00d', '#e5484d', '#0ea5c6', '#d6409f', '#7cb518', '#3b82f6', '#f97316', '#64748b'];
+export const PALETTE = ['#3f63b8', '#22a06b', '#e5a00d', '#e5484d', '#0ea5c6', '#d6409f', '#7cb518', '#3b82f6', '#f97316', '#64748b'];
 
 const first = (...values) => values.find(v => v !== undefined && v !== null && v !== '');
 const text = value => (value === undefined || value === null ? '' : String(value));

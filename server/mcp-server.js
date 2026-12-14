@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Servidor MCP (stdio) com as ferramentas do modo Agente do Casa GPT. O Codex
+// Servidor MCP (stdio) com as ferramentas do modo Agente da Cazia. O Codex
 // (ChatGPT pela sua conta) usa estas ferramentas em vez das dele, para trabalhar
 // só na pasta de trabalho da conversa e executar comandos no sandbox.
 // Uso: node server/mcp-server.js <pasta-de-trabalho> <internet:0|1> <comandos:0|1>
@@ -25,7 +25,7 @@ async function handle(message) {
       protocolVersion: params.protocolVersion || '2025-06-18',
       capabilities: { tools: { listChanged: false } },
       serverInfo: { name: 'casa-gpt-workspace', version: '1.0.0' },
-      instructions: 'Ferramentas para trabalhar na pasta de trabalho desta conversa do Casa GPT.'
+      instructions: 'Ferramentas para trabalhar na pasta de trabalho desta conversa da Cazia.'
     });
   }
   if (method === 'ping') return reply(id, {});

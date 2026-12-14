@@ -148,7 +148,7 @@ export function macVoices() {
 
 async function synthesizeMac(input, { voice, signal }) {
   const voices = await macVoices();
-  if (!voices.length) throw Object.assign(new Error('As vozes do Mac só existem quando o Casa GPT roda num Mac.'), { status: 409 });
+  if (!voices.length) throw Object.assign(new Error('As vozes do Mac só existem quando a Cazia roda num Mac.'), { status: 409 });
   const chosen = voices.find(v => v.id === voice) || voices.find(v => /luciana/i.test(v.id)) || voices[0];
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'casagpt-say-'));
   const textFile = path.join(dir, 'texto.txt');
@@ -171,7 +171,7 @@ export async function voiceCatalog() {
   const engines = [
     { id: 'gemini', name: 'Google Gemini (vozes neurais)', ready: Boolean(google), reason: google ? '' : 'Ative o provedor Google AI Studio com chave de API.', voices: GEMINI_VOICES, styles: true, note: 'O texto das respostas vai para o Google para virar áudio.' },
     { id: 'api', name: api.ready ? `${api.provider.name} · ${api.model}` : 'Provedor de voz por API (OpenAI…)', ready: api.ready, reason: api.reason || '', voices: OPENAI_VOICES.map(id => ({ id, name: id, desc: id === api.voice ? 'padrão' : '' })), styles: /gpt-4o.*tts/i.test(api.model || ''), defaultVoice: api.voice || '', note: 'O texto das respostas vai para o provedor escolhido pelo administrador.' },
-    { id: 'mac', name: 'Vozes do Mac (sem internet)', ready: mac.length > 0, reason: mac.length ? '' : 'Disponível só quando o Casa GPT roda num Mac.', voices: mac, styles: false, note: 'Gerada no próprio computador; funciona também no celular.' }
+    { id: 'mac', name: 'Vozes do Mac (sem internet)', ready: mac.length > 0, reason: mac.length ? '' : 'Disponível só quando a Cazia roda num Mac.', voices: mac, styles: false, note: 'Gerada no próprio computador; funciona também no celular.' }
   ];
   const preferred = engines.find(e => e.id === 'gemini' && e.ready) || engines.find(e => e.id === 'api' && e.ready) || null;
   return { engines, styles: Object.entries(SPEECH_STYLES).map(([id, s]) => ({ id, name: s.name })), auto: preferred?.id || 'browser' };

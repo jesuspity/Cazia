@@ -517,7 +517,7 @@ app.get('/api/chats/:id/workspace/file', (req, res) => {
       const buffer = fs.readFileSync(file).subarray(0, 400_000);
       return res.json({ path: relativePath(root, file), size, binary: buffer.includes(0), text: buffer.includes(0) ? '' : buffer.toString('utf8'), truncated: size > 400_000 });
     }
-    // Arquivos do agente nunca rodam como página do Casa GPT (HTML/SVG viram texto ou download).
+    // Arquivos do agente nunca rodam como página da Cazia (HTML/SVG viram texto ou download).
     res.setHeader('X-Content-Type-Options', 'nosniff');
     res.setHeader('Content-Security-Policy', "default-src 'none'; img-src 'self' data:; style-src 'unsafe-inline'; sandbox");
     // A pasta fica dentro de ~/.casagpt; o caminho já foi validado por resolvePath.
@@ -555,7 +555,7 @@ app.get('/api/chats/:id/files/:stored', (req, res) => {
   if (!ownChat(req)) return res.status(404).end();
   const file = uploadPath(req.params.id, req.params.stored);
   if (!file || !fs.existsSync(file)) return res.status(404).end();
-  // Anexos nunca rodam como página do Casa GPT: imagens e PDF abrem; o resto (HTML, SVG…) vira download.
+  // Anexos nunca rodam como página da Cazia: imagens e PDF abrem; o resto (HTML, SVG…) vira download.
   res.setHeader('X-Content-Type-Options', 'nosniff');
   const ext = path.extname(file).toLowerCase();
   if (!['.png', '.jpg', '.jpeg', '.gif', '.webp', '.pdf'].includes(ext)) res.setHeader('Content-Disposition', 'attachment');
@@ -594,9 +594,9 @@ app.post('/api/transcribe', (req, res, next) => audioUpload(req, res, error => (
 app.get('/api/chats/:id/export', (req, res) => {
   const chat = ownChat(req);
   if (!chat) return res.status(404).json({ error: 'Conversa não encontrada.' });
-  const lines = [`# ${chat.title}`, '', `_Exportado do Casa GPT em ${new Date().toLocaleString('pt-BR')}_`, ''];
+  const lines = [`# ${chat.title}`, '', `_Exportado da Cazia em ${new Date().toLocaleString('pt-BR')}_`, ''];
   for (const m of chat.messages) {
-    lines.push(`## ${m.role === 'user' ? 'Você' : `Casa GPT${m.model ? ` (${m.model})` : ''}`}`, '');
+    lines.push(`## ${m.role === 'user' ? 'Você' : `Cazia${m.model ? ` (${m.model})` : ''}`}`, '');
     if (m.files?.length) lines.push(`Anexos: ${m.files.map(f => f.name).join(', ')}`, '');
     lines.push(m.text || '', '');
   }
@@ -647,9 +647,9 @@ app.get('/api/chats/:id/download', wrap(async (req, res) => {
     let markdown;
     if (single) markdown = single.text || '';
     else {
-      const lines = [`# ${chat.title}`, '', `_Exportado do Casa GPT em ${new Date().toLocaleString('pt-BR')}_`, ''];
+      const lines = [`# ${chat.title}`, '', `_Exportado da Cazia em ${new Date().toLocaleString('pt-BR')}_`, ''];
       for (const m of chat.messages) {
-        lines.push(`## ${m.role === 'user' ? 'Você' : `Casa GPT${m.model ? ` (${m.model})` : ''}`}`, '');
+        lines.push(`## ${m.role === 'user' ? 'Você' : `Cazia${m.model ? ` (${m.model})` : ''}`}`, '');
         if (m.files?.length) lines.push(`Anexos: ${m.files.map(f => f.name).join(', ')}`, '');
         lines.push(m.text || '', '');
       }
@@ -770,7 +770,7 @@ app.post('/api/chats/:id/messages', uploadFiles, wrap(async (req, res) => {
     const lines = tree.map(f => (f.type === 'dir' ? `${f.path}/` : f.path));
     workspaceNote = `Conteúdo atual da pasta de trabalho${lines.length >= 300 ? ' (parcial)' : ''}:\n${lines.length ? lines.join('\n') : '(vazia)'}\nExecução de comandos: ${!sandboxAvailable() ? 'indisponível neste sistema' : settings.agentCommands === false ? 'desativada' : 'ativada'}. Internet: ${settings.agentNetwork === false ? 'desativada' : 'ativada'}.`;
   }
-  // Internet: o ChatGPT usa a busca da própria OpenAI; os demais, as ferramentas web_search e read_url do Casa GPT.
+  // Internet: o ChatGPT usa a busca da própria OpenAI; os demais, as ferramentas web_search e read_url da Cazia.
   const webTools = web && provider.type !== 'chatgpt' && (!agentMode || settings.agentNetwork !== false);
   const historyMessages = history.map((m, i) => toProviderMessage(chat.id, m, { includeImages: i >= lastUserIndex - 2 }));
   const userContext = [
@@ -932,7 +932,7 @@ if (fs.existsSync(DIST)) {
 
 app.listen(PORT, HOST, () => {
   startScheduler(PORT);
-  console.log(`\nCasa GPT ${VERSION} rodando em http://${HOST === '0.0.0.0' ? 'localhost' : HOST}:${PORT}`);
+  console.log(`\nCazia ${VERSION} rodando em http://${HOST === '0.0.0.0' ? 'localhost' : HOST}:${PORT}`);
   if ((getSettings().remoteAccess && process.env.CASA_TUNNEL !== '0') || process.env.CASA_TUNNEL === '1') {
     console.log('Acesso de qualquer lugar: iniciando túnel Cloudflare…');
     startTunnel(PORT);

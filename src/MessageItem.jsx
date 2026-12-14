@@ -88,7 +88,7 @@ export default function MessageItem({
       </div>
       <div className="message-content">
         <div className="message-meta">
-          <strong>{message.role === 'assistant' ? 'Casa GPT' : 'Você'}</strong>
+          <strong>{message.role === 'assistant' ? 'Cazia' : 'Você'}</strong>
           <ModelTag message={shown} info={info} />
           {shown.role === 'assistant' && shown.webIgnored && <span className="effort-note" title="O modelo não aceita ferramentas; a resposta veio sem pesquisar na internet.">sem internet (modelo não aceita)</span>}
           {shown.role === 'assistant' && shown.effortIgnored && <span className="effort-note" title="O provedor recusou o esforço escolhido; a resposta veio no padrão do modelo.">esforço {effortLabel(shown.effortIgnored).toLowerCase()} não aceito</span>}
@@ -143,7 +143,7 @@ export default function MessageItem({
               const alt = models.find(m => m.key === shown.suggest);
               return alt ? <button className="suggest-button" onClick={() => onRegenerate(alt.key)}><RotateCcw size={13} /> Tentar com {alt.name} ({alt.providerName}), que respondeu há pouco</button> : null;
             })()}
-            {!shown.error && shown.adjusted && <div className="message-note" title="O Casa GPT encurtou a conversa para caber no limite deste modelo.">{shown.adjusted}</div>}
+            {!shown.error && shown.adjusted && <div className="message-note" title="A Cazia encurtou a conversa para caber no limite deste modelo.">{shown.adjusted}</div>}
           </>
         )}
 

@@ -15,7 +15,7 @@ function VoiceTab() {
     return undefined;
   }, []);
   const set = patch => setPrefs(setVoicePrefs(patch));
-  const sample = 'Olá! Esta é a voz que vai ler as respostas do Casa GPT. Posso explicar com calma, resumir um documento ou ler um texto inteiro para você.';
+  const sample = 'Olá! Esta é a voz que vai ler as respostas da Cazia. Posso explicar com calma, resumir um documento ou ler um texto inteiro para você.';
   const engines = catalog?.engines || [];
   const current = activeEngine(prefs);
   const engine = engines.find(e => e.id === current);
@@ -107,7 +107,7 @@ export default function PersonalizeModal({ onClose, notify }) {
   }
 
   return (
-    <Dialog title="Personalização" subtitle="O que o Casa GPT deve saber sobre você" icon={UserRound} onClose={onClose} wide
+    <Dialog title="Personalização" subtitle="O que a Cazia deve saber sobre você" icon={UserRound} onClose={onClose} wide
       footer={tab === 'instructions' ? <><span className="muted">Valem para todas as suas conversas.</span><button className="primary-button" onClick={savePrefs} disabled={saved || !prefs}>Salvar</button></> : null}>
       <div className="settings-tabs inner">
         <button className={tab === 'instructions' ? 'active' : ''} onClick={() => setTab('instructions')}><UserRound size={14} /> Instruções</button>

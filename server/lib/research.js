@@ -1,5 +1,5 @@
 // Pesquisa profunda: planeja consultas, pesquisa na internet, lê as páginas e escreve um relatório com fontes.
-// Funciona com qualquer modelo (usa só texto; a pesquisa e a leitura são feitas pelo Casa GPT).
+// Funciona com qualquer modelo (usa só texto; a pesquisa e a leitura são feitas pela Cazia).
 import { streamChat } from './providers.js';
 import { webSearch, readUrl } from './web.js';
 

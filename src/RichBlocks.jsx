@@ -269,7 +269,7 @@ export function mermaidSvgFile(svgHtml) {
   return `<?xml version="1.0" encoding="UTF-8"?>\n${new XMLSerializer().serializeToString(svg)}`;
 }
 
-/** Mapa mental (```mermaid mindmap): desenhado pelo Casa GPT em cartões legíveis, com as referências e cores. */
+/** Mapa mental (```mermaid mindmap): desenhado pela Cazia em cartões legíveis, com as referências e cores. */
 function MindmapBlock({ code, closed }) {
   const pages = useMemo(() => (closed ? renderMindmap(code, { theme: 'oceano', measure: canvasMeasure }) : []), [code, closed]);
   const download = async kind => {

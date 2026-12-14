@@ -1,6 +1,6 @@
 // Executa comandos do agente dentro de um sandbox do macOS (sandbox-exec):
 // - só escreve na pasta de trabalho da conversa;
-// - não lê nada de /Users (sua pasta pessoal, o Casa GPT, apis.json, users.json…),
+// - não lê nada de /Users (sua pasta pessoal, a Cazia, apis.json, users.json…),
 //   exceto a própria pasta de trabalho;
 // - não acessa serviços locais (127.0.0.1); internet é opcional.
 // Em outros sistemas a execução fica desativada (não há sandbox equivalente).
