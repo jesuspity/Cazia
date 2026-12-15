@@ -1,8 +1,9 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Bug, Copy, Globe, AlertCircle, Check, ChevronDown, ChevronRight, ExternalLink, Info, KeyRound, LoaderCircle,
-  BarChart3, CalendarClock, Plug, Plus, Save, Settings2, SlidersHorizontal, Trash2, X, LogIn, Users
+  BarChart3, CalendarClock, Plug, Plus, Save, Settings2, SlidersHorizontal, Trash2, X, LogIn, Users, UserRound, Brain, ChevronLeft
 } from 'lucide-react';
+import { AccountPanel } from './AccountModal.jsx';
 import { api } from './api.js';
 import UsersPanel from './UsersPanel.jsx';
 import ConnectorsPanel from './ConnectorsPanel.jsx';
@@ -253,8 +254,36 @@ function RemoteAccess({ notify }) {
   );
 }
 
-export default function SettingsModal({ onClose, onSaved, status, notify, models, user, onConnectorsChanged, onOpenChat }) {
-  const [tab, setTab] = useState(user.admin ? 'providers' : 'usage');
+const SECTIONS = [
+  { group: 'Você', items: [
+    { id: 'account', label: 'Minha conta', icon: UserRound, hint: 'Foto de perfil e senha' },
+    { id: 'personalize', label: 'Personalização e memória', icon: Brain, hint: 'O que a Cazia sabe sobre você' }
+  ] },
+  { group: 'Sistema', admin: true, items: [
+    { id: 'providers', label: 'Provedores', icon: KeyRound, hint: 'Provedores de IA e chaves' },
+    { id: 'general', label: 'Geral', icon: SlidersHorizontal, hint: 'Agente, voz, imagens, acesso e prompt' },
+    { id: 'users', label: 'Usuários', icon: Users, hint: 'Contas, permissões e provedores' },
+    { id: 'connectors', label: 'Conectores', icon: Plug, hint: 'Notion e outros (MCP)' }
+  ] },
+  { group: 'Atividade', items: [
+    { id: 'usage', label: 'Uso', icon: BarChart3, hint: 'Tokens e custo por modelo' },
+    { id: 'schedules', label: 'Agendamentos', icon: CalendarClock, hint: 'Tarefas que rodam sozinhas' },
+    { id: 'errors', label: 'Erros', icon: Bug, admin: true, hint: 'Registro de falhas' },
+    { id: 'about', label: 'Sobre', icon: Info, admin: true, hint: 'Versão e provedores' }
+  ] }
+];
+
+export default function SettingsModal({ onClose, onSaved, status, notify, models, user, onUser, onOpenPersonalize, initialTab, onConnectorsChanged, onOpenChat }) {
+  const [tab, setTabState] = useState(initialTab || (user.admin ? 'providers' : 'account'));
+  // No celular: primeiro a lista de seções, depois a seção escolhida (como nos Ajustes do iPhone).
+  const [showNav, setShowNav] = useState(!initialTab);
+  const setTab = id => {
+    if (id === 'personalize') { onOpenPersonalize?.(); return; }
+    setTabState(id);
+    setShowNav(false);
+  };
+  const sections = SECTIONS.filter(g => !g.admin || user.admin).map(g => ({ ...g, items: g.items.filter(i => !i.admin || user.admin) }));
+  const current = sections.flatMap(g => g.items).find(i => i.id === tab);
   const [settings, setSettings] = useState(null);
   const [saving, setSaving] = useState(false);
   const [adding, setAdding] = useState('');
@@ -330,27 +359,42 @@ export default function SettingsModal({ onClose, onSaved, status, notify, models
     if (dirty && !window.confirm('Há alterações não salvas. Fechar mesmo assim?')) return;
     onClose();
   }
+  const closeRef = useRef(close);
+  closeRef.current = close;
+  useEffect(() => {
+    const onKey = e => { if (e.key === 'Escape' && !document.querySelector('.dialog-backdrop, .modal-backdrop .dialog')) closeRef.current(); };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, []);
 
   return (
     <div className="modal-backdrop" onMouseDown={e => { if (e.target === e.currentTarget) close(); }}>
-      <div className="settings-modal">
+      <div className={`settings-modal settings-full ${showNav ? 'show-nav' : 'show-content'}`} role="dialog" aria-label="Configurações">
+        <nav className="settings-nav" aria-label="Seções das configurações">
+          <div className="settings-nav-head">
+            <div className="modal-icon"><Settings2 size={18} /></div>
+            <h2>Configurações</h2>
+            <button className="icon-button settings-close-mobile" onClick={close} aria-label="Fechar"><X size={18} /></button>
+          </div>
+          {sections.map(g => (
+            <div className="settings-nav-group" key={g.group}>
+              <div className="settings-nav-label">{g.group}</div>
+              {g.items.map(({ id, label, icon: Icon, hint }) => (
+                <button key={id} className={tab === id ? 'active' : ''} onClick={() => setTab(id)} title={hint}>
+                  <Icon size={16} /><span><strong>{label}</strong><small>{hint}</small></span><ChevronRight size={15} className="nav-chevron" />
+                </button>
+              ))}
+            </div>
+          ))}
+        </nav>
+        <div className="settings-main">
         <div className="settings-header">
-          <div className="modal-icon"><Settings2 size={18} /></div>
-          <div><h2>Configurações</h2><small>Provedores de IA, chaves e comportamento do assistente</small></div>
+          <button className="icon-button settings-back" onClick={() => setShowNav(true)} aria-label="Voltar às seções"><ChevronLeft size={20} /></button>
+          <div><h2>{current?.label || 'Configurações'}</h2><small>{current?.hint || ''}</small></div>
           <button className="icon-button" onClick={close} aria-label="Fechar"><X size={18} /></button>
         </div>
-        <div className="settings-tabs">
-          {user.admin && <button className={tab === 'providers' ? 'active' : ''} onClick={() => setTab('providers')}><KeyRound size={14} /> Provedores</button>}
-          {user.admin && <button className={tab === 'general' ? 'active' : ''} onClick={() => setTab('general')}><SlidersHorizontal size={14} /> Geral</button>}
-          {user.admin && <button className={tab === 'users' ? 'active' : ''} onClick={() => setTab('users')}><Users size={14} /> Usuários</button>}
-          <button className={tab === 'usage' ? 'active' : ''} onClick={() => setTab('usage')}><BarChart3 size={14} /> Uso</button>
-          <button className={tab === 'schedules' ? 'active' : ''} onClick={() => setTab('schedules')}><CalendarClock size={14} /> Agendamentos</button>
-          {user.admin && <button className={tab === 'connectors' ? 'active' : ''} onClick={() => setTab('connectors')}><Plug size={14} /> Conectores</button>}
-          {user.admin && <button className={tab === 'errors' ? 'active' : ''} onClick={() => setTab('errors')}><Bug size={14} /> Erros</button>}
-          {user.admin && <button className={tab === 'about' ? 'active' : ''} onClick={() => setTab('about')}><Info size={14} /> Sobre</button>}
-        </div>
         <div className="settings-body">
-          {tab === 'users' ? <UsersPanel me={user} notify={notify} /> : tab === 'usage' ? <UsagePanel user={user} notify={notify} /> : tab === 'schedules' ? <SchedulesPanel models={models} notify={notify} onOpenChat={onOpenChat} /> : tab === 'connectors' ? <ConnectorsPanel notify={notify} onChanged={onConnectorsChanged} /> : tab === 'errors' ? <ErrorLogPanel notify={notify} /> : !settings ? <div className="settings-loading"><LoaderCircle size={18} className="spin" /> Carregando…</div> : tab === 'providers' ? (
+          {tab === 'account' ? <AccountPanel user={user} notify={notify} onUser={onUser} /> : tab === 'users' ? <UsersPanel me={user} notify={notify} /> : tab === 'usage' ? <UsagePanel user={user} notify={notify} /> : tab === 'schedules' ? <SchedulesPanel models={models} notify={notify} onOpenChat={onOpenChat} /> : tab === 'connectors' ? <ConnectorsPanel notify={notify} onChanged={onConnectorsChanged} /> : tab === 'errors' ? <ErrorLogPanel notify={notify} /> : !settings ? <div className="settings-loading"><LoaderCircle size={18} className="spin" /> Carregando…</div> : tab === 'providers' ? (
             <>
               <div className={`apis-file-banner ${settings.apisFileFound ? 'ok' : 'err'}`}>
                 {settings.apisFileFound ? <Check size={14} /> : <AlertCircle size={14} />}
@@ -439,11 +483,12 @@ export default function SettingsModal({ onClose, onSaved, status, notify, models
             </div>
           )}
         </div>
-        {!['users', 'connectors', 'usage', 'schedules', 'errors'].includes(tab) && <div className="settings-footer">
+        {!['account', 'users', 'connectors', 'usage', 'schedules', 'errors'].includes(tab) && <div className="settings-footer">
           <span className="muted">{dirty ? 'Alterações não salvas' : 'Tudo salvo'}</span>
           <button className="secondary-button" onClick={close}>Fechar</button>
           <button className="primary-button" onClick={save} disabled={saving || !dirty}>{saving ? <LoaderCircle size={14} className="spin" /> : <Save size={14} />} Salvar</button>
         </div>}
+        </div>
       </div>
     </div>
   );

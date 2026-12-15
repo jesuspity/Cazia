@@ -103,3 +103,14 @@ export function Dialog({ title, subtitle, icon: Icon, onClose, children, footer,
     </div>
   );
 }
+
+/** Foto do usuário (ou a inicial do nome, quando não há foto). */
+export function Avatar({ user, size = 30, className = '' }) {
+  const [failed, setFailed] = React.useState(false);
+  const name = user?.name || user?.username || '?';
+  const style = { width: size, height: size, fontSize: Math.round(size * 0.42) };
+  if (user?.avatar && !failed) {
+    return <img className={`avatar-img ${className}`} style={style} src={fileUrl(`/avatars/${encodeURIComponent(user.username)}?v=${user.avatar}`)} alt="" onError={() => setFailed(true)} />;
+  }
+  return <span className={`avatar-img initial ${className}`} style={style} aria-hidden="true">{name.slice(0, 1).toUpperCase()}</span>;
+}

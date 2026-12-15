@@ -61,6 +61,7 @@ const TOPICS = [
       { title: '/imagem e skills', text: 'Digite “/” na caixa de mensagem para ver os comandos. /imagem gera uma imagem (configure em Configurações → Geral). Skills e assistentes são criados na Biblioteca.' },
       { title: 'Projetos, assistentes e memória', text: 'Projetos guardam instruções e arquivos de referência para várias conversas. Assistentes são personagens com instruções próprias. A memória (Personalização) guarda fatos que valem para todas as conversas.' },
       { title: 'Versões e ramificações', text: '“Refazer” guarda a resposta anterior como outra versão (dá para comparar). “Ramificar” abre uma nova conversa a partir de uma mensagem, sem mexer na original.' },
+      { title: 'Sua conta e o menu', text: 'Sua foto e as Configurações ficam no canto inferior esquerdo. Tocar na foto abre o menu (Minha conta, Personalização, Configurações, Ajuda, tema, Sair). Em Configurações → Minha conta você troca a foto de perfil e a senha. O menu lateral pode ser recolhido para ficar só com ícones.' },
       { title: 'Voz', text: '“Falar” lê as respostas em voz alta. “Conversa por voz” ouve você, envia na pausa, responde em voz e volta a ouvir. O microfone dita texto na caixa.' }
     ]
   },
@@ -70,6 +71,8 @@ const TOPICS = [
       { title: `${MOD} K`, text: 'Paleta de comandos: procurar conversas, projetos, modelos e ações.' },
       { title: `${MOD} ⇧ O`, text: 'Nova conversa.' },
       { title: `${MOD} ,`, text: 'Configurações.' },
+      { title: `${MOD} B`, text: 'Recolher ou abrir o menu lateral (no computador).' },
+      { title: 'No celular', text: 'Arraste da borda esquerda para abrir o menu e para a esquerda para fechar. A lista de modelos abre de baixo para cima.' },
       { title: `${MOD} /`, text: 'Abrir esta ajuda.' },
       { title: 'Enter / Shift + Enter', text: 'Enviar / quebrar linha.' },
       { title: '/', text: 'No começo da mensagem, abre o menu de comandos e skills.' }

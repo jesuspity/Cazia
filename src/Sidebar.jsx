@@ -1,9 +1,10 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
   Archive, ArchiveRestore, Brain, Check, ChevronDown, ChevronRight, Folder, FolderOpen, Download, FolderKanban, KeyRound, LogOut, MessageSquare, Moon, MoreHorizontal, Pencil, Pin, PinOff,
-  Plus, Search, Settings2, Sparkles, Sun, Tag, Trash2, Wand2, X, Pencil as Edit
+  Plus, Search, Settings2, Sparkles, Sun, Tag, Trash2, Wand2, X, Pencil as Edit, PanelLeftClose, PanelLeftOpen, HelpCircle, UserRound
 } from 'lucide-react';
 import { fileUrl, groupChats, IS_HOSTED, getServer } from './api.js';
+import { Avatar } from './common.jsx';
 
 const isMac = typeof navigator !== 'undefined' && /Mac/i.test(navigator.platform);
 export const MOD = isMac ? '⌘' : 'Ctrl';
@@ -11,8 +12,19 @@ export const MOD = isMac ? '⌘' : 'Ctrl';
 export default function Sidebar({
   open, onClose, version, user, theme, onToggleTheme, status, enabledProviders,
   chats, tags, projects, view, onView, query, onQuery, activeId,
-  onNewChat, onNewProjectChat, onOpenChat, onChatAction, onNewProject, onEditProject, onOpenSettings, onOpenPersonalize, onOpenAccount, onSignOut, onOpenLibrary, library
+  onNewChat, onNewProjectChat, onOpenChat, onChatAction, onNewProject, onEditProject, onOpenSettings, onOpenPersonalize, onOpenAccount, onSignOut, onOpenLibrary, library,
+  collapsed = false, onToggleCollapse, onOpenHelp
 }) {
+  const [userMenu, setUserMenu] = useState(false);
+  useEffect(() => {
+    if (!userMenu) return undefined;
+    const close = e => { if (!e.target.closest?.('.user-bar, .user-menu')) setUserMenu(false); };
+    const esc = e => { if (e.key === 'Escape') setUserMenu(false); };
+    window.addEventListener('pointerdown', close);
+    window.addEventListener('keydown', esc);
+    return () => { window.removeEventListener('pointerdown', close); window.removeEventListener('keydown', esc); };
+  }, [userMenu]);
+  const menuAction = fn => () => { setUserMenu(false); fn?.(); };
   const [menuChat, setMenuChat] = useState(null);
   const [renaming, setRenaming] = useState(null);
   const [renameValue, setRenameValue] = useState('');
@@ -90,12 +102,53 @@ export default function Sidebar({
 
   const activeProject = null;
 
+  const userMenuEl = (
+    <div className="user-menu" role="menu">
+      <div className="user-menu-head"><Avatar user={user} size={38} /><span><strong>{user.name}</strong><small>{user.username}{user.admin ? ' · administrador' : ''}</small></span></div>
+      <button className="user-menu-status" role="menuitem" onClick={menuAction(() => onOpenSettings(user.admin ? 'providers' : 'usage'))}>
+        <span className={`presence-dot ${enabledProviders.length ? 'on' : 'off'}`} />
+        <span>{status.loading ? 'Verificando provedores…' : enabledProviders.length ? `${enabledProviders.length} provedor(es) · ${status.models.length} modelos` : 'Nenhum provedor ativo'}</span>
+      </button>
+      <hr />
+      <button role="menuitem" onClick={menuAction(() => onOpenSettings('account'))}><UserRound size={15} /> Minha conta <small>foto e senha</small></button>
+      <button role="menuitem" onClick={menuAction(onOpenPersonalize)}><Brain size={15} /> Personalização e memória</button>
+      <button role="menuitem" onClick={menuAction(() => onOpenSettings())}><Settings2 size={15} /> Configurações</button>
+      <button role="menuitem" onClick={menuAction(onOpenHelp)}><HelpCircle size={15} /> Ajuda</button>
+      <button role="menuitem" onClick={menuAction(onToggleTheme)}>{theme === 'dark' ? <Sun size={15} /> : <Moon size={15} />} Tema {theme === 'dark' ? 'claro' : 'escuro'}</button>
+      <hr />
+      <button role="menuitem" className="danger" onClick={menuAction(onSignOut)}><LogOut size={15} /> Sair</button>
+      <div className="user-menu-foot">{IS_HOSTED ? `Site · programa em ${getServer()}` : 'Rodando neste computador'} · v{version}</div>
+    </div>
+  );
+
+  if (collapsed) {
+    return (
+      <aside className="sidebar sidebar-rail" aria-label="Menu recolhido">
+        <button className="rail-brand" onClick={onToggleCollapse} title={`Abrir o menu (${MOD} B)`} aria-label="Abrir o menu">
+          <img src="./favicon.svg" alt="" width="32" height="32" /><PanelLeftOpen size={16} className="rail-expand" />
+        </button>
+        <button className="icon-button" onClick={() => onNewChat()} title={`Nova conversa (${MOD} ⇧ O)`} aria-label="Nova conversa"><Plus size={19} /></button>
+        <button className="icon-button" onClick={() => { onToggleCollapse(); setTimeout(() => document.querySelector('.history-search input')?.focus(), 60); }} title="Buscar nas conversas" aria-label="Buscar"><Search size={18} /></button>
+        <button className="icon-button" onClick={onOpenLibrary} title="Assistentes e skills" aria-label="Assistentes e skills"><Wand2 size={18} /></button>
+        <div className="rail-spacer" />
+        <div className="sidebar-bottom rail-bottom">
+          {userMenu && userMenuEl}
+          <div className="user-bar">
+            <button className="user-chip" onClick={() => setUserMenu(o => !o)} title="Sua conta" aria-haspopup="menu"><span className="avatar-wrap"><Avatar user={user} size={32} /><span className={`presence ${enabledProviders.length ? 'on' : 'off'}`} /></span></button>
+          </div>
+          <button className="icon-button settings-gear" onClick={() => onOpenSettings()} title={`Configurações (${MOD} ,)`} aria-label="Configurações"><Settings2 size={18} /></button>
+        </div>
+      </aside>
+    );
+  }
+
   return (
     <aside className={`sidebar ${open ? 'sidebar-open' : ''}`}>
       <div className="sidebar-brand">
         <div className="brand-mark"><img src="./favicon.svg" alt="" width="36" height="36" /></div>
         <div className="brand-copy"><strong>Cazia</strong><span>A IA da sua casa · v{version || '3'}</span></div>
         <button className="icon-button mobile-close" onClick={onClose} aria-label="Fechar menu"><X size={18} /></button>
+        <button className="icon-button collapse-toggle" onClick={onToggleCollapse} title={`Recolher o menu (${MOD} B)`} aria-label="Recolher o menu"><PanelLeftClose size={17} /></button>
       </div>
 
       <button className="new-chat-button" onClick={() => onNewChat()}>
@@ -176,24 +229,13 @@ export default function Sidebar({
       </div>
 
       <div className="sidebar-bottom">
-        <button className={`connection-card ${enabledProviders.length ? 'connected' : 'disconnected'}`} onClick={onOpenSettings}>
-          <span className="connection-dot" />
-          <div>
-            <strong>{status.loading ? 'Verificando provedores…' : enabledProviders.length ? `${enabledProviders.length} provedor(es) · ${status.models.length} modelos` : 'Nenhum provedor ativo'}</strong>
-            <span>{enabledProviders.length ? enabledProviders.map(p => p.name).join(', ') : 'Clique para configurar'}</span>
-          </div>
-          <Settings2 size={15} />
-        </button>
-        <div className="user-card">
-          <span className="user-avatar-sm">{(user.name || user.username).slice(0, 1).toUpperCase()}</span>
-          <div><strong>{user.name}</strong><small>{user.username}{user.admin ? ' · admin' : ''}</small></div>
-          <button className="icon-button small" onClick={onOpenPersonalize} title="Personalização e memória"><Brain size={15} /></button>
-          <button className="icon-button small" onClick={onOpenAccount} title="Minha conta (trocar senha)"><KeyRound size={15} /></button>
-          <button className="icon-button small" onClick={onSignOut} title="Sair"><LogOut size={15} /></button>
-        </div>
-        <div className="sidebar-footer">
-          <span title={IS_HOSTED ? `Conectado ao programa em ${getServer()}` : 'Rodando no seu computador'}>{IS_HOSTED ? 'SITE · PROGRAMA LOCAL' : 'CASA GANZÁ · LOCAL'}</span>
-          <button className="icon-button small" onClick={onToggleTheme} title="Alternar tema">{theme === 'dark' ? <Sun size={16} /> : <Moon size={16} />}</button>
+        {userMenu && userMenuEl}
+        <div className="user-bar">
+          <button className={`user-chip ${userMenu ? 'open' : ''}`} onClick={() => setUserMenu(o => !o)} aria-haspopup="menu" aria-expanded={userMenu} title="Sua conta">
+            <span className="avatar-wrap"><Avatar user={user} size={32} /><span className={`presence ${enabledProviders.length ? 'on' : 'off'}`} title={enabledProviders.length ? 'Provedores conectados' : 'Nenhum provedor ativo'} /></span>
+            <span className="user-chip-text"><strong>{user.name}</strong><small>{user.username}{user.admin ? ' · admin' : ''}</small></span>
+          </button>
+          <button className="icon-button settings-gear" onClick={() => onOpenSettings()} title={`Configurações (${MOD} ,)`} aria-label="Configurações"><Settings2 size={17} /></button>
         </div>
       </div>
     </aside>

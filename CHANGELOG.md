@@ -1,5 +1,15 @@
 # Histórico de versões
 
+## 5.10.0 — celular, menu recolhível, foto de perfil e Configurações em tela cheia
+
+- **Menu lateral recolhível** (botão no topo do menu ou ⌘/Ctrl+B): fica só com ícones (nova conversa, buscar, assistentes, foto e Configurações). A escolha fica salva.
+- **Canto inferior esquerdo**: sua foto, seu nome e o botão Configurações. Tocar na foto abre o menu (Minha conta, Personalização, Configurações, Ajuda, tema, Sair) com a situação dos provedores. A chave de senha saiu daí.
+- **Foto de perfil**: Configurações → Minha conta. A imagem é recortada em quadrado e reduzida no próprio aparelho; aparece no menu e nas suas mensagens.
+- **Trocar senha** agora fica em Configurações → Minha conta.
+- **Configurações em tela cheia** com menu de seções na lateral (Você, Sistema, Atividade). No celular, primeiro a lista de seções e depois cada seção, como nos Ajustes do iPhone.
+- **iPhone e celulares**: respeita a Dynamic Island e a barra inferior; a tela acompanha o teclado; campos com letra de 16 px (sem zoom ao tocar); texto das respostas maior; botões maiores; lista de modelos abre de baixo para cima; ações das mensagens sempre visíveis em telas de toque; arrastar da borda esquerda abre o menu; modo app ao adicionar à tela de início.
+- Ajuda atualizada.
+
 ## 5.9.0 — modo Trabalho, “Aplicar na pasta” e dica do modo
 
 Fase 4 do plano (inspirada no Cowork e no fluxo de revisão de mudanças dos editores com IA).

@@ -33,7 +33,7 @@ import { agentRoot, agentsPrompt, validateFolder, listFolders, getUserAgentsMd, 
 import { createCheckpoint, restoreCheckpoint, listCheckpoints, removeCheckpoints } from './lib/checkpoints.js';
 import { runAgent } from './lib/agent.js';
 import { streamChatGPT } from './lib/chatgpt.js';
-import { login, logout, authenticate, tokenFrom, loadUsers, USERS_FILE, listUsersAdmin, createUser, updateUser, deleteUser, changeOwnPassword, startSession, publicUser, canUseProvider } from './lib/auth.js';
+import { login, logout, authenticate, tokenFrom, loadUsers, USERS_FILE, listUsersAdmin, createUser, updateUser, deleteUser, changeOwnPassword, startSession, publicUser, canUseProvider, AVATAR_DIR, avatarFile } from './lib/auth.js';
 import { listProjects, getProject, createProject, updateProject, deleteProject, addProjectFiles, removeProjectFile, getPrefs, setPrefs, listMemories, addMemory, updateMemory, deleteMemory, buildUserContext } from './lib/projects.js';
 import { startTunnel, stopTunnel, tunnelState } from './lib/tunnel.js';
 
@@ -149,6 +149,35 @@ app.use('/api', (req, res, next) => {
 const requireAdmin = (req, res, next) => req.user?.admin ? next() : res.status(403).json({ error: 'Apenas administradores podem alterar as configurações.' });
 
 app.get('/api/auth/me', (req, res) => res.json({ user: req.user }));
+
+// Foto de perfil (a interface já manda reduzida e recortada em quadrado).
+app.put('/api/me/avatar', (req, res) => {
+  const match = /^data:image\/(jpeg|png|webp);base64,([A-Za-z0-9+/=]+)$/.exec(String(req.body?.image || ''));
+  if (!match) return res.status(400).json({ error: 'Envie uma imagem JPG, PNG ou WebP.' });
+  const buffer = Buffer.from(match[2], 'base64');
+  if (buffer.length > 600 * 1024) return res.status(400).json({ error: 'Imagem grande demais (máx. 600 KB).' });
+  const magic = { jpeg: [0xff, 0xd8], png: [0x89, 0x50], webp: [0x52, 0x49] }[match[1]];
+  if (buffer[0] !== magic[0] || buffer[1] !== magic[1]) return res.status(400).json({ error: 'Arquivo de imagem inválido.' });
+  fs.mkdirSync(AVATAR_DIR, { recursive: true });
+  const old = avatarFile(req.user.username);
+  if (old) fs.rmSync(old, { force: true });
+  fs.writeFileSync(path.join(AVATAR_DIR, `${req.user.username}.${match[1] === 'jpeg' ? 'jpg' : match[1]}`), buffer);
+  res.json({ user: { ...req.user, avatar: Math.floor(Date.now()) } });
+});
+app.delete('/api/me/avatar', (req, res) => {
+  const old = avatarFile(req.user.username);
+  if (old) fs.rmSync(old, { force: true });
+  res.json({ user: { ...req.user, avatar: 0 } });
+});
+app.get('/api/avatars/:username', (req, res) => {
+  const name = String(req.params.username || '').toLowerCase();
+  const file = /^[a-z0-9][a-z0-9._-]{1,31}$/.test(name) ? avatarFile(name) : '';
+  if (!file) return res.status(404).end();
+  res.set('Cache-Control', 'private, max-age=31536000, immutable');
+  res.set('Content-Security-Policy', "default-src 'none'");
+  res.set('X-Content-Type-Options', 'nosniff');
+  res.sendFile(file);
+});
 
 
 // ---------- Acesso de qualquer lugar (túnel Cloudflare) ----------

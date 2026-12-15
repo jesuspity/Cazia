@@ -174,8 +174,22 @@ export function authenticate(token) {
   return publicUser(user);
 }
 
+// Foto de perfil: data/avatars/<usuario>.jpg (ou .png). O número muda a cada troca, para o navegador não usar a antiga.
+export const AVATAR_DIR = path.join(DATA_DIR, 'avatars');
+export function avatarFile(username) {
+  for (const ext of ['jpg', 'png', 'webp']) {
+    const file = path.join(AVATAR_DIR, `${username}.${ext}`);
+    if (fs.existsSync(file)) return file;
+  }
+  return '';
+}
+function avatarVersion(username) {
+  const file = avatarFile(username);
+  return file ? Math.floor(fs.statSync(file).mtimeMs) : 0;
+}
+
 export function publicUser(user) {
-  return { username: user.username, name: user.name || user.username, admin: user.admin, agent: Boolean(user.agent), providers: Array.isArray(user.providers) ? user.providers : null };
+  return { username: user.username, name: user.name || user.username, admin: user.admin, agent: Boolean(user.agent), providers: Array.isArray(user.providers) ? user.providers : null, avatar: avatarVersion(user.username) };
 }
 
 export function tokenFrom(req) {

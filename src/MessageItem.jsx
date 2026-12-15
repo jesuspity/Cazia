@@ -5,7 +5,7 @@ import { TodoList } from './AgentExtras.jsx';
 import { namedFiles } from './ApplyDialog.jsx';
 import MarkdownMessage from './MarkdownMessage.jsx';
 import { effortLabel } from './EffortPicker.jsx';
-import { DownloadMenu, Reasoning, fileIcon } from './common.jsx';
+import { DownloadMenu, Reasoning, fileIcon, Avatar } from './common.jsx';
 import { fileUrl, formatTime } from './api.js';
 
 /** Menu "Refazer com outro modelo". */
@@ -86,7 +86,7 @@ export default function MessageItem({
   return (
     <article className={`message-row ${message.role}`}>
       <div className={`message-avatar ${message.role === 'assistant' ? 'assistant-avatar' : 'user-avatar'}`}>
-        {message.role === 'assistant' ? <Sparkles size={16} /> : <span>{(user.name || user.username).slice(0, 1).toUpperCase()}</span>}
+        {message.role === 'assistant' ? <Sparkles size={16} /> : user.avatar ? <Avatar user={user} size={30} /> : <span>{(user.name || user.username).slice(0, 1).toUpperCase()}</span>}
       </div>
       <div className="message-content">
         <div className="message-meta">

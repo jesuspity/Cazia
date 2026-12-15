@@ -166,6 +166,12 @@ No seletor do campo de mensagem escolha **Chat**, **Trabalho**, **Programador** 
 
 **Segurança dos comandos (macOS):** cada comando roda num **sandbox do macOS** que só deixa escrever na pasta da conversa, não lê suas outras pastas (Documentos, Google Drive, chaves, `users.json`…), não abre aplicativos, não controla outros programas (AppleScript), não lê a área de transferência, não acessa o Keychain e não alcança serviços do próprio computador (`localhost`). Cada comando tem tempo limite (até 15 min). Em **Configurações → Geral → Modo Agente** dá para desligar a execução de comandos ou o acesso à internet (endereços da rede local ficam sempre bloqueados para downloads). No Windows e no Linux o agente manipula arquivos, mas a execução de comandos fica desativada.
 
+### Interface, conta e celular
+
+- Menu lateral recolhível (⌘/Ctrl+B). No canto inferior esquerdo ficam sua **foto** e as **Configurações**; tocar na foto abre o menu da conta.
+- **Configurações** em tela cheia com seções na lateral. Em **Minha conta** você troca a foto de perfil e a senha.
+- No **iPhone**: respeita a Dynamic Island, acompanha o teclado, sem zoom ao tocar nos campos, lista de modelos de baixo para cima e arrastar da borda esquerda abre o menu. Dá para adicionar à tela de início e usar como app.
+
 ### Autonomia, plano e desfazer
 
 - **Planejar**: a IA só lê e propõe um plano; o botão **Executar plano** aprova e executa.

@@ -20,6 +20,18 @@ window.addEventListener('error', e => report(e.message, e.error?.stack));
 window.addEventListener('unhandledrejection', e => report(e.reason?.message || String(e.reason), e.reason?.stack));
 window.casaReportError = report;
 
+// Altura real da tela visível: no iPhone, quando o teclado abre, a página encolhe junto
+// e a caixa de mensagem continua à vista (100vh/100dvh não acompanham o teclado no Safari).
+function syncAppHeight() {
+  const height = window.visualViewport?.height || window.innerHeight;
+  document.documentElement.style.setProperty('--app-height', `${Math.round(height)}px`);
+  if (window.scrollY) window.scrollTo(0, 0);
+}
+syncAppHeight();
+window.visualViewport?.addEventListener('resize', syncAppHeight);
+window.visualViewport?.addEventListener('scroll', syncAppHeight);
+window.addEventListener('resize', syncAppHeight);
+
 createRoot(document.getElementById('root')).render(
   <React.StrictMode>
     <App />
