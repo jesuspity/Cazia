@@ -6,10 +6,12 @@
 // O token do portão (aprovações do usuário) vem na variável CAZIA_GATE_TOKEN.
 import fs from 'node:fs';
 import readline from 'node:readline';
-import { TOOL_DEFINITIONS, EXTRA_TOOL_DEFINITIONS, runTool } from './lib/agentTools.js';
+import { TOOL_DEFINITIONS, EXTRA_TOOL_DEFINITIONS, CODE_TOOL_DEFINITIONS, runTool } from './lib/agentTools.js';
 import { READ_ONLY_TOOLS, RISKY_TOOLS, normalizeAutonomy } from './lib/approvals.js';
 
-const [root, network = '1', commands = '1', autonomyArg = 'auto', gateUrl = '', scratchArg = ''] = process.argv.slice(2);
+const [root, network = '1', commands = '1', autonomyArg = 'auto', gateUrl = '', scratchArg = '', toolsetArg = ''] = process.argv.slice(2);
+// toolset "code": só a ferramenta run_python (Executar código no Chat).
+const codeOnly = toolsetArg === 'code';
 const autonomy = normalizeAutonomy(autonomyArg);
 const gateToken = process.env.CAZIA_GATE_TOKEN || '';
 
@@ -56,10 +58,13 @@ async function handle(message) {
   }
   if (method === 'ping') return reply(id, {});
   if (method === 'tools/list') {
+    if (codeOnly) return reply(id, { tools: CODE_TOOL_DEFINITIONS.map(t => ({ name: t.name, description: t.description, inputSchema: t.parameters })) });
     return reply(id, { tools: [...TOOL_DEFINITIONS, ...(gateUrl ? EXTRA_TOOL_DEFINITIONS : [])].filter(t => autonomy !== 'plan' || READ_ONLY_TOOLS.has(t.name)).filter(t => commands === '1' || t.name !== 'run_command').map(t => ({ name: t.name, description: t.description, inputSchema: t.parameters })) });
   }
   if (method === 'tools/call') {
     try {
+      if (codeOnly && params.name !== 'run_python') return reply(id, { content: [{ type: 'text', text: 'ERRO: só run_python está disponível.' }], isError: true });
+      if (!codeOnly && params.name === 'run_python') return reply(id, { content: [{ type: 'text', text: 'ERRO: ferramenta não disponível.' }], isError: true });
       const verdict = await askGate(params.name, params.arguments || {});
       if (!verdict.allow) return reply(id, { content: [{ type: 'text', text: `ERRO: ${verdict.reason || 'Ação não permitida.'}` }], isError: true });
       const result = await runTool(params.name, params.arguments || {}, ctx);

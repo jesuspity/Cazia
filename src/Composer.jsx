@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { AudioLines, AlertCircle, ArrowUp, Bot, Briefcase, Code2, HelpCircle, Globe, MessageSquare, Paperclip, Plug, Square, Telescope, Volume2, X } from 'lucide-react';
+import { AudioLines, AlertCircle, ArrowUp, Bot, Briefcase, Code2, SquareTerminal, FolderSearch, HelpCircle, Globe, MessageSquare, Paperclip, Plug, Square, Telescope, Volume2, X } from 'lucide-react';
 import ModelPicker from './ModelPicker.jsx';
 import EffortPicker from './EffortPicker.jsx';
 import VoiceButton, { joinDictation } from './VoiceButton.jsx';
@@ -58,7 +58,7 @@ function ModeHint({ mode, autonomy, onHelp }) {
 export default function Composer({
   draft, setDraft, attachments, setAttachments, addFiles, dragging, mode, onMode, user, sending, status,
   selectedModel, onSelectModel, favorites, onToggleFavorite, onRefresh, onOpenSettings, currentModel, currentEffort, onEffort,
-  autonomy, onAutonomy, webOn, onToggleWeb, researchOn, onToggleResearch, connectorsAvailable, canTestModels, connectorsOn, onToggleConnectors, skills = [], onHelp, dictationInterim, setDictationInterim, voiceRef, voiceChat, onVoiceSend, speakOn, onToggleSpeak, speaking, onToggleVoiceChat, notify, onSend, onStop, textareaRef
+  autonomy, onAutonomy, webOn, onToggleWeb, researchOn, onToggleResearch, codeOn, onToggleCode, tokenEstimate = 0, refData = null, onRefUpload, onRefLocal, onRefClear, isAdmin = false, connectorsAvailable, canTestModels, connectorsOn, onToggleConnectors, skills = [], onHelp, dictationInterim, setDictationInterim, voiceRef, voiceChat, onVoiceSend, speakOn, onToggleSpeak, speaking, onToggleVoiceChat, notify, onSend, onStop, textareaRef
 }) {
   const fileInputRef = useRef(null);
   // Menu de skills: aparece quando a mensagem é só "/" ou "/pedaço-do-nome".
@@ -68,6 +68,28 @@ export default function Composer({
   const slashOpen = slashMatches.length > 0 && !sending;
   useEffect(() => { setSlashIndex(0); }, [slash?.[1]]);
   const pickSkill = skill => { setDraft(`/${skill.name} `); setTimeout(() => textareaRef.current?.focus(), 0); };
+
+  // Pasta de referência: "@" abre a lista de arquivos da pasta para citar.
+  const refInput = useRef(null);
+  const [caret, setCaret] = useState(0);
+  const [atIndex, setAtIndex] = useState(0);
+  const refFiles = refData?.files || [];
+  const refModes = mode === 'agent' || mode === 'work' || mode === 'code';
+  const at = refFiles.length && refModes ? /(^|\s)@("?)([^\s"@]*)$/.exec(draft.slice(0, caret)) : null;
+  const atQuery = at ? at[3].toLowerCase() : '';
+  const atMatches = at ? refFiles.filter(f => f.path.toLowerCase().includes(atQuery)).sort((a, b) => (a.path.split('/').pop().toLowerCase().startsWith(atQuery) ? 0 : 1) - (b.path.split('/').pop().toLowerCase().startsWith(atQuery) ? 0 : 1)).slice(0, 8) : [];
+  const atOpen = atMatches.length > 0 && !sending && !slashOpen;
+  useEffect(() => { setAtIndex(0); }, [atQuery]);
+  const pickRef = file => {
+    const start = caret - at[2].length - at[3].length - 1;
+    const token = /\s/.test(file.path) ? `@"${file.path}" ` : `@${file.path} `;
+    const next = draft.slice(0, start) + token + draft.slice(caret);
+    setDraft(next);
+    const pos = start + token.length;
+    setTimeout(() => { const el = textareaRef.current; if (el) { el.focus(); el.setSelectionRange(pos, pos); setCaret(pos); } }, 0);
+  };
+  const syncCaret = e => setCaret(e.target.selectionStart ?? 0);
+  const [refMenu, setRefMenu] = useState(false);
 
   // Ajusta a altura do campo de texto ao conteúdo.
   useEffect(() => {
@@ -104,13 +126,36 @@ export default function Composer({
             ))}
           </div>
         )}
+        {atOpen && (
+          <div className="slash-menu" role="listbox" aria-label="Arquivos da pasta de referência">
+            {atMatches.map((file, i) => (
+              <button key={file.path} role="option" aria-selected={i === atIndex} className={i === atIndex ? 'on' : ''}
+                onMouseDown={e => { e.preventDefault(); pickRef(file); }} onMouseEnter={() => setAtIndex(i)}>
+                <b>@{file.path.split('/').pop()}</b><small>{file.path.includes('/') ? file.path : prettySize(file.size)}</small>
+              </button>
+            ))}
+          </div>
+        )}
+        {refModes && refData?.folder && (
+          <div className="ref-chip">
+            <FolderSearch size={13} /><span><strong>{refData.folder.name}</strong> · {refFiles.length} arquivo(s) · digite <b>@</b> para citar</span>
+            <button onClick={onRefClear} aria-label="Remover pasta de referência"><X size={13} /></button>
+          </div>
+        )}
         <ModeHint mode={mode} autonomy={autonomy} onHelp={onHelp} />
         {dictationInterim && <div className="dictation-live" aria-live="polite"><span className="thinking-pulse" /> {dictationInterim}</div>}
         <textarea
           ref={textareaRef}
           value={draft}
-          onChange={e => setDraft(e.target.value)}
+          onChange={e => { setDraft(e.target.value); syncCaret(e); }}
+          onSelect={syncCaret}
           onKeyDown={e => {
+            if (atOpen) {
+              if (e.key === 'ArrowDown') { e.preventDefault(); setAtIndex(i => (i + 1) % atMatches.length); return; }
+              if (e.key === 'ArrowUp') { e.preventDefault(); setAtIndex(i => (i - 1 + atMatches.length) % atMatches.length); return; }
+              if (e.key === 'Enter' || e.key === 'Tab') { e.preventDefault(); pickRef(atMatches[atIndex]); return; }
+              if (e.key === 'Escape') { e.preventDefault(); setCaret(0); return; }
+            }
             if (slashOpen) {
               if (e.key === 'ArrowDown') { e.preventDefault(); setSlashIndex(i => (i + 1) % slashMatches.length); return; }
               if (e.key === 'ArrowUp') { e.preventDefault(); setSlashIndex(i => (i - 1 + slashMatches.length) % slashMatches.length); return; }
@@ -126,7 +171,20 @@ export default function Composer({
         <div className="composer-toolbar">
           <div className="composer-tools">
             <input ref={fileInputRef} type="file" multiple hidden onChange={e => { addFiles(e.target.files); e.target.value = ''; }} />
+            <input ref={refInput} type="file" hidden webkitdirectory="" directory="" multiple onChange={e => { onRefUpload?.(e.target.files); e.target.value = ''; }} />
             <button className="composer-tool" onClick={() => fileInputRef.current?.click()} disabled={attachments.length >= MAX_FILES || sending} title={`Anexar até ${MAX_FILES} arquivos: ${ACCEPT_HINT}`}><Paperclip size={17} /><span>Anexar</span></button>
+            {refModes && (
+              <div className="ref-menu-wrap">
+                <button className={`composer-tool ${refData?.folder ? 'on' : ''}`} disabled={sending} onClick={() => (isAdmin ? setRefMenu(o => !o) : refInput.current?.click())}
+                  title="Pasta de referência: envie uma pasta e cite os arquivos dela com @nome na mensagem"><FolderSearch size={17} /><span>Pasta</span></button>
+                {refMenu && (
+                  <div className="ref-menu" onMouseLeave={() => setRefMenu(false)}>
+                    <button onClick={() => { setRefMenu(false); refInput.current?.click(); }}>Enviar uma pasta…<small>Copia os arquivos para esta conversa</small></button>
+                    <button onClick={() => { setRefMenu(false); onRefLocal?.(); }}>Pasta do computador…<small>Lê direto da pasta (Google Drive, Documentos)</small></button>
+                  </div>
+                )}
+              </div>
+            )}
             <ModeSwitch mode={mode} onChange={onMode} allowAgent={user.agent} disabled={sending} />
             {(mode === 'agent' || mode === 'work') && <AutonomyPicker value={autonomy} onChange={onAutonomy} disabled={sending} />}
             <span className="composer-divider" />
@@ -137,6 +195,12 @@ export default function Composer({
               title={webOn ? 'Internet ligada: o modelo pesquisa e lê páginas quando precisa. Clique para desligar.' : 'Ligar a internet: o modelo pode pesquisar e ler páginas e PDFs para responder.'}>
               <Globe size={14} /><span>Internet</span>
             </button>
+            {mode !== 'agent' && mode !== 'work' && status?.codeAvailable && (
+              <button className={`web-toggle ${codeOn ? 'on' : ''}`} disabled={sending} aria-pressed={codeOn} onClick={onToggleCode}
+                title={codeOn ? 'Executar código ligado: o modelo roda Python (contas exatas, planilhas, gráficos) num ambiente isolado. Clique para desligar.' : 'Executar código: o modelo pode rodar Python para calcular, analisar planilhas e CSV anexados e fazer gráficos.'}>
+                <SquareTerminal size={14} /><span>Código</span>
+              </button>
+            )}
             {mode !== 'agent' && mode !== 'work' && (
               <button className={`web-toggle research ${researchOn ? 'on' : ''}`} disabled={sending} aria-pressed={researchOn} onClick={onToggleResearch}
                 title={researchOn ? 'Pesquisa profunda ligada para a próxima mensagem: planeja, pesquisa, lê várias fontes e escreve um relatório com citações (leva alguns minutos). Clique para desligar.' : 'Pesquisa profunda: para a próxima mensagem, pesquisa na internet em várias etapas e entrega um relatório com fontes.'}>
@@ -163,7 +227,9 @@ export default function Composer({
             )}
           </div>
           <div className="composer-actions">
-            <span className="enter-hint">Enter envia · Shift + Enter quebra linha</span>
+            {tokenEstimate > 0
+              ? <span className="enter-hint token-estimate" title="Estimativa aproximada do que vai para o modelo: sua mensagem, anexos já lidos e o histórico enviado (Configurações → Economia de tokens).">≈ {tokenEstimate >= 1000 ? `${(tokenEstimate / 1000).toLocaleString('pt-BR', { maximumFractionDigits: 1 })} mil` : tokenEstimate} tokens</span>
+              : <span className="enter-hint">Enter envia · Shift + Enter quebra linha</span>}
             <VoiceButton ref={voiceRef} disabled={sending} notify={notify} onSilence={voiceChat ? onVoiceSend : undefined}
               onAppend={text => setDraft(current => joinDictation(current, text))} onInterim={setDictationInterim} />
             {sending

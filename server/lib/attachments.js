@@ -1,4 +1,5 @@
 import fs from 'node:fs';
+import { relevantExcerpt } from './tokenSaver.js';
 import path from 'node:path';
 import { saveUpload, uploadPath } from './storage.js';
 
@@ -193,7 +194,9 @@ function imageDataURI(chatId, file) {
  * Converte uma mensagem salva no formato OpenAI. Imagens só são incluídas nas
  * mensagens mais recentes (includeImages) para não estourar o contexto.
  */
-export function toProviderMessage(chatId, message, { includeImages = true } = {}) {
+export function toProviderMessage(chatId, message, { includeImages = true, excerpt = '', excerptMax = 12000 } = {}) {
+  // Economia de tokens: de anexos grandes, só os trechos ligados à pergunta.
+  const fileText = file => (excerpt ? relevantExcerpt(readText(chatId, file), excerpt, excerptMax) : readText(chatId, file));
   if (message.role === 'assistant') {
     // Lembra o modelo do que o agente já fez nas respostas anteriores.
     const done = (message.steps || []).filter(s => s.status !== 'running').slice(-40).map(s => `- ${s.summary || s.name}${s.status === 'error' ? ' (falhou)' : ''}`);
@@ -209,10 +212,10 @@ export function toProviderMessage(chatId, message, { includeImages = true } = {}
       } else {
         text += `\n\n[Imagem anexada anteriormente: ${file.name}]`;
       }
-      if (file.hasText) text += `\n\n<texto_da_imagem nome="${file.name}" origem="OCR">\n${readText(chatId, file)}\n</texto_da_imagem>`;
+      if (file.hasText) text += `\n\n<texto_da_imagem nome="${file.name}" origem="OCR">\n${fileText(file)}\n</texto_da_imagem>`;
     } else if (file.hasText) {
       const how = file.ocr ? ' (texto obtido por OCR; pode conter erros de reconhecimento)' : '';
-      text += `\n\n<arquivo nome="${file.name}"${how ? ' origem="OCR"' : ''}>${how ? `\n[${how.trim().replace(/^\(|\)$/g, '')}]` : ''}\n${readText(chatId, file)}\n</arquivo>`;
+      text += `\n\n<arquivo nome="${file.name}"${how ? ' origem="OCR"' : ''}>${how ? `\n[${how.trim().replace(/^\(|\)$/g, '')}]` : ''}\n${fileText(file)}\n</arquivo>`;
     } else {
       text += `\n\n[Arquivo anexado: ${file.name}${file.note ? ` — ${file.note}` : ''}]`;
     }

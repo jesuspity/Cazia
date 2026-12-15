@@ -1,5 +1,13 @@
 # Histórico de versões
 
+## 5.12.0 — código no Chat, skills do GitHub, economia de tokens e pasta de referência
+
+- **Executar código** no Chat e no Programador (botão “Código”): o modelo roda Python com numpy, pandas, matplotlib e openpyxl no sandbox do macOS, sem internet e sem acesso às suas pastas. Gráficos aparecem na resposta. Funciona também com o ChatGPT. Instalação do Python: `npm run setup:python`. Opção geral em Configurações → Geral.
+- **Skills do GitHub** (administrador): em Assistentes e skills → Skills, cole `dono/repositório@skill` ou um link; aparece uma prévia (estrelas, instruções, textos de referência) e só os textos escolhidos são instalados. Scripts nunca são baixados.
+- **Economia de tokens** (Configurações → Economia de tokens, por usuário): histórico curto, compactar mensagens antigas, trechos relevantes de anexos grandes, instruções enxutas, respostas concisas, saídas de ferramentas curtas e estimativa de tokens no campo de mensagem. Num teste com um anexo de 131 mil caracteres, a mensagem caiu de 11 mil para menos de mil tokens.
+- **Pasta de referência** nos modos Trabalho, Programador e Agente (botão “Pasta”): envie uma pasta (ou, administrador, use uma do computador) e cite arquivos com **@nome**; o conteúdo vai junto da mensagem. Só leitura.
+- Testes: 113.
+
 ## 5.11.0 — modelo Automático e índice de inteligência
 
 - **Modelo Automático** no topo do seletor, com 4 estratégias: **Custo-benefício** (índice ÷ custo; grátis conta com custo mínimo), **Maior inteligência**, **Econômico** (menor custo e, entre iguais, o mais inteligente) e **Minha ordem** (montada por cada usuário). Modelos com falha ficam de fora e os instáveis vão para o fim. Se o escolhido falhar antes de responder, passa sozinho para o próximo (até 6). A resposta mostra “Automático · estratégia → modelo” e o que foi tentado antes.

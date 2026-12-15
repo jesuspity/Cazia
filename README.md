@@ -195,6 +195,13 @@ Para trabalho de escritório: a IA lê PDFs, Word, Excel, PowerPoint e imagens d
 
 Nas respostas do Programador com arquivos nomeados, **Aplicar na pasta** mostra cada arquivo como novo, alterado (diff com linhas +/−) ou igual, grava os escolhidos na pasta da conversa e permite **Desfazer**.
 
+## Código, skills do GitHub, economia de tokens e pasta de referência
+
+- **Código** (Chat e Programador): o modelo roda Python no sandbox (sem internet). Prepare o Python uma vez com `npm run setup:python` (cria `~/.casagpt/python`).
+- **Skills do GitHub** (admin): Assistentes e skills → Skills → Instalar do GitHub, com prévia; só textos.
+- **Economia de tokens**: Configurações → Economia de tokens.
+- **Pasta de referência** (Trabalho, Programador, Agente): botão “Pasta” e **@arquivo** na mensagem.
+
 ## Modelo Automático e índice de inteligência
 
 - No topo do seletor, **Automático** escolhe o modelo: **Custo-benefício** (índice ÷ custo), **Maior inteligência**, **Econômico** (menor custo e, entre iguais, o mais inteligente) ou **Minha ordem**. Se o escolhido falhar antes de responder, tenta o próximo sozinho.

@@ -86,6 +86,20 @@ export const TOOL_DEFINITIONS = [
 ];
 
 /** Ferramentas que dependem do servidor da Cazia (skills do usuário e subagentes). */
+// "Executar código" no Chat e no Programador: Python numa pasta da conversa, sem internet.
+export const CODE_TOOL_DEFINITIONS = [
+  {
+    name: 'run_python',
+    description: 'Executa um programa Python 3 e devolve a saída (print). Use para contas exatas, estatística, tabelas e gráficos. Já tem numpy, pandas, matplotlib e openpyxl; sem internet. Os arquivos ficam na pasta da conversa (anexos do usuário também estão lá). Para gráficos: plt.savefig("nome.png", dpi=150, bbox_inches="tight") e mostre na resposta com ![descrição](nome.png).',
+    parameters: { type: 'object', properties: { code: { type: 'string', description: 'Programa Python completo.' }, timeout_seconds: { type: 'integer', description: 'Tempo limite (padrão 60, máx. 300).' } }, required: ['code'] }
+  }
+];
+
+export const CODE_PROMPT = `EXECUTAR CÓDIGO LIGADO: você tem a ferramenta run_python (Python 3 com numpy, pandas, matplotlib e openpyxl, sem internet).
+- Use para contas que precisam ser exatas, estatística, análise de planilhas/CSV anexados e gráficos. Não invente números: calcule.
+- Gráficos: salve com plt.savefig("nome.png", dpi=150, bbox_inches="tight") e mostre na resposta com ![descrição](nome.png).
+- Mostre o resultado final na resposta em texto e tabela; o código só se o usuário pedir ou se ajudar a entender.`;
+
 export const EXTRA_TOOL_DEFINITIONS = [
   {
     name: 'load_skill',
@@ -103,7 +117,7 @@ export const EXTRA_TOOL_DEFINITIONS = [
  * Formato de ferramentas da API OpenAI (chat/completions).
  * files: ferramentas da pasta de trabalho (modo Agente); web: pesquisa e leitura de páginas.
  */
-export const openAITools = ({ files = true, web = false, readOnly = false, extras = [], commands = true } = {}) => [...(files ? TOOL_DEFINITIONS : []), ...(web ? WEB_TOOL_DEFINITIONS : []), ...EXTRA_TOOL_DEFINITIONS.filter(t => extras.includes(t.name))]
+export const openAITools = ({ files = true, web = false, code = false, readOnly = false, extras = [], commands = true } = {}) => [...(files ? TOOL_DEFINITIONS : []), ...(web ? WEB_TOOL_DEFINITIONS : []), ...(code ? CODE_TOOL_DEFINITIONS : []), ...EXTRA_TOOL_DEFINITIONS.filter(t => extras.includes(t.name))]
   .filter(t => !readOnly || READ_ONLY_TOOLS.has(t.name))
   .filter(t => commands || t.name !== 'run_command')
   .map(t => ({ type: 'function', function: { name: t.name, description: t.description, parameters: t.parameters } }));
@@ -249,6 +263,25 @@ export async function runTool(name, args = {}, ctx) {
       if (/operation not permitted/i.test(r.stderr)) parts.push('(Observação: o sandbox bloqueia acesso fora da pasta de trabalho e a serviços locais.)');
       return { output: parts.join('\n'), summary: `Executou: ${command.length > 80 ? `${command.slice(0, 77)}…` : command}`, exitCode: r.code, command, stdout: r.stdout.slice(-4000), stderr: r.stderr.slice(-4000), changed: ['*'] };
     }
+    case 'run_python': {
+      if (!sandboxAvailable()) throw new Error('Executar código só está disponível no macOS (sandbox de segurança).');
+      const code = String(args.code || '');
+      if (!code.trim()) throw new Error('Código vazio.');
+      if (code.length > 100_000) throw new Error('Código longo demais.');
+      const dir = path.join(ctx.scratch || root, '.cazia-code');
+      fs.mkdirSync(dir, { recursive: true });
+      const file = path.join(dir, `run-${Date.now().toString(36)}.py`);
+      fs.writeFileSync(file, code);
+      const before = new Set(listFilesFlat(root));
+      const r = await runSandboxed(root, `python3 ${JSON.stringify(file)}`, { timeout: Math.min(Number(args.timeout_seconds) || 60, 300), network: false, scratch: ctx.scratch || root, signal: ctx.signal, onOutput: ctx.onOutput });
+      const created = listFilesFlat(root).filter(f => !before.has(f));
+      const tail = (text, max) => (text.length > max ? `[… início omitido …]\n${text.slice(-max)}` : text);
+      const parts = [`código de saída: ${r.code}${r.timedOut ? ' (tempo esgotado)' : ''} · ${(r.ms / 1000).toFixed(1)} s`];
+      if (r.stdout.trim()) parts.push(`--- saída ---\n${tail(r.stdout.trimEnd(), 12_000)}`);
+      if (r.stderr.trim()) parts.push(`--- erros ---\n${tail(r.stderr.trimEnd(), 6_000)}`);
+      if (created.length) parts.push(`--- arquivos criados ---\n${created.join('\n')}`);
+      return { output: parts.join('\n'), summary: `Executou Python (${code.split('\n').length} linhas)`, exitCode: r.code, command: code.slice(0, 4000), stdout: r.stdout.slice(-4000), stderr: r.stderr.slice(-4000), changed: created };
+    }
     case 'create_document': {
       const file = resolvePath(root, args.path);
       const format = path.extname(file).slice(1).toLowerCase();
@@ -318,6 +351,18 @@ export const PLAN_PROMPT = `MODO PLANO ATIVO (somente leitura). Antes de mexer e
 - Termine dizendo que, se o usuário aprovar, basta clicar em "Executar plano".`;
 
 export const APPROVAL_NOTE = 'Algumas ações (executar comandos, apagar e baixar arquivos) podem pedir a aprovação do usuário antes de rodar. Se uma ação for negada, não insista: siga por outro caminho ou pergunte.';
+
+// Lista simples dos arquivos da pasta (sem pastas ocultas), para saber o que um programa criou.
+function listFilesFlat(root, rel = '', out = []) {
+  let entries = [];
+  try { entries = fs.readdirSync(path.join(root, rel), { withFileTypes: true }); } catch { return out; }
+  for (const e of entries) {
+    if (e.name.startsWith('.') || e.name === 'node_modules') continue;
+    const r = rel ? `${rel}/${e.name}` : e.name;
+    if (e.isDirectory()) { if (out.length < 2000) listFilesFlat(root, r, out); } else out.push(r);
+  }
+  return out;
+}
 
 export const WORK_PROMPT = `MODO TRABALHO ATIVO (estilo Cowork). Você é um assistente de escritório que trabalha com os arquivos do usuário na pasta de trabalho: documentos, planilhas, apresentações, PDFs e imagens. NÃO há terminal nem programação neste modo.
 Como trabalhar:

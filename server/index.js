@@ -26,8 +26,11 @@ import { processUploads, toProviderMessage, MAX_FILES, MAX_FILE_SIZE } from './l
 import { loginStatus, startLogin, cancelLogin, getLoginState, forgetAccount } from './lib/chatgpt.js';
 import { extractCodeBlocks, collectProjectFiles } from '../src/codefiles.js';
 import { workspaceDir, removeWorkspace, resolvePath, listTree, zipWorkspace, relativePath } from './lib/workspace.js';
-import { sandboxAvailable } from './lib/sandbox.js';
-import { AGENT_PROMPT, PLAN_PROMPT, APPROVAL_NOTE, WORK_PROMPT } from './lib/agentTools.js';
+import { sandboxAvailable, analysisPython } from './lib/sandbox.js';
+import { fetchGithubSkills } from './lib/githubSkills.js';
+import { refRoot, refInfo, listRefFiles, readRefFile, findMentions, saveUploadedFolder, setLocalRef, clearRef, removeRefDir, REF_LIMITS } from './lib/refFolder.js';
+import { TOKEN_OPTIONS, getTokenSaver, setTokenSaver, SHORT_HISTORY, TOOL_OUTPUT_SHORT, CONCISE_PROMPT, SHORT_FORMAT_PROMPT, compactOld, relevantExcerpt } from './lib/tokenSaver.js';
+import { AGENT_PROMPT, PLAN_PROMPT, APPROVAL_NOTE, WORK_PROMPT, CODE_PROMPT } from './lib/agentTools.js';
 import { createGate, resolveApproval, openChannel, askChannel, callChannel, normalizeAutonomy } from './lib/approvals.js';
 import { makeActions, skillCatalog, catalogPrompt } from './lib/subagent.js';
 import { agentRoot, agentsPrompt, validateFolder, listFolders, getUserAgentsMd, setUserAgentsMd, readFolderAgentsMd, AGENTS_FILE } from './lib/agentContext.js';
@@ -69,6 +72,10 @@ function clientInfo(req) {
   return { ip: forwarded || req.socket.remoteAddress || '', remote };
 }
 
+// Domínios próprios apontados para este programa (ex.: túnel nomeado da Cloudflare).
+// Padrão: cazia.casaganza.com.br. Para trocar: CASA_EXTRA_HOSTS="a.com,b.com" (vazio desliga).
+const EXTRA_HOSTS = new Set(String(process.env.CASA_EXTRA_HOSTS ?? 'cazia.casaganza.com.br').split(',').map(h => h.trim().toLowerCase()).filter(Boolean));
+
 function tunnelHost() {
   const { url } = tunnelState();
   return url ? new URL(url).host : '';
@@ -77,7 +84,7 @@ function tunnelHost() {
 app.use((req, res, next) => {
   const host = req.headers.host || '';
   // Bloqueia DNS rebinding: só responde como localhost ou pelo endereço do túnel ativo.
-  if (HOST === '127.0.0.1' && !LOCAL_HOSTS.test(host) && host !== tunnelHost()) return res.status(403).json({ error: 'Host não permitido.' });
+  if (HOST === '127.0.0.1' && !LOCAL_HOSTS.test(host) && host !== tunnelHost() && !EXTRA_HOSTS.has(host.toLowerCase())) return res.status(403).json({ error: 'Host não permitido.' });
   const origin = req.headers.origin;
   if (origin) {
     let sameOrigin = false;
@@ -204,6 +211,7 @@ app.post('/api/auth/password', (req, res) => {
 const userRoute = fn => (req, res) => {
   try { res.json(fn(req)); } catch (error) { res.status(error.status || 500).json({ error: error.message }); }
 };
+const asyncRoute = fn => (req, res) => { Promise.resolve().then(() => fn(req)).then(r => res.json(r), error => res.status(error.status || 500).json({ error: error.message })); };
 app.get('/api/users', requireAdmin, userRoute(() => ({ users: listUsersAdmin() })));
 app.post('/api/users', requireAdmin, userRoute(req => ({ user: createUser(req.body || {}) })));
 app.patch('/api/users/:username', requireAdmin, userRoute(req => ({ user: updateUser(req.params.username, req.body || {}, { actor: req.user.username }) })));
@@ -293,6 +301,23 @@ app.post('/api/skills-import', (req, res) => {
     } catch (err) { res.status(err.status || 500).json({ error: err.message }); }
   });
 });
+// Skills do GitHub (só administrador): prévia primeiro; a instalação baixa de novo e grava só as escolhidas.
+app.post('/api/skills-github/preview', requireAdmin, asyncRoute(async req => fetchGithubSkills(req.body?.source)));
+app.post('/api/skills-github/install', requireAdmin, asyncRoute(async req => {
+  const { repo, skills } = await fetchGithubSkills(req.body?.source);
+  const names = new Set((Array.isArray(req.body?.names) ? req.body.names : []).map(String));
+  const imported = [];
+  const skipped = [];
+  for (const s of skills.filter(x => names.has(x.name))) {
+    try {
+      const existing = listSkills(req.user.username).find(x => x.name === s.name);
+      const data = { name: s.name, description: s.description, body: s.body };
+      const skill = existing ? updateSkill(req.user.username, existing.id, data) : createSkill(req.user.username, data, `github:${repo.owner}/${repo.name}`);
+      imported.push({ name: skill.name, updated: Boolean(existing) });
+    } catch (error) { skipped.push({ name: s.name, reason: error.message }); }
+  }
+  return { imported, skipped };
+}));
 app.post('/api/assistants', userRoute(req => ({ assistant: createAssistant(req.user.username, req.body || {}) })));
 app.put('/api/assistants/:id', userRoute(req => ({ assistant: updateAssistant(req.user.username, req.params.id, req.body || {}) })));
 app.delete('/api/assistants/:id', userRoute(req => ({ ok: deleteAssistant(req.user.username, req.params.id) })));
@@ -407,10 +432,12 @@ app.get('/api/status', wrap(async (req, res) => {
   const defaultModel = canUseProvider(req.user, parseModelKey(settings.defaultModel).providerID) ? settings.defaultModel : '';
   refreshIntel().catch(() => {});
   const rich = withIntel(models.map(m => (health[m.key] ? { ...m, health: health[m.key] } : m)), providers, settings);
-  res.json({ version: VERSION, builtinOrigins: BUILTIN_ORIGINS, models: [...autoModels(), ...rich], providers, defaultModel, favorites: settings.favorites || [], intel: intelStatus(), autoConfig: getAutoConfig(req.user.username) });
+  res.json({ version: VERSION, builtinOrigins: BUILTIN_ORIGINS, models: [...autoModels(), ...rich], providers, defaultModel, favorites: settings.favorites || [], intel: intelStatus(), autoConfig: getAutoConfig(req.user.username), codeAvailable: codeAvailable(), tokenSaver: getTokenSaver(req.user.username) });
 }));
 
 // Modelo Automático (preferências de cada usuário) e índice de inteligência.
+app.get('/api/token-saver', (req, res) => res.json({ options: TOKEN_OPTIONS, config: getTokenSaver(req.user.username) }));
+app.put('/api/token-saver', (req, res) => res.json({ options: TOKEN_OPTIONS, config: setTokenSaver(req.user.username, req.body || {}) }));
 app.get('/api/auto-model', (req, res) => res.json({ ...getAutoConfig(req.user.username), strategies: STRATEGIES }));
 app.put('/api/auto-model', (req, res) => res.json(setAutoConfig(req.user.username, req.body || {})));
 app.get('/api/auto-model/preview', wrap(async (req, res) => {
@@ -479,11 +506,11 @@ app.put('/api/settings', wrap(async (req, res) => {
     saveSettings({ favorites: Array.isArray(req.body.favorites) ? req.body.favorites.map(String) : [] });
     return res.json({ ok: true });
   }
-  const allowed = ['apisFile', 'systemPrompt', 'temperature', 'maxTokens', 'historyLimit', 'defaultModel', 'favorites', 'providers', 'allowedOrigins', 'agentCommands', 'agentNetwork', 'imageProviderId', 'imageModel', 'ttsProviderId', 'ttsModel', 'ttsVoice'];
+  const allowed = ['apisFile', 'systemPrompt', 'temperature', 'maxTokens', 'historyLimit', 'defaultModel', 'favorites', 'providers', 'allowedOrigins', 'agentCommands', 'agentNetwork', 'chatCode', 'imageProviderId', 'imageModel', 'ttsProviderId', 'ttsModel', 'ttsVoice'];
   const patch = Object.fromEntries(Object.entries(req.body || {}).filter(([key]) => allowed.includes(key)));
   for (const key of ['imageProviderId', 'imageModel', 'ttsProviderId', 'ttsModel', 'ttsVoice']) if (patch[key] !== undefined) patch[key] = String(patch[key] || '').trim().slice(0, 200);
   if (patch.apisFile) patch.apisFile = path.resolve(String(patch.apisFile).trim());
-  for (const key of ['agentCommands', 'agentNetwork']) if (patch[key] !== undefined) patch[key] = Boolean(patch[key]);
+  for (const key of ['agentCommands', 'agentNetwork', 'chatCode']) if (patch[key] !== undefined) patch[key] = Boolean(patch[key]);
   if (patch.allowedOrigins !== undefined) {
     patch.allowedOrigins = (Array.isArray(patch.allowedOrigins) ? patch.allowedOrigins : String(patch.allowedOrigins).split(/[\s,]+/))
       .map(o => String(o).trim().replace(/\/+$/, '')).filter(o => /^https?:\/\/[^/]+$/.test(o));
@@ -605,13 +632,54 @@ app.delete('/api/chats/:id', (req, res) => {
   deleteChat(req.params.id);
   removeWorkspace(req.params.id);
   removeCheckpoints(req.params.id);
+  removeRefDir(req.params.id);
   res.json({ ok: true });
 });
 
+// Pasta de referência (Trabalho, Programador, Agente): arquivos citados com @nome na mensagem.
+const refUpload = multer({ storage: multer.memoryStorage(), limits: { fileSize: REF_LIMITS.fileBytes, files: REF_LIMITS.files }, defParamCharset: 'utf8' });
+app.get('/api/chats/:id/ref', (req, res) => {
+  const chat = ownChat(req);
+  if (!chat) return res.status(404).json({ error: 'Conversa não encontrada.' });
+  const root = refRoot(chat);
+  res.json({ folder: refInfo(chat), files: root ? listRefFiles(root) : [] });
+});
+app.put('/api/chats/:id/ref', (req, res) => {
+  const chat = ownChat(req);
+  if (!chat) return res.status(404).json({ error: 'Conversa não encontrada.' });
+  try {
+    if (req.body?.path) {
+      if (!req.user.admin) return res.status(403).json({ error: 'Só administradores usam pastas do computador; envie a pasta pelo navegador.' });
+      clearRef(chat);
+      chat.refFolder = setLocalRef(req.body.path);
+    } else clearRef(chat);
+  } catch (error) { return res.status(400).json({ error: error.message }); }
+  saveChat(chat, { touch: false });
+  const root = refRoot(chat);
+  res.json({ folder: refInfo(chat), files: root ? listRefFiles(root) : [] });
+});
+app.post('/api/chats/:id/ref-upload', (req, res) => {
+  refUpload.array('files', REF_LIMITS.files)(req, res, error => {
+    try {
+      if (error) throw Object.assign(new Error(error.code === 'LIMIT_FILE_SIZE' ? 'Um arquivo passa de 25 MB.' : error.code === 'LIMIT_FILE_COUNT' ? `Arquivos demais (limite: ${REF_LIMITS.files}).` : error.message), { status: 400 });
+      const chat = ownChat(req);
+      if (!chat) return res.status(404).json({ error: 'Conversa não encontrada.' });
+      let paths = [];
+      try { paths = JSON.parse(req.body?.paths || '[]'); } catch { /* sem caminhos */ }
+      chat.refFolder = saveUploadedFolder(chat.id, req.files || [], paths, req.body?.name);
+      saveChat(chat, { touch: false });
+      const root = refRoot(chat);
+      res.json({ folder: refInfo(chat), files: root ? listRefFiles(root) : [] });
+    } catch (err) { res.status(err.status || 500).json({ error: err.message }); }
+  });
+});
+
 // ---------- Pasta de trabalho (modo Agente) ----------
-function ownWorkspace(req, res) {
+function ownWorkspace(req, res, { read = false } = {}) {
   const chat = ownChat(req);
   if (!chat) { res.status(404).json({ error: 'Conversa não encontrada.' }); return null; }
+  // Conversas de Chat com "Executar código": só leitura dos arquivos (gráficos) da própria conversa.
+  if (read && !['agent', 'work'].includes(chat.mode)) return workspaceDir(chat.id);
   if (!req.user.agent) { res.status(403).json({ error: 'Seu usuário não tem o modo Agente liberado (peça ao administrador: "agente": true no users.json).' }); return null; }
   return agentRoot(chat).root;
 }
@@ -624,6 +692,9 @@ app.get('/api/chats/:id/workspace', (req, res) => {
   const { linked } = agentRoot(chat);
   res.json({ ...tree, linked, folder: linked ? root : null, folderName: linked ? path.basename(root) : null, hasAgentsMd: fs.existsSync(path.join(root, AGENTS_FILE)), sandbox: sandboxAvailable(), commands: getSettings().agentCommands !== false, network: getSettings().agentNetwork !== false });
 });
+
+// Executar código no Chat: precisa do sandbox do macOS, do Python da Cazia e da opção ligada.
+const codeAvailable = () => getSettings().chatCode !== false && sandboxAvailable() && Boolean(analysisPython());
 
 const activeAgents = new Set(); // conversas com o Agente trabalhando agora
 
@@ -728,7 +799,7 @@ app.post('/api/chats/:id/checkpoints/:cp/restore', (req, res) => {
 });
 
 app.get('/api/chats/:id/workspace/file', (req, res) => {
-  const root = ownWorkspace(req, res);
+  const root = ownWorkspace(req, res, { read: true });
   if (!root) return;
   try {
     const file = resolvePath(root, req.query.path);
@@ -953,6 +1024,7 @@ app.post('/api/chats/:id/messages', uploadFiles, wrap(async (req, res) => {
   const effort = normalizeEffort(req.body?.effort);
   const web = req.body?.web === '1';
   const research = req.body?.research === '1';
+  const codeWanted = req.body?.code === '1';
   const connectorsWanted = req.body?.connectors === '1' && req.user.admin;
   const connectors = connectorsWanted ? enabledConnectors() : [];
   const text = String(req.body?.text || '').trim();
@@ -985,17 +1057,22 @@ app.post('/api/chats/:id/messages', uploadFiles, wrap(async (req, res) => {
   const agentMode = chat.mode === 'agent' || workMode;
   const { root, linked } = agentMode ? agentRoot(chat) : { root: null, linked: false };
   const scratch = agentMode ? workspaceDir(chat.id) : null;
+  // Executar código (Chat/Programador): Python no sandbox, numa pasta só desta conversa.
+  const codeRun = !agentMode && codeWanted && codeAvailable();
+  const codeRoot = codeRun ? workspaceDir(chat.id) : null;
   const autonomy = normalizeAutonomy(req.body?.autonomy);
   const planMode = agentMode && autonomy === 'plan';
   if (agentMode) { activeAgents.add(chat.id); res.on('close', () => activeAgents.delete(chat.id)); }
   if (!regenerate) {
     // No modo Agente, os anexos também vão para a pasta de trabalho, para o agente manipulá-los.
-    if (agentMode) {
-      for (const file of req.files || []) fs.writeFileSync(resolvePath(root, path.basename(file.originalname)), file.buffer);
+    if (agentMode || codeRun) {
+      for (const file of req.files || []) fs.writeFileSync(resolvePath(root || codeRoot, path.basename(file.originalname)), file.buffer);
       if ((req.files || []).length) send({ type: 'files' });
     }
     const files = await processUploads(chat.id, req.files || [], { onStatus: status => send({ type: 'status', status }) });
-    chat.messages.push({ id: newId('m'), role: 'user', text, files, createdAt: Date.now() });
+    const refRootDir = refRoot(chat);
+    const refs = refRootDir ? findMentions(text, listRefFiles(refRootDir)) : [];
+    chat.messages.push({ id: newId('m'), role: 'user', text, files, ...(refs.length ? { refs } : {}), createdAt: Date.now() });
     if (!chat.title || chat.title === 'Nova conversa') chat.title = makeTitle(text, files);
     send({ type: 'status', status: '' });
   }
@@ -1005,7 +1082,8 @@ app.post('/api/chats/:id/messages', uploadFiles, wrap(async (req, res) => {
   send({ type: 'chat', chat: { id: chat.id, title: chat.title, mode: chat.mode, messages: chat.messages } });
 
   const settings = getSettings();
-  const history = chat.messages.slice(-settings.historyLimit);
+  const saver = getTokenSaver(req.user.username);
+  const history = chat.messages.slice(-(saver.shortHistory ? Math.min(SHORT_HISTORY, settings.historyLimit) : settings.historyLimit));
   const lastUserIndex = history.map(m => m.role).lastIndexOf('user');
   let workspaceNote = '';
   if (agentMode) {
@@ -1015,7 +1093,31 @@ app.post('/api/chats/:id/messages', uploadFiles, wrap(async (req, res) => {
   }
   // Internet: o ChatGPT usa a busca da própria OpenAI; os demais, as ferramentas web_search e read_url da Cazia.
   let webTools = web && provider.type !== 'chatgpt' && (!agentMode || settings.agentNetwork !== false);
-  const historyMessages = history.map((m, i) => toProviderMessage(chat.id, m, { includeImages: i >= lastUserIndex - 2 }));
+  const lastUserText = history[lastUserIndex]?.text || '';
+  const rawHistory = history.map((m, i) => toProviderMessage(chat.id, m, { includeImages: i >= lastUserIndex - 2, excerpt: saver.attachExcerpts ? lastUserText || 'resumo' : '', excerptMax: i === lastUserIndex ? 12000 : 4000 }));
+  const compacted = saver.compactOld ? compactOld(rawHistory) : rawHistory;
+  // Pasta de referência: o conteúdo dos arquivos citados com @ vai junto da mensagem atual.
+  const refDir = refRoot(chat);
+  let refNote = '';
+  if (refDir) {
+    const all = listRefFiles(refDir);
+    refNote = `PASTA DE REFERÊNCIA “${refInfo(chat).name}” (somente leitura, ${all.length} arquivo(s)). O usuário cita arquivos com @nome; o conteúdo dos citados vem na mensagem dele, dentro de <arquivo_referencia>. Se precisar de outro arquivo da lista, peça para ele citá-lo com @.\nArquivos${all.length > 200 ? ' (primeiros 200)' : ''}:\n${all.slice(0, 200).map(f => f.path).join('\n')}`;
+    const lastRefs = history[lastUserIndex]?.refs || [];
+    if (lastRefs.length && compacted[lastUserIndex]) {
+      const blocks = [];
+      for (const rel of lastRefs) {
+        let body;
+        try { body = await readRefFile(refDir, rel); } catch (error) { body = `[Não foi possível ler: ${error.message}]`; }
+        if (saver.attachExcerpts) body = relevantExcerpt(body, lastUserText, 12000);
+        blocks.push(`<arquivo_referencia caminho="${rel}">\n${body}\n</arquivo_referencia>`);
+      }
+      const extra = `\n\n${blocks.join('\n\n')}`;
+      const target = compacted[lastUserIndex];
+      compacted[lastUserIndex] = typeof target.content === 'string' ? { ...target, content: target.content + extra } : { ...target, content: target.content.map((p, i) => (i === 0 && p.type === 'text' ? { ...p, text: p.text + extra } : p)) };
+      send({ type: 'status', status: '' });
+    }
+  }
+  const historyMessages = compacted;
   const userContext = [
     buildUserContext(req.user.username, chat.projectId || ''),
     buildSkillContext(req.user.username, { assistantId: chat.assistantId || '', lastUserText: history.filter(m => m.role === 'user').at(-1)?.text || '' })
@@ -1024,7 +1126,8 @@ app.post('/api/chats/:id/messages', uploadFiles, wrap(async (req, res) => {
     const systemPrompt = [
       settings.systemPrompt?.trim(),
       userContext,
-      FORMAT_PROMPT({ agent: agentMode }),
+      saver.shortPrompt ? SHORT_FORMAT_PROMPT({ agent: agentMode }) : FORMAT_PROMPT({ agent: agentMode }),
+      saver.concise ? CONCISE_PROMPT : '',
       agentMode ? '' : userEditNotes(history, chat.artifactEdits),
       chat.mode === 'code' ? CODE_MODE_PROMPT : '',
       agentMode ? (workMode ? WORK_PROMPT : AGENT_PROMPT) : '',
@@ -1034,13 +1137,15 @@ app.post('/api/chats/:id/messages', uploadFiles, wrap(async (req, res) => {
       agentMode ? catalogPrompt(skillCatalog(req.user.username)) : '',
       agentMode ? 'Subagentes: para investigar muita coisa (vários arquivos, várias fontes na internet) sem lotar o seu contexto, use delegate; várias chamadas na mesma rodada rodam em paralelo.' : '',
       withWeb ? WEB_PROMPT() : '',
+      codeRun ? CODE_PROMPT : '',
+      refNote,
       workspaceNote
     ].filter(Boolean).join('\n\n');
     return [...(systemPrompt ? [{ role: 'system', content: systemPrompt }] : []), ...historyMessages];
   };
   const messages = buildMessages(webTools);
 
-  const assistant = { id: newId('m'), role: 'assistant', text: '', reasoning: '', model: modelID, providerID, providerName: provider.name, ...(auto ? { auto: auto.strategy } : {}), ...(effort ? { effort } : {}), ...(web ? { web: true } : {}), ...(agentMode ? { autonomy } : {}), createdAt: Date.now() };
+  const assistant = { id: newId('m'), role: 'assistant', text: '', reasoning: '', model: modelID, providerID, providerName: provider.name, ...(auto ? { auto: auto.strategy } : {}), ...(effort ? { effort } : {}), ...(web ? { web: true } : {}), ...(codeRun ? { code: true } : {}), ...(agentMode ? { autonomy } : {}), createdAt: Date.now() };
   // Checkpoint: guarda a pasta antes de o agente mexer nela (o botão "Desfazer" volta a este estado).
   if (agentMode && !planMode) {
     try { assistant.checkpoint = createCheckpoint(chat.id, root, { label: text.slice(0, 80) }) || undefined; } catch { /* sem checkpoint nesta resposta */ }
@@ -1123,14 +1228,28 @@ app.post('/api/chats/:id/messages', uploadFiles, wrap(async (req, res) => {
           const agent = { ...ctx, autonomy, gateUrl: `http://127.0.0.1:${PORT}/api/agent-gate`, gateToken: channel.token };
           await recover(messages, msgs => streamChatGPT({ account: provider.id, model: modelID, messages: msgs, signal: controller.signal, onEvent: watched, agent, reasoningEffort: effort, web, connectors }));
         } finally { channel.close(); }
-      } else await recover(messages, msgs => runAgent({ provider, model: modelID, messages: msgs, ctx, signal: controller.signal, onEvent: watched, effort, contextTokens: modelContext, toolset: { files: true, web: webTools, readOnly: planMode, extras: Object.keys(actions), commands: ctx.allowCommands } }));
+      } else await recover(messages, msgs => runAgent({ provider, model: modelID, messages: msgs, ctx, signal: controller.signal, onEvent: watched, effort, contextTokens: modelContext, toolOutputMax: saver.compactTools ? TOOL_OUTPUT_SHORT : undefined, toolset: { files: true, web: webTools, readOnly: planMode, extras: Object.keys(actions), commands: ctx.allowCommands } }));
+    } else if (codeRun && provider.type === 'chatgpt') {
+      const agent = { root: codeRoot, scratch: codeRoot, network: false, allowCommands: false, autonomy: 'auto', toolset: 'code' };
+      await recover(messages, msgs => streamChatGPT({ account: provider.id, model: modelID, messages: msgs, signal: controller.signal, onEvent: watched, agent, reasoningEffort: effort, web, connectors }));
+    } else if (codeRun) {
+      try {
+        await recover(messages, msgs => runAgent({
+          provider, model: modelID, messages: msgs, signal: controller.signal, onEvent: watched, effort, contextTokens: modelContext,
+          ctx: { root: codeRoot, scratch: codeRoot, network: true, allowCommands: false }, toolOutputMax: saver.compactTools ? TOOL_OUTPUT_SHORT : undefined, toolset: { files: false, web: webTools, code: true }, maxSteps: 25
+        }));
+      } catch (error) {
+        if (!error.noTools || controller.signal.aborted) throw error;
+        onEvent({ type: 'code', unsupported: true });
+        await recover(buildMessages(false), msgs => streamChat({ provider, model: modelID, messages: msgs, signal: controller.signal, onEvent: watched, effort }));
+      }
     } else if ((web || connectors.length) && provider.type === 'chatgpt') {
       await recover(messages, msgs => streamChatGPT({ account: provider.id, model: modelID, messages: msgs, signal: controller.signal, onEvent: watched, reasoningEffort: effort, web, connectors }));
     } else if (web) {
       try {
         await recover(messages, msgs => runAgent({
           provider, model: modelID, messages: msgs, signal: controller.signal, onEvent: watched, effort,
-          ctx: { root: null, network: true, allowCommands: false }, toolset: { files: false, web: true }, maxSteps: 25
+          ctx: { root: null, network: true, allowCommands: false }, toolOutputMax: saver.compactTools ? TOOL_OUTPUT_SHORT : undefined, toolset: { files: false, web: true }, maxSteps: 25
         }));
       } catch (error) {
         // Modelo sem suporte a ferramentas: responde sem internet e avisa.

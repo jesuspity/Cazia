@@ -10,6 +10,9 @@ import path from 'node:path';
 import { spawn } from 'node:child_process';
 
 const MAX_OUTPUT = 60_000;
+// Python da Cazia para análises (numpy, pandas, matplotlib, openpyxl): npm run setup:python.
+export const ANALYSIS_PYTHON_DIR = process.env.CASA_PYTHON_DIR || path.join(os.homedir(), '.casagpt', 'python');
+export const analysisPython = () => (fs.existsSync(path.join(ANALYSIS_PYTHON_DIR, 'bin', 'python')) ? path.join(ANALYSIS_PYTHON_DIR, 'bin', 'python') : '');
 export const sandboxAvailable = () => process.platform === 'darwin' && fs.existsSync('/usr/bin/sandbox-exec');
 
 const quote = p => `"${String(p).replace(/\\/g, '\\\\').replace(/"/g, '\\"')}"`;
@@ -22,6 +25,8 @@ function profile(root, { network, scratch = root }) {
   // Ferramentas instaladas dentro da pasta pessoal (ex.: node via nvm) continuam legíveis.
   const nodeDir = path.dirname(path.dirname(fs.realpathSync(process.execPath)));
   if (nodeDir.startsWith(home)) allowReadHome.push(nodeDir);
+  // O Python de análises (só leitura) e o Python do Homebrew para onde ele aponta.
+  if (analysisPython()) allowReadHome.push(fs.realpathSync(ANALYSIS_PYTHON_DIR));
   return `(version 1)
 (allow default)
 (deny file-write*)
@@ -66,7 +71,7 @@ export function runSandboxed(root, command, { timeout = 120, network = true, cwd
   fs.mkdirSync(home, { recursive: true });
   fs.mkdirSync(tmp, { recursive: true });
   const env = {
-    PATH: [path.join(root, '.venv', 'bin'), path.join(root, 'node_modules', '.bin'), '/opt/homebrew/bin', '/usr/local/bin', path.dirname(process.execPath), '/usr/bin', '/bin', '/usr/sbin', '/sbin'].join(':'),
+    PATH: [path.join(root, '.venv', 'bin'), path.join(root, 'node_modules', '.bin'), ...(analysisPython() ? [path.join(ANALYSIS_PYTHON_DIR, 'bin')] : []), '/opt/homebrew/bin', '/usr/local/bin', path.dirname(process.execPath), '/usr/bin', '/bin', '/usr/sbin', '/sbin'].join(':'),
     HOME: home,
     TMPDIR: tmp,
     LANG: 'pt_BR.UTF-8',
@@ -74,6 +79,7 @@ export function runSandboxed(root, command, { timeout = 120, network = true, cwd
     TERM: 'dumb',
     NO_COLOR: '1',
     PYTHONUNBUFFERED: '1',
+    MPLBACKEND: 'Agg',
     PIP_DISABLE_PIP_VERSION_CHECK: '1',
     npm_config_cache: path.join(home, '.npm'),
     npm_config_update_notifier: 'false',

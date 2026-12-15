@@ -81,6 +81,7 @@ function defaultSettings() {
     remoteAccess: false,
     agentCommands: true,
     agentNetwork: true,
+    chatCode: true,
     modelPrices: {},
     ttsProviderId: '',
     ttsModel: '',

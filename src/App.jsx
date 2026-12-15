@@ -1,10 +1,10 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Check, Download, FileText, FolderOpen, Menu, Paperclip, Pencil, Plus, Settings2, Sparkles, Zap, Code2, Bot, Command, PanelRight, Wand2,
   HelpCircle, Briefcase
 } from 'lucide-react';
 import { ToolSteps, WorkspacePanel, ApprovalCard } from './AgentUI.jsx';
-import { TodoList } from './AgentExtras.jsx';
+import { TodoList, FolderPicker } from './AgentExtras.jsx';
 import MarkdownMessage from './MarkdownMessage.jsx';
 import ModelPicker from './ModelPicker.jsx';
 import { effortLabel } from './EffortPicker.jsx';
@@ -50,6 +50,9 @@ export default function App() {
   const [efforts, setEfforts] = useState(() => { try { return JSON.parse(storage('casa-gpt-effort', '{}')) || {}; } catch { return {}; } });
   // Internet ligada ou desligada (vale para todos os modelos; fica salvo neste navegador).
   const [webOn, setWebOn] = useState(() => storage('casa-gpt-web', '0') === '1');
+  const [codeOn, setCodeOn] = useState(() => storage('cazia-code', '0') === '1');
+  const [refData, setRefData] = useState(null);
+  const [refPicker, setRefPicker] = useState(null);
   const [favorites, setFavorites] = useState([]);
   const [streaming, setStreaming] = useState(null); // { text, reasoning, servedBy, status }
   const [mode, setMode] = useState('chat');
@@ -328,6 +331,54 @@ export default function App() {
     }
   }
 
+  // Estimativa de tokens da próxima mensagem (Economia de tokens): ~3,8 caracteres por token.
+  const tokenEstimate = useMemo(() => {
+    const saver = status?.tokenSaver;
+    if (!saver?.estimate) return 0;
+    const recent = messages.slice(-(saver.shortHistory ? 8 : 40));
+    const chars = recent.reduce((n, m, i) => n + Math.min((m.text || '').length, saver.compactOld && i < recent.length - 4 ? (m.role === 'assistant' ? 700 : 1500) : Infinity), 0);
+    const system = saver.shortPrompt ? 1100 : 6500;
+    return Math.ceil((chars + draft.length + system) / 3.8) + attachments.length * 1500;
+  }, [status?.tokenSaver, messages, draft, attachments.length]);
+  // Pasta de referência da conversa (Trabalho, Programador, Agente).
+  useEffect(() => {
+    setRefData(null);
+    if (activeId) api(`/chats/${activeId}/ref`).then(setRefData).catch(() => {});
+  }, [activeId]);
+  async function ensureChatId() {
+    if (activeId) return activeId;
+    const { chat } = await api('/chats', { method: 'POST', json: { title: 'Nova conversa', projectId: activeMeta?.projectId || '', assistantId: activeMeta?.assistantId || '' } });
+    setActiveMeta({ title: chat.title, projectId: chat.projectId || '', assistantId: chat.assistantId || '' });
+    setActiveId(chat.id);
+    refreshChats?.();
+    return chat.id;
+  }
+  async function uploadRefFolder(list) {
+    const files = Array.from(list || []).filter(f => !f.webkitRelativePath.split('/').some(p => p.startsWith('.') || p === 'node_modules'));
+    if (!files.length) return;
+    if (files.length > 600) { notify('A pasta tem arquivos demais (limite: 600).'); return; }
+    try {
+      const id = await ensureChatId();
+      const form = new FormData();
+      files.forEach(f => form.append('files', f, f.name));
+      form.append('paths', JSON.stringify(files.map(f => f.webkitRelativePath || f.name)));
+      form.append('name', files[0].webkitRelativePath.split('/')[0] || 'pasta');
+      notify(`Enviando a pasta (${files.length} arquivos)…`);
+      const r = await api(`/chats/${id}/ref-upload`, { method: 'POST', body: form });
+      setRefData(r);
+      notify(`Pasta de referência: ${r.folder.name} (${r.files.length} arquivos). Digite @ para citar um arquivo.`);
+    } catch (error) { notify(error.message); }
+  }
+  async function clearRefFolder() {
+    if (!activeId) return;
+    try { setRefData(await api(`/chats/${activeId}/ref`, { method: 'PUT', json: { path: null } })); notify('Pasta de referência removida.'); } catch (error) { notify(error.message); }
+  }
+  async function pickRefLocal() {
+    try { setRefPicker(await ensureChatId()); } catch (error) { notify(error.message); }
+  }
+  function toggleCode() {
+    setCodeOn(on => { store('cazia-code', on ? '0' : '1'); notify(on ? 'Executar código desligado.' : 'Executar código ligado: o modelo pode rodar Python para contas, planilhas e gráficos.'); return !on; });
+  }
   function toggleResearch() {
     setResearchOn(on => { if (!on) notify('Pesquisa profunda ligada para a próxima mensagem (leva alguns minutos).'); return !on; });
   }
@@ -506,6 +557,7 @@ export default function App() {
     if (mode === 'agent' || mode === 'work') form.append('autonomy', autonomyOverride || autonomy);
     if (currentEffort) form.append('effort', currentEffort);
     if (webOn) form.append('web', '1');
+    if (codeOn && mode !== 'agent' && mode !== 'work') form.append('code', '1');
     if (researchOn && mode !== 'agent' && mode !== 'work') form.append('research', '1');
     if (connectorsOn && connectorCount) form.append('connectors', '1');
     if (researchOn) setResearchOn(false);
@@ -533,6 +585,7 @@ export default function App() {
     if (mode === 'agent' || mode === 'work') form.append('autonomy', autonomy);
     if (effort) form.append('effort', effort);
     if (webOn) form.append('web', '1');
+    if (codeOn && mode !== 'agent' && mode !== 'work') form.append('code', '1');
     form.append('regenerate', '1');
     await runStream(activeId, form);
   }
@@ -770,7 +823,7 @@ export default function App() {
           mode={mode} onHelp={topic => setHelpOpen(topic)} onMode={next => { setMode(next); if ((next === 'agent' || next === 'work') && activeId && window.innerWidth > 1100) setWorkspaceOpen(true); }}
           user={user} sending={sending} status={status} selectedModel={selectedModel} onSelectModel={setSelectedModel} favorites={favorites}
           onToggleFavorite={toggleFavorite} onRefresh={() => refreshStatus(true)} onOpenSettings={openSettings}
-          currentModel={currentModel} currentEffort={currentEffort} onEffort={chooseEffort} webOn={webOn} onToggleWeb={toggleWeb} speakOn={speakOn} onToggleSpeak={toggleSpeak} voiceChat={voiceChat} onToggleVoiceChat={toggleVoiceChat} onVoiceSend={() => sendRef.current?.()} researchOn={researchOn} onToggleResearch={toggleResearch}
+          currentModel={currentModel} currentEffort={currentEffort} onEffort={chooseEffort} webOn={webOn} onToggleWeb={toggleWeb} speakOn={speakOn} onToggleSpeak={toggleSpeak} voiceChat={voiceChat} onToggleVoiceChat={toggleVoiceChat} onVoiceSend={() => sendRef.current?.()} researchOn={researchOn} onToggleResearch={toggleResearch} codeOn={codeOn} onToggleCode={toggleCode} tokenEstimate={tokenEstimate} refData={refData} onRefUpload={uploadRefFolder} onRefLocal={pickRefLocal} onRefClear={clearRefFolder} isAdmin={Boolean(user?.admin)}
           connectorsAvailable={user.admin && connectorCount > 0} canTestModels={user.admin} connectorsOn={connectorsOn} onToggleConnectors={toggleConnectors}
           skills={[{ id: 'builtin-imagem', name: 'imagem', description: 'Gera uma imagem (configure o provedor em Configurações → Geral)' }, ...library.skills]}
           dictationInterim={dictationInterim} setDictationInterim={setDictationInterim} voiceRef={voiceRef} notify={notify}
@@ -789,8 +842,9 @@ export default function App() {
         <Palette actions={paletteActions} projects={projects} models={status.models} chats={chats} onOpenChat={openChat}
           onOpenProject={openProject} onUseModel={m => { setSelectedModel(m.key); notify(`Modelo: ${m.name}`); }} onClose={() => setPaletteOpen(false)} />
       )}
+      {refPicker && <FolderPicker reference chatId={refPicker} current={refData?.folder?.path || ''} notify={notify} onClose={() => setRefPicker(null)} onChanged={r => setRefData(r)} />}
       {libraryOpen && (
-        <LibraryModal models={status.models} notify={notify} initialTab={libraryOpen} onClose={() => setLibraryOpen(null)} onChanged={refreshLibrary} onUseAssistant={startAssistantChat} />
+        <LibraryModal models={status.models} admin={Boolean(user?.admin)} notify={notify} initialTab={libraryOpen} onClose={() => setLibraryOpen(null)} onChanged={refreshLibrary} onUseAssistant={startAssistantChat} />
       )}
       {helpOpen && <HelpModal initialTopic={typeof helpOpen === 'string' ? helpOpen : 'start'} onClose={() => setHelpOpen(false)} />}
       {applyFor && activeId && <ApplyDialog chatId={activeId} text={applyFor.text || ''} notify={notify} onClose={() => setApplyFor(null)} onApplied={() => { setFilesVersion(v => v + 1); if (window.innerWidth > 1100) setWorkspaceOpen(true); }} />}

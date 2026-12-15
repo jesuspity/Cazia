@@ -1377,3 +1377,27 @@ a.icon-button { text-decoration: none; }
   .intel-row { grid-template-columns: minmax(0, 1fr) 52px 76px 58px; gap: 6px; padding: 7px 8px; }
   .intel-row input { width: 52px; }
 }
+
+/* ---------- Fase C: skills do GitHub e Executar código ---------- */
+.gh-skills { display: grid; gap: 8px; padding: 12px; border: 1px solid var(--border); border-radius: 12px; background: var(--panel); }
+.gh-skills-head { display: flex; align-items: center; gap: 7px; }
+.gh-skills-head a { margin-left: auto; font-size: 12px; display: inline-flex; align-items: center; gap: 3px; }
+.gh-preview { display: grid; gap: 8px; }
+.gh-repo { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; font-size: 13px; }
+.gh-repo small { flex-basis: 100%; }
+.gh-repo .muted { display: inline-flex; align-items: center; gap: 3px; }
+.gh-warn { font-size: 11px; font-style: normal; font-weight: 600; color: #9a5b00; background: rgba(234,185,74,.2); padding: 1px 6px; border-radius: 999px; }
+.gh-skill { padding: 8px 10px; border: 1px solid var(--border); border-radius: 10px; }
+.gh-skill .check-line span { display: flex; flex-direction: column; gap: 2px; }
+.gh-body { max-height: 280px; overflow: auto; white-space: pre-wrap; font-size: 11.5px; background: var(--panel-2); padding: 10px; border-radius: 8px; margin: 6px 0 0; }
+.token-estimate { color: var(--green); font-weight: 600; }
+.ref-chip { display: flex; align-items: center; gap: 7px; margin: 2px 4px 6px; padding: 5px 9px; border-radius: 9px; background: rgba(46,107,214,.08); font-size: 12px; color: var(--muted); }
+.ref-chip strong { color: var(--text); }
+.ref-chip span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ref-chip button { border: 0; background: transparent; color: var(--muted); cursor: pointer; display: grid; place-items: center; padding: 2px; }
+.ref-menu-wrap { position: relative; }
+.composer-tool.on { color: #1f4fa8; }
+.ref-menu { position: absolute; bottom: calc(100% + 6px); left: 0; z-index: 50; min-width: 230px; padding: 5px; border: 1px solid var(--border-strong); border-radius: 11px; background: var(--panel); box-shadow: var(--shadow); display: grid; gap: 2px; }
+.ref-menu button { display: flex; flex-direction: column; align-items: flex-start; gap: 1px; border: 0; background: transparent; padding: 7px 9px; border-radius: 8px; cursor: pointer; font-size: 13px; color: var(--text); text-align: left; }
+.ref-menu button:hover { background: var(--panel-2); }
+.ref-menu small { color: var(--muted-2); font-size: 11px; }

@@ -1,9 +1,69 @@
 // Biblioteca: assistentes, skills (SKILL.md) e modelos prontos.
 import React, { useEffect, useRef, useState } from 'react';
-import { Bot, Download, LoaderCircle, Plus, Sparkles, Trash2, Upload, Wand2 } from 'lucide-react';
+import { Bot, Download, ExternalLink, Github, LoaderCircle, Plus, Sparkles, Star, Trash2, Upload, Wand2 } from 'lucide-react';
 import { Dialog } from './common.jsx';
 import { api } from './api.js';
 import { PROJECT_COLORS } from './ProjectModal.jsx';
+
+// Instalar skills de um repositório público do GitHub (administrador): prévia → escolher → instalar.
+function GithubSkills({ notify, onInstalled, existing }) {
+  const [source, setSource] = useState('');
+  const [preview, setPreview] = useState(null);
+  const [chosen, setChosen] = useState(new Set());
+  const [busy, setBusy] = useState('');
+  const [open, setOpen] = useState('');
+  async function look() {
+    setBusy('preview'); setPreview(null);
+    try {
+      const data = await api('/skills-github/preview', { method: 'POST', json: { source } });
+      setPreview(data); setChosen(new Set(data.skills.length === 1 ? [data.skills[0].name] : []));
+    } catch (error) { notify(error.message); } finally { setBusy(''); }
+  }
+  async function install() {
+    setBusy('install');
+    try {
+      const r = await api('/skills-github/install', { method: 'POST', json: { source, names: [...chosen] } });
+      notify(r.imported.length ? `Instaladas: ${r.imported.map(i => `/${i.name}${i.updated ? ' (atualizada)' : ''}`).join(', ')}` : `Nada instalado: ${r.skipped.map(x => `${x.name}: ${x.reason}`).join('; ')}`);
+      setPreview(null); setSource(''); onInstalled();
+    } catch (error) { notify(error.message); } finally { setBusy(''); }
+  }
+  const toggle = name => setChosen(c => { const n = new Set(c); n.has(name) ? n.delete(name) : n.add(name); return n; });
+  return (
+    <div className="gh-skills">
+      <div className="gh-skills-head"><Github size={15} /><strong>Instalar do GitHub</strong>
+        <a className="muted" href="https://skills.sh/" target="_blank" rel="noreferrer">procurar em skills.sh <ExternalLink size={11} /></a></div>
+      <form className="order-add" onSubmit={e => { e.preventDefault(); if (source.trim()) look(); }}>
+        <input className="text-input" value={source} onChange={e => setSource(e.target.value)} placeholder="anthropics/skills@pdf, dono/repositório ou link do GitHub" />
+        <button className="secondary-button" disabled={!source.trim() || busy === 'preview'}>{busy === 'preview' ? <LoaderCircle size={13} className="spin" /> : null} Ver prévia</button>
+      </form>
+      {preview && (
+        <div className="gh-preview">
+          <div className="gh-repo">
+            <a href={preview.repo.url} target="_blank" rel="noreferrer"><strong>{preview.repo.owner}/{preview.repo.name}</strong></a>
+            <span className="muted"><Star size={11} /> {preview.repo.stars.toLocaleString('pt-BR')}</span>
+            {preview.repo.stars < 100 && <span className="gh-warn">poucas estrelas: confira o conteúdo com atenção</span>}
+            {preview.repo.archived && <span className="gh-warn">repositório arquivado</span>}
+            {preview.repo.description && <small className="muted">{preview.repo.description}</small>}
+          </div>
+          {preview.skills.map(sk => (
+            <div className="gh-skill" key={sk.path}>
+              <label className="check-line">
+                <input type="checkbox" checked={chosen.has(sk.name)} onChange={() => toggle(sk.name)} />
+                <span><strong>/{sk.name}</strong>{existing.includes(sk.name) && <em className="gh-warn"> substitui a sua</em>}<small>{sk.description || 'Sem descrição'}</small>
+                  <small className="muted">{sk.path} · {Math.round(sk.chars / 100) / 10} mil caracteres{sk.references.length ? ` · ${sk.references.length} texto(s) de referência` : ''}{sk.ignoredCount ? ` · ${sk.ignoredCount} arquivo(s) de código ignorados` : ''}{sk.truncated ? ' · cortada no limite' : ''}</small></span>
+              </label>
+              <button className="link-button" onClick={() => setOpen(o => (o === sk.path ? '' : sk.path))}>{open === sk.path ? 'Fechar' : 'Ler instruções'}</button>
+              {open === sk.path && <pre className="gh-body">{sk.body}</pre>}
+            </div>
+          ))}
+          {preview.tooMany && <small className="muted">O repositório tem muitas skills; mostrando as 60 primeiras. Use dono/repositório@skill para escolher uma.</small>}
+          <small className="muted">Só os textos (SKILL.md e .md/.txt de referência) são instalados; scripts não são baixados nem executados. As instruções entram nas conversas em que você chamar a skill: leia antes de instalar.</small>
+          <div className="modal-actions"><button className="primary-button" disabled={!chosen.size || busy === 'install'} onClick={install}>{busy === 'install' ? <LoaderCircle size={13} className="spin" /> : <Download size={13} />} Instalar {chosen.size || ''}</button></div>
+        </div>
+      )}
+    </div>
+  );
+}
 
 function SkillEditor({ skill, onCancel, onSaved, notify }) {
   const [name, setName] = useState(skill.name || '');
@@ -75,7 +135,7 @@ function AssistantEditor({ assistant, skills, models, onCancel, onSaved, notify 
   );
 }
 
-export default function LibraryModal({ models, onClose, onChanged, onUseAssistant, notify, initialTab = 'assistants' }) {
+export default function LibraryModal({ models, admin = false, onClose, onChanged, onUseAssistant, notify, initialTab = 'assistants' }) {
   const [tab, setTab] = useState(initialTab);
   const [data, setData] = useState({ skills: [], assistants: [], templates: { skills: [], assistants: [] } });
   const [loading, setLoading] = useState(true);
@@ -144,11 +204,12 @@ export default function LibraryModal({ models, onClose, onChanged, onUseAssistan
             <input ref={fileInput} type="file" multiple hidden accept=".md,.markdown,.txt,.zip" onChange={e => importFiles(e.target.files)} />
             <button className="secondary-button" onClick={() => fileInput.current?.click()} disabled={busy === 'import'}>{busy === 'import' ? <LoaderCircle size={14} className="spin" /> : <Upload size={14} />} Importar SKILL.md ou .zip</button>
           </div>
+          {admin && <GithubSkills notify={notify} existing={data.skills.map(x => x.name)} onInstalled={changed} />}
           <small className="muted">Skills usam o formato SKILL.md (cabeçalho com <code>name</code> e <code>description</code>, depois as instruções). Chame uma com <b>/nome</b> na mensagem, ou ligue-a a um assistente. Arquivos de código ou scripts de dentro de um .zip não são executados; só os textos .md/.txt da pasta acompanham a skill.</small>
           {data.skills.map(s => (
             <div className="lib-item" key={s.id}>
               <span className="slash-badge">/</span>
-              <div className="lib-text"><strong>/{s.name}</strong><small>{s.description || 'Sem descrição'}</small></div>
+              <div className="lib-text"><strong>/{s.name}</strong><small>{s.description || 'Sem descrição'}</small>{s.source?.startsWith('github:') && <small className="muted"><Github size={10} /> {s.source.slice(7)}</small>}</div>
               <button className="secondary-button" onClick={() => setEditing({ kind: 'skill', item: s })}>Editar</button>
               <button className="icon-button small" onClick={() => remove('skill', s)} aria-label={`Excluir ${s.name}`}><Trash2 size={14} /></button>
             </div>

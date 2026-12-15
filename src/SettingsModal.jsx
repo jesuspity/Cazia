@@ -1,8 +1,9 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Bug, Copy, Globe, AlertCircle, Check, ChevronDown, ChevronRight, ExternalLink, Info, KeyRound, LoaderCircle,
-  BarChart3, CalendarClock, Plug, Plus, Save, Settings2, SlidersHorizontal, Trash2, X, LogIn, Users, UserRound, Brain, ChevronLeft, Gauge
+  BarChart3, CalendarClock, Plug, Plus, Save, Settings2, SlidersHorizontal, Trash2, X, LogIn, Users, UserRound, Brain, ChevronLeft, Gauge, Leaf
 } from 'lucide-react';
+import TokenSaverPanel from './TokenSaverPanel.jsx';
 import ModelsPanel from './ModelsPanel.jsx';
 import { AccountPanel } from './AccountModal.jsx';
 import { api } from './api.js';
@@ -266,7 +267,8 @@ function RemoteAccess({ notify }) {
 const SECTIONS = [
   { group: 'Você', items: [
     { id: 'account', label: 'Minha conta', icon: UserRound, hint: 'Foto de perfil e senha' },
-    { id: 'personalize', label: 'Personalização e memória', icon: Brain, hint: 'O que a Cazia sabe sobre você' }
+    { id: 'personalize', label: 'Personalização e memória', icon: Brain, hint: 'O que a Cazia sabe sobre você' },
+    { id: 'tokens', label: 'Economia de tokens', icon: Leaf, hint: 'Gastar menos em cada mensagem' }
   ] },
   { group: 'Sistema', admin: true, items: [
     { id: 'providers', label: 'Provedores', icon: KeyRound, hint: 'Provedores de IA e chaves' },
@@ -345,6 +347,7 @@ export default function SettingsModal({ onClose, onSaved, status, notify, models
         maxTokens: settings.maxTokens,
         historyLimit: settings.historyLimit,
         agentCommands: settings.agentCommands !== false,
+        chatCode: settings.chatCode !== false,
         agentNetwork: settings.agentNetwork !== false,
         ttsProviderId: settings.ttsProviderId || '',
         ttsModel: settings.ttsModel || '',
@@ -406,7 +409,7 @@ export default function SettingsModal({ onClose, onSaved, status, notify, models
           <button className="icon-button" onClick={close} aria-label="Fechar"><X size={18} /></button>
         </div>
         <div className="settings-body">
-          {tab === 'account' ? <AccountPanel user={user} notify={notify} onUser={onUser} /> : tab === 'models' ? <ModelsPanel user={user} models={models} status={status} notify={notify} onChanged={onSaved} /> : tab === 'users' ? <UsersPanel me={user} notify={notify} /> : tab === 'usage' ? <UsagePanel user={user} notify={notify} /> : tab === 'schedules' ? <SchedulesPanel models={models} notify={notify} onOpenChat={onOpenChat} /> : tab === 'connectors' ? <ConnectorsPanel notify={notify} onChanged={onConnectorsChanged} /> : tab === 'errors' ? <ErrorLogPanel notify={notify} /> : !settings ? <div className="settings-loading"><LoaderCircle size={18} className="spin" /> Carregando…</div> : tab === 'providers' ? (
+          {tab === 'account' ? <AccountPanel user={user} notify={notify} onUser={onUser} /> : tab === 'tokens' ? <TokenSaverPanel notify={notify} onChanged={onSaved} /> : tab === 'models' ? <ModelsPanel user={user} models={models} status={status} notify={notify} onChanged={onSaved} /> : tab === 'users' ? <UsersPanel me={user} notify={notify} /> : tab === 'usage' ? <UsagePanel user={user} notify={notify} /> : tab === 'schedules' ? <SchedulesPanel models={models} notify={notify} onOpenChat={onOpenChat} /> : tab === 'connectors' ? <ConnectorsPanel notify={notify} onChanged={onConnectorsChanged} /> : tab === 'errors' ? <ErrorLogPanel notify={notify} /> : !settings ? <div className="settings-loading"><LoaderCircle size={18} className="spin" /> Carregando…</div> : tab === 'providers' ? (
             <>
               <div className={`apis-file-banner ${settings.apisFileFound ? 'ok' : 'err'}`}>
                 {settings.apisFileFound ? <Check size={14} /> : <AlertCircle size={14} />}
@@ -435,6 +438,7 @@ export default function SettingsModal({ onClose, onSaved, status, notify, models
               <RemoteAccess notify={notify} />
               <div className="agent-settings">
                 <div className="agent-settings-head"><strong>Modo Agente</strong><small>A IA trabalha numa pasta exclusiva de cada conversa (fica em <code>~/.casagpt/workspaces</code>). Liberado para administradores e para quem tiver <code>"agente": true</code> no users.json.</small></div>
+                <label className="check-line"><input type="checkbox" checked={settings.chatCode !== false} onChange={e => patch({ chatCode: e.target.checked })} /><span><strong>Executar código no Chat</strong><small>Mostra o botão “Código” no Chat e no Programador: o modelo roda Python (numpy, pandas, matplotlib) no mesmo sandbox, sem internet, numa pasta só da conversa. Precisa do Python da Cazia (npm run setup:python).</small></span></label>
                 <label className="check-line"><input type="checkbox" checked={settings.agentCommands !== false} onChange={e => patch({ agentCommands: e.target.checked })} /><span><strong>Executar comandos e programas</strong><small>Python, Node, npm, git… dentro de um sandbox do macOS: só escreve na pasta da conversa, não lê suas outras pastas, não abre apps e não acessa serviços locais.</small></span></label>
                 <label className="check-line"><input type="checkbox" checked={settings.agentNetwork !== false} onChange={e => patch({ agentNetwork: e.target.checked })} /><span><strong>Acesso à internet</strong><small>Permite instalar pacotes (pip, npm) e baixar arquivos. Endereços da sua rede local continuam bloqueados.</small></span></label>
               </div>
@@ -495,7 +499,7 @@ export default function SettingsModal({ onClose, onSaved, status, notify, models
             </div>
           )}
         </div>
-        {!['account', 'models', 'users', 'connectors', 'usage', 'schedules', 'errors'].includes(tab) && <div className="settings-footer">
+        {!['account', 'tokens', 'models', 'users', 'connectors', 'usage', 'schedules', 'errors'].includes(tab) && <div className="settings-footer">
           <span className="muted">{dirty ? 'Alterações não salvas' : 'Tudo salvo'}</span>
           <button className="secondary-button" onClick={close}>Fechar</button>
           <button className="primary-button" onClick={save} disabled={saving || !dirty}>{saving ? <LoaderCircle size={14} className="spin" /> : <Save size={14} />} Salvar</button>

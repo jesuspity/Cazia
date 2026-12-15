@@ -117,7 +117,7 @@ export function displayArgs(name, args = {}) {
  * Executa o agente. onEvent recebe os eventos normais (text, reasoning, usage, model)
  * e também { type: 'tool', step } e { type: 'files' }.
  */
-export async function runAgent({ provider, model, messages, ctx, signal, onEvent: emit, effort = '', toolset = { files: true, web: false }, maxSteps = MAX_STEPS, contextTokens = 0 }) {
+export async function runAgent({ provider, model, messages, ctx, signal, onEvent: emit, effort = '', toolset = { files: true, web: false }, maxSteps = MAX_STEPS, contextTokens = 0, toolOutputMax = MAX_TOOL_OUTPUT }) {
   // Se o provedor recusar o esforço escolhido, as próximas etapas já vão no padrão do modelo.
   const onEvent = event => { if (event.type === 'effort') effort = ''; emit(event); };
   const conversation = [...messages];
@@ -188,7 +188,7 @@ export async function runAgent({ provider, model, messages, ctx, signal, onEvent
       const done = await Promise.all(calls.slice(i, j).map(execute));
       for (const { call, step, output } of done) {
         steps.push(step);
-        conversation.push({ role: 'tool', tool_call_id: call.id, content: clip(output, MAX_TOOL_OUTPUT) });
+        conversation.push({ role: 'tool', tool_call_id: call.id, content: clip(output, toolOutputMax) });
       }
       i = j;
     }

@@ -263,7 +263,9 @@ function buildPrompt(messages, { agent = false, web = false, connectors = [] } =
   const last = chat.at(-1);
   const history = chat.slice(0, -1).map(m => `### ${m.role === 'user' ? 'Usuário' : 'Assistente'}\n${textOf(m.content)}`).join('\n\n');
   return [
-    agent
+    agent?.toolset === 'code'
+      ? 'Você está respondendo dentro da Cazia, um aplicativo de chat. Responda em Markdown. Nesta conversa você pode executar Python com a ferramenta run_python do servidor MCP "casa" (numpy, pandas, matplotlib, openpyxl; sem internet). Não use outras ferramentas locais.'
+      : agent
       ? 'Você está respondendo dentro da Cazia, no modo Agente. Para trabalhar com arquivos, comandos, documentos e downloads use SOMENTE as ferramentas do servidor MCP "casa" (list_files, read_file, write_file, edit_file, delete_path, move_path, make_dir, search_files, run_command, create_document, download_url, update_todos, load_skill, delegate; run_command só existe quando a execução de comandos está ligada). Elas atuam na pasta de trabalho desta conversa. Responda em Markdown.'
       : connectors.length && !web
         ? 'Você está respondendo dentro da Cazia, um aplicativo de chat. Responda com texto (Markdown). Você não tem terminal, arquivos locais nem internet; as únicas ferramentas permitidas são as dos conectores descritos abaixo.'
@@ -313,7 +315,7 @@ export async function streamChatGPT({ model, messages, signal, onEvent, reasonin
     ...(oss ? ['--oss', '--local-provider', oss] : []),
     ...(agent ? [
       '-c', `mcp_servers.casa.command=${toml(process.execPath)}`,
-      '-c', `mcp_servers.casa.args=${toml([MCP_SERVER, agent.root, agent.network ? '1' : '0', agent.allowCommands ? '1' : '0', agent.autonomy || 'auto', agent.gateUrl || '', agent.scratch || ''])}`,
+      '-c', `mcp_servers.casa.args=${toml([MCP_SERVER, agent.root, agent.network ? '1' : '0', agent.allowCommands ? '1' : '0', agent.autonomy || 'auto', agent.gateUrl || '', agent.scratch || '', agent.toolset || ''])}`,
       ...(agent.gateToken ? ['-c', `mcp_servers.casa.env.CAZIA_GATE_TOKEN=${toml(agent.gateToken)}`] : []),
       '-c', 'mcp_servers.casa.default_tools_approval_mode="approve"',
       '-c', 'mcp_servers.casa.startup_timeout_sec=30',
@@ -333,7 +335,7 @@ export async function streamChatGPT({ model, messages, signal, onEvent, reasonin
   const onAbort = () => child.kill('SIGTERM');
   signal?.addEventListener('abort', onAbort, { once: true });
   const timer = setTimeout(() => child.kill('SIGTERM'), agent ? TIMEOUT_MS * 4 : TIMEOUT_MS);
-  child.stdin.end(buildPrompt(messages, { agent: Boolean(agent), web, connectors }));
+  child.stdin.end(buildPrompt(messages, { agent: agent ? { toolset: agent.toolset || '' } : false, web, connectors }));
   onEvent({ type: 'model', model });
 
   let buffer = '';
