@@ -6,6 +6,7 @@ import crypto from 'node:crypto';
 import { ROOT, UPLOADS_DIR, listChats, listTags, getChat, saveChat, createChat, deleteChat, newId, uploadPath, saveUpload } from './lib/storage.js';
 import { getSettings, saveSettings, publicSettings, resolveKey } from './lib/settings.js';
 import { listAllModels, listProviderModels, clearModelCache, streamChat } from './lib/providers.js';
+import { withIntel, autoModels, rankModels, getAutoConfig, setAutoConfig, intelStatus, refreshIntel, STRATEGIES } from './lib/intelligence.js';
 import { normalizeEffort } from './lib/effort.js';
 import { WEB_PROMPT } from './lib/web.js';
 import { FORMAT_PROMPT } from './lib/formatPrompt.js';
@@ -404,8 +405,44 @@ app.get('/api/status', wrap(async (req, res) => {
   const settings = getSettings();
   const health = healthMap();
   const defaultModel = canUseProvider(req.user, parseModelKey(settings.defaultModel).providerID) ? settings.defaultModel : '';
-  res.json({ version: VERSION, builtinOrigins: BUILTIN_ORIGINS, models: models.map(m => (health[m.key] ? { ...m, health: health[m.key] } : m)), providers, defaultModel, favorites: settings.favorites || [] });
+  refreshIntel().catch(() => {});
+  const rich = withIntel(models.map(m => (health[m.key] ? { ...m, health: health[m.key] } : m)), providers, settings);
+  res.json({ version: VERSION, builtinOrigins: BUILTIN_ORIGINS, models: [...autoModels(), ...rich], providers, defaultModel, favorites: settings.favorites || [], intel: intelStatus(), autoConfig: getAutoConfig(req.user.username) });
 }));
+
+// Modelo Automático (preferências de cada usuário) e índice de inteligência.
+app.get('/api/auto-model', (req, res) => res.json({ ...getAutoConfig(req.user.username), strategies: STRATEGIES }));
+app.put('/api/auto-model', (req, res) => res.json(setAutoConfig(req.user.username, req.body || {})));
+app.get('/api/auto-model/preview', wrap(async (req, res) => {
+  const all = await listAllModels({});
+  const usable = withIntel(all.models.filter(m => canUseProvider(req.user, m.providerID)), all.providers, getSettings());
+  const config = getAutoConfig(req.user.username);
+  const health = healthMap();
+  const pick = m => ({ key: m.key, name: m.name, providerName: m.providerName, intel: m.intel });
+  res.json(Object.fromEntries(Object.keys(STRATEGIES).map(id => [id, rankModels(usable, id, { order: config.order, health }).slice(0, 6).map(pick)])));
+}));
+app.get('/api/models/intel', (_req, res) => res.json(intelStatus()));
+app.post('/api/models/intel/refresh', requireAdmin, wrap(async (_req, res) => res.json(await refreshIntel({ force: true }))));
+app.put('/api/models/intel/key', requireAdmin, wrap(async (req, res) => {
+  const apiKey = String(req.body?.apiKey ?? '').trim();
+  const keyRef = String(req.body?.keyRef ?? getSettings().intel?.keyRef ?? 'artificial_analysis.api_key').trim().slice(0, 120);
+  if (apiKey.length > 300) return res.status(400).json({ error: 'Chave longa demais.' });
+  saveSettings({ intel: { ...(getSettings().intel || {}), ...(req.body?.apiKey !== undefined ? { apiKey } : {}), keyRef } });
+  res.json(await refreshIntel({ force: true }));
+}));
+app.put('/api/models/intel/overrides', requireAdmin, (req, res) => {
+  const out = {};
+  for (const [key, v] of Object.entries(req.body?.overrides || {})) {
+    if (!/^[^:]+::.+/.test(key) || key.startsWith('auto::')) continue;
+    const index = Number(v?.index);
+    const entry = {};
+    if (v?.index !== '' && v?.index !== null && v?.index !== undefined && Number.isFinite(index) && index >= 0 && index <= 100) entry.index = index;
+    if (typeof v?.slug === 'string' && /^[a-z0-9._-]{1,120}$/i.test(v.slug)) entry.slug = v.slug;
+    if (Object.keys(entry).length) out[key] = entry;
+  }
+  saveSettings({ modelIntel: out });
+  res.json({ ok: true, modelIntel: out });
+});
 
 // Teste de todos os modelos (exceto ChatGPT) em segundo plano; o resultado entra no registro de saúde.
 // Registro de erros: o administrador consulta, baixa e limpa; qualquer usuário logado envia erros da interface.
@@ -895,10 +932,23 @@ const uploadFiles = (req, res, next) => upload.array('files', MAX_FILES)(req, re
 app.post('/api/chats/:id/messages', uploadFiles, wrap(async (req, res) => {
   const chat = ownChat(req);
   if (!chat) return res.status(404).json({ error: 'Conversa não encontrada.' });
-  const { providerID, modelID } = parseModelKey(req.body?.model);
+  let { providerID, modelID } = parseModelKey(req.body?.model);
   if (!providerID || !modelID) return res.status(400).json({ error: 'Selecione um modelo.' });
+  // Automático: ordena os modelos pela estratégia escolhida e começa pelo primeiro; se ele falhar
+  // antes de responder, passa para o próximo.
+  let auto = null;
+  if (providerID === 'auto') {
+    const all = await listAllModels({});
+    const usable = withIntel(all.models.filter(m => canUseProvider(req.user, m.providerID)), all.providers, getSettings());
+    const config = getAutoConfig(req.user.username);
+    const strategy = STRATEGIES[modelID] ? modelID : config.strategy;
+    const candidates = rankModels(usable, strategy, { order: config.order, health: healthMap() }).slice(0, 6);
+    if (!candidates.length) return res.status(400).json({ error: 'Nenhum modelo disponível para o modo Automático. Confira os provedores ou a sua ordem de modelos.' });
+    auto = { strategy, candidates, index: 0 };
+    ({ providerID, modelID } = parseModelKey(candidates[0].key));
+  }
   if (!canUseProvider(req.user, providerID)) return res.status(403).json({ error: 'Seu usuário não tem acesso a este provedor. Escolha outro modelo.' });
-  const provider = findProvider(providerID);
+  let provider = findProvider(providerID);
   const regenerate = req.body?.regenerate === '1';
   const effort = normalizeEffort(req.body?.effort);
   const web = req.body?.web === '1';
@@ -964,7 +1014,7 @@ app.post('/api/chats/:id/messages', uploadFiles, wrap(async (req, res) => {
     workspaceNote = `${linked ? `ATENÇÃO: você está trabalhando numa PASTA REAL do usuário (“${path.basename(root)}”), não numa pasta temporária. São arquivos dele: leia antes de mudar, não apague nem reorganize nada sem ele pedir, e prefira editar a reescrever arquivos inteiros.\n` : ''}Conteúdo atual da pasta de trabalho${lines.length >= 300 ? ' (parcial)' : ''}:\n${lines.length ? lines.join('\n') : '(vazia)'}\nExecução de comandos: ${workMode ? 'não disponível no modo Trabalho' : !sandboxAvailable() ? 'indisponível neste sistema' : settings.agentCommands === false ? 'desativada' : 'ativada'}. Internet: ${settings.agentNetwork === false ? 'desativada' : 'ativada'}. Autonomia: ${planMode ? 'Plano (somente leitura)' : autonomy === 'ask' ? 'pedir aprovação para ações arriscadas' : 'automática'}.`;
   }
   // Internet: o ChatGPT usa a busca da própria OpenAI; os demais, as ferramentas web_search e read_url da Cazia.
-  const webTools = web && provider.type !== 'chatgpt' && (!agentMode || settings.agentNetwork !== false);
+  let webTools = web && provider.type !== 'chatgpt' && (!agentMode || settings.agentNetwork !== false);
   const historyMessages = history.map((m, i) => toProviderMessage(chat.id, m, { includeImages: i >= lastUserIndex - 2 }));
   const userContext = [
     buildUserContext(req.user.username, chat.projectId || ''),
@@ -990,7 +1040,7 @@ app.post('/api/chats/:id/messages', uploadFiles, wrap(async (req, res) => {
   };
   const messages = buildMessages(webTools);
 
-  const assistant = { id: newId('m'), role: 'assistant', text: '', reasoning: '', model: modelID, providerID, providerName: provider.name, ...(effort ? { effort } : {}), ...(web ? { web: true } : {}), ...(agentMode ? { autonomy } : {}), createdAt: Date.now() };
+  const assistant = { id: newId('m'), role: 'assistant', text: '', reasoning: '', model: modelID, providerID, providerName: provider.name, ...(auto ? { auto: auto.strategy } : {}), ...(effort ? { effort } : {}), ...(web ? { web: true } : {}), ...(agentMode ? { autonomy } : {}), createdAt: Date.now() };
   // Checkpoint: guarda a pasta antes de o agente mexer nela (o botão "Desfazer" volta a este estado).
   if (agentMode && !planMode) {
     try { assistant.checkpoint = createCheckpoint(chat.id, root, { label: text.slice(0, 80) }) || undefined; } catch { /* sem checkpoint nesta resposta */ }
@@ -1039,7 +1089,7 @@ app.post('/api/chats/:id/messages', uploadFiles, wrap(async (req, res) => {
     attempt: async msgs => { const out = await run(msgs); send({ type: 'status', status: '' }); return out; }
   });
   let recoveryLog = [];
-  try {
+  const runOnce = async () => {
     const imageCommand = !regenerate && !agentMode && /^\/imagem(?:\s+([\s\S]*))?$/i.exec(text);
     if (imageCommand) {
       const prompt = (imageCommand[1] || '').trim();
@@ -1090,6 +1140,25 @@ app.post('/api/chats/:id/messages', uploadFiles, wrap(async (req, res) => {
       }
     } else {
       await recover(messages, msgs => streamChat({ provider, model: modelID, messages: msgs, signal: controller.signal, onEvent: watched, effort }));
+    }
+  };
+  try {
+    for (;;) {
+      try { await runOnce(); break; } catch (error) {
+        const next = auto && !produced && !controller.signal.aborted ? auto.candidates[auto.index + 1] : null;
+        if (!next) throw error;
+        try { recordHealth(`${providerID}::${modelID}`, error.message || 'falhou'); } catch { /* informativo */ }
+        (assistant.autoTried ||= []).push({ model: modelID, providerName: provider.name, error: String(error.message || '').slice(0, 200) });
+        const failed = modelID;
+        auto.index += 1;
+        ({ providerID, modelID } = parseModelKey(next.key));
+        provider = findProvider(providerID);
+        webTools = web && provider.type !== 'chatgpt' && (!agentMode || settings.agentNetwork !== false);
+        modelContext = Number(next.context) || 0;
+        Object.assign(assistant, { model: modelID, providerID, providerName: provider.name });
+        send({ type: 'status', status: `${failed} não respondeu; tentando ${next.name} (${provider.name})…` });
+        send({ type: 'model-switch', model: modelID, providerID, providerName: provider.name });
+      }
     }
     if (!assistant.text && !assistant.reasoning && !assistant.steps?.length) assistant.error = 'O modelo não retornou conteúdo.';
   } catch (error) {

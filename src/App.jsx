@@ -148,7 +148,7 @@ export default function App() {
       setSelectedModel(current => {
         if (data.models.some(m => m.key === current)) return current;
         const preferred = [data.defaultModel, 'freellmapi::auto', 'openrouter::openrouter/free', 'groq::openai/gpt-oss-120b'];
-        return preferred.map(key => data.models.find(m => m.key === key)).find(Boolean)?.key || data.models[0]?.key || current;
+        return preferred.map(key => data.models.find(m => m.key === key)).find(Boolean)?.key || data.models.find(m => !m.auto)?.key || current;
       });
       setOffline(null);
       return true;
@@ -691,7 +691,7 @@ export default function App() {
             <button className="icon-button mobile-menu" onClick={() => setSidebarOpen(true)} aria-label="Abrir menu"><Menu size={19} /></button>
             <div className="mobile-brand"><span className="brand-mark small-mark"><img src="./favicon.svg" alt="" width="26" height="26" /></span></div>
             <ModelPicker status={status} selected={selectedModel} onSelect={setSelectedModel} favorites={favorites} canTest={user.admin}
-              onToggleFavorite={toggleFavorite} onRefresh={() => refreshStatus(true)} onOpenSettings={() => openSettings()} />
+              onToggleFavorite={toggleFavorite} onRefresh={() => refreshStatus(true)} onOpenSettings={tab => openSettings(tab)} />
           </div>
           <div className="topbar-title">
             {activeAssistant && <button className="project-chip assistant-chip" onClick={() => setLibraryOpen('assistants')} title="Assistente desta conversa"><Wand2 size={12} />{activeAssistant.name}</button>}

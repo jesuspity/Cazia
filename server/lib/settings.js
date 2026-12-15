@@ -162,6 +162,7 @@ export function saveSettings(next) {
         enabled: Boolean(p.enabled),
         ...((p.type || previous.type) ? { type: String(p.type || previous.type) } : {}),
         freeOnly: Boolean(p.freeOnly),
+        billing: ['free', 'subscription', 'paid'].includes(p.billing) ? p.billing : 'auto',
         modelFilter: String(p.modelFilter || ''),
         extraModels: String(p.extraModels || ''),
         headers: p.headers && typeof p.headers === 'object' ? p.headers : (previous.headers || {})
@@ -187,6 +188,7 @@ export function publicSettings() {
   const apis = readApisFile(settings.apisFile);
   return {
     ...settings,
+    intel: { keyRef: settings.intel?.keyRef || 'artificial_analysis.api_key', hasOwnKey: Boolean(settings.intel?.apiKey) },
     apisFileFound: Boolean(apis),
     apisFileKeys: apis ? listKeyRefs(apis) : [],
     providers: settings.providers.map(p => {

@@ -1,20 +1,46 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { AlertCircle, Check, ChevronDown, Cloud, HardDrive, RefreshCw, Search, Star } from 'lucide-react';
+import { AlertCircle, Check, ChevronDown, Cloud, HardDrive, RefreshCw, Search, Star, Sparkles, SlidersHorizontal } from 'lucide-react';
 import { TIERS, tierOf } from './modelTiers.js';
 import { api } from './api.js';
+
+/** Nível pela nota (quando há índice) ou pelo nome do modelo. */
+export const levelOf = m => (m.intel ? (m.intel.index >= 55 ? 'top' : m.intel.index >= 38 ? 'balanced' : 'fast') : tierOf(m));
+export function costLabel(intel) {
+  if (!intel) return '';
+  if (intel.billing === 'subscription') return 'assinatura';
+  if (intel.cost === 0 || intel.billing === 'free') return 'grátis';
+  if (intel.cost === null || intel.cost === undefined) return 'custo ?';
+  return `US$ ${intel.cost < 0.1 ? intel.cost.toFixed(3) : intel.cost.toFixed(2)}/M`;
+}
+const SOURCE = { aa: 'Índice de inteligência da Artificial Analysis', manual: 'Nota definida pelo administrador', estimate: 'Estimativa pelo nome do modelo (sem dado da Artificial Analysis)' };
+export function IntelBadge({ intel }) {
+  if (!intel) return null;
+  return <em className={`intel-badge ${intel.source}`} title={`${SOURCE[intel.source]}${intel.aaName ? ` · ${intel.aaName}` : ''}`}>{intel.source === 'estimate' ? '≈' : ''}IA {intel.index}</em>;
+}
+const SORTS = [['name', 'Nome'], ['smart', 'Inteligência'], ['value', 'Custo-benefício'], ['cheap', 'Menor custo']];
+const effCost = m => (m.intel?.cost ?? 3);
+const sorters = {
+  name: (a, b) => a.name.localeCompare(b.name),
+  smart: (a, b) => (b.intel?.index || 0) - (a.intel?.index || 0),
+  value: (a, b) => (b.intel?.index || 0) / (effCost(b) + 0.15) - (a.intel?.index || 0) / (effCost(a) + 0.15),
+  cheap: (a, b) => effCost(a) - effCost(b) || (b.intel?.index || 0) - (a.intel?.index || 0)
+};
 
 const load = () => { try { return JSON.parse(localStorage.getItem('casa-gpt-model-filters') || '{}'); } catch { return {}; } };
 
 export default function ModelPicker({ status, selected, onSelect, favorites, onToggleFavorite, onRefresh, onOpenSettings, variant = 'top', canTest = false }) {
+  // Automático aparece no topo; os modelos reais vêm depois.
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState('');
-  const [filters, setFilters] = useState(() => ({ where: 'all', tier: 'all', provider: 'all', hideBroken: true, ...load() }));
+  const [filters, setFilters] = useState(() => ({ where: 'all', tier: 'all', provider: 'all', hideBroken: true, sort: 'name', ...load() }));
   const [testing, setTesting] = useState(null);
   const setFilter = patch => setFilters(f => { const next = { ...f, ...patch }; try { localStorage.setItem('casa-gpt-model-filters', JSON.stringify(next)); } catch { /* sem armazenamento */ } return next; });
   const wrapRef = useRef(null);
   const inputRef = useRef(null);
-  const models = status.models || [];
-  const current = models.find(m => m.key === selected);
+  const allModels = status.models || [];
+  const autos = allModels.filter(m => m.auto);
+  const models = allModels.filter(m => !m.auto);
+  const current = allModels.find(m => m.key === selected);
 
   useEffect(() => {
     if (!open) return;
@@ -30,7 +56,7 @@ export default function ModelPicker({ status, selected, onSelect, favorites, onT
     const term = query.trim().toLowerCase();
     const match = m => (!term || m.name.toLowerCase().includes(term) || m.id.toLowerCase().includes(term) || m.providerName.toLowerCase().includes(term))
       && (filters.where === 'all' || (filters.where === 'local') === Boolean(m.local))
-      && (filters.tier === 'all' || tierOf(m) === filters.tier)
+      && (filters.tier === 'all' || levelOf(m) === filters.tier)
       && (filters.provider === 'all' || m.providerID === filters.provider)
       && !(filters.hideBroken && m.health?.status === 'broken' && m.key !== selected);
     const favs = models.filter(m => favorites.includes(m.key) && match(m));
@@ -40,8 +66,15 @@ export default function ModelPicker({ status, selected, onSelect, favorites, onT
       if (!byProvider.has(m.providerID)) byProvider.set(m.providerID, { name: m.providerName, items: [] });
       byProvider.get(m.providerID).items.push(m);
     }
+    const sort = sorters[filters.sort] || sorters.name;
     const result = [];
-    if (favs.length) result.push({ id: '__fav', name: '★ Favoritos', items: favs });
+    if (favs.length) result.push({ id: '__fav', name: '★ Favoritos', items: [...favs].sort(sort) });
+    if (filters.sort !== 'name') {
+      // Ordenado por nota ou custo: uma lista só, misturando os provedores.
+      const all = [...byProvider.values()].flatMap(g => g.items).sort(sort);
+      if (all.length) result.push({ id: '__all', name: `Todos · por ${SORTS.find(x => x[0] === filters.sort)[1].toLowerCase()}`, items: all });
+      return result;
+    }
     for (const [id, group] of byProvider) result.push({ id, ...group });
     return result;
   }, [models, favorites, query, filters, selected]);
@@ -74,7 +107,7 @@ export default function ModelPicker({ status, selected, onSelect, favorites, onT
         <button className="model-select" onClick={() => setOpen(o => !o)} title={current ? `${current.providerName} · ${current.id}` : ''}>
           <span className={`model-status-dot ${models.length ? '' : 'off'}`} />
           <span className="model-select-label">
-            <strong>{current?.name || (status.loading ? 'Carregando modelos…' : models.length ? 'Selecionar modelo' : 'Nenhum modelo')}</strong>
+            <strong>{current?.auto ? current.name.replace('Automático · ', 'Auto · ') : current?.name || (status.loading ? 'Carregando modelos…' : models.length ? 'Selecionar modelo' : 'Nenhum modelo')}</strong>
             {current && <small>{current.providerName}</small>}
           </span>
           <ChevronDown size={14} />
@@ -95,7 +128,12 @@ export default function ModelPicker({ status, selected, onSelect, favorites, onT
                 </button>
               ))}
             </div>
-            <div className="seg" role="group" aria-label="Nível de inteligência" title="Nível estimado pelo nome do modelo">
+            <label className="sort-select"><SlidersHorizontal size={12} /> Ordenar
+              <select value={filters.sort} onChange={e => setFilter({ sort: e.target.value })} aria-label="Ordenar modelos">
+                {SORTS.map(([id, label]) => <option key={id} value={id}>{label}</option>)}
+              </select>
+            </label>
+            <div className="seg" role="group" aria-label="Nível de inteligência" title="Pelo índice de inteligência (ou estimado pelo nome)">
               <button className={filters.tier === 'all' ? 'on' : ''} onClick={() => setFilter({ tier: 'all' })}>Qualquer nível</button>
               {TIERS.map(t => <button key={t.id} className={filters.tier === t.id ? 'on' : ''} onClick={() => setFilter({ tier: t.id })} title={t.hint}>{t.label}</button>)}
             </div>
@@ -107,6 +145,19 @@ export default function ModelPicker({ status, selected, onSelect, favorites, onT
             {filtered && <div className="filter-count">{shown} modelo(s) <button onClick={() => setFilter({ where: 'all', tier: 'all', provider: 'all' })}>limpar filtros</button></div>}
           </div>
           <div className="model-menu-scroll">
+            {!query.trim() && autos.length > 0 && (
+              <div className="model-group auto-group">
+                <div className="model-menu-title"><Sparkles size={12} /> Automático <span>escolhe o modelo por você</span></div>
+                {autos.map(model => (
+                  <div key={model.key} className={`model-option auto-option ${selected === model.key ? 'selected' : ''}`}>
+                    <button className="model-option-main" onClick={() => { onSelect(model.key); setOpen(false); }}>
+                      <span><span className="model-title"><strong>{model.name.replace('Automático · ', '')}</strong></span><small>{model.hint}{model.id === 'custom' ? ' (ajuste em Configurações → Modelos)' : ''}</small></span>
+                      {selected === model.key && <Check size={15} />}
+                    </button>
+                  </div>
+                ))}
+              </div>
+            )}
             {groups.map(group => (
               <div key={group.id} className="model-group">
                 <div className="model-menu-title">{group.name} <span>{group.items.length}</span></div>
@@ -114,8 +165,8 @@ export default function ModelPicker({ status, selected, onSelect, favorites, onT
                   <div key={`${group.id}-${model.key}`} className={`model-option ${selected === model.key ? 'selected' : ''}`}>
                     <button className="model-option-main" onClick={() => { onSelect(model.key); setOpen(false); setQuery(''); }}>
                       <span>
-                        <span className="model-title"><strong>{model.name}</strong> <em className={`tier-badge ${tierOf(model)}`}>{TIERS.find(t => t.id === tierOf(model)).label}</em>{model.local ? <em className="tier-badge local">local</em> : null}{model.health?.status === 'broken' ? <em className="tier-badge broken" title={`Falhou: ${model.health.reason}`}>com falha</em> : model.health?.status === 'limited' ? <em className="tier-badge limited" title={`Instável ou no limite de uso: ${model.health.reason}`}>instável</em> : model.health?.status === 'ok' ? <em className="tier-badge okay" title="Respondeu ao teste ou à última conversa">✓</em> : null}</span>
-                        <small>{group.id === '__fav' ? `${model.providerName} · ` : ''}{model.id}{model.context ? ` · ${Math.round(model.context / 1000)}k ctx` : ''}{model.free ? ' · grátis' : ''}</small>
+                        <span className="model-title"><strong>{model.name}</strong> <IntelBadge intel={model.intel} />{model.local ? <em className="tier-badge local">local</em> : null}{model.health?.status === 'broken' ? <em className="tier-badge broken" title={`Falhou: ${model.health.reason}`}>com falha</em> : model.health?.status === 'limited' ? <em className="tier-badge limited" title={`Instável ou no limite de uso: ${model.health.reason}`}>instável</em> : model.health?.status === 'ok' ? <em className="tier-badge okay" title="Respondeu ao teste ou à última conversa">✓</em> : null}</span>
+                        <small>{['__fav', '__all'].includes(group.id) ? `${model.providerName} · ` : ''}{model.id}{model.context ? ` · ${Math.round(model.context / 1000)}k ctx` : ''}{model.intel ? <b className={`cost-label ${model.intel.cost === 0 ? 'free' : ''}`}> · {costLabel(model.intel)}</b> : model.free ? ' · grátis' : ''}</small>
                       </span>
                       {selected === model.key && <Check size={15} />}
                     </button>
@@ -138,7 +189,8 @@ export default function ModelPicker({ status, selected, onSelect, favorites, onT
               {testing?.running ? `Testando… ${testing.done}/${testing.total}` : testing?.finishedAt ? `Teste concluído: ${testing.ok} ok · ${testing.broken} com falha · ${testing.limited} instáveis. Testar de novo` : 'Testar todos os modelos…'}
             </button>
           )}
-          <button className="model-menu-footer" onClick={() => { setOpen(false); onOpenSettings(); }}>Gerenciar provedores e chaves…</button>
+          <button className="model-menu-footer" onClick={() => { setOpen(false); onOpenSettings('models'); }}>Automático e índice de inteligência…</button>
+          {canTest && <button className="model-menu-footer" onClick={() => { setOpen(false); onOpenSettings('providers'); }}>Gerenciar provedores e chaves…</button>}
         </div>
       )}
     </div>

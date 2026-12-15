@@ -1330,3 +1330,50 @@ a.icon-button { text-decoration: none; }
   .settings-nav-head .modal-icon { display: none; }
 }
 @media (max-width: 700px) { .composer-box textarea { min-height: 3.1em; } }
+
+/* ---------- Fase B: índice de inteligência, custo e Automático ---------- */
+.intel-badge { display: inline-flex; align-items: center; padding: 1px 6px; border-radius: 999px; font-style: normal; font-size: 10.5px; font-weight: 700; color: #1f4fa8; background: rgba(46,107,214,.12); white-space: nowrap; }
+.intel-badge.estimate { color: var(--muted); background: var(--panel-2); font-weight: 600; }
+.intel-badge.manual { color: #7a4b00; background: rgba(234,185,74,.22); }
+:root:not([data-theme='light']) .intel-badge.aa { color: #b9d3ff; background: rgba(156,193,255,.14); }
+.cost-label { font-weight: 600; }
+.cost-label.free { color: var(--green); }
+.sort-select { display: inline-flex; align-items: center; gap: 5px; font-size: 11.5px; color: var(--muted); }
+.sort-select select { font-size: 11.5px; }
+.auto-group .model-menu-title { display: flex; align-items: center; gap: 5px; }
+.auto-group .model-menu-title span { font-weight: 500; text-transform: none; letter-spacing: 0; }
+.auto-option .model-title strong { color: var(--text); }
+.auto-tag { font-weight: 600; }
+.billing-field select { width: 100%; }
+.models-panel h4 { margin: 18px 0 4px; font-size: 13.5px; }
+.strategy-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 10px; }
+.strategy-card { display: flex; flex-direction: column; gap: 5px; padding: 12px; border: 1px solid var(--border); border-radius: 12px; background: var(--panel); }
+.strategy-card small { color: var(--muted); font-size: 11.5px; line-height: 1.45; }
+.strategy-card ol { margin: 6px 0 0; padding-left: 18px; font-size: 12px; display: grid; gap: 4px; }
+.strategy-card li span { font-weight: 600; }
+.strategy-card li em { font-style: normal; color: var(--muted-2); font-size: 11px; }
+.order-list { list-style: none; margin: 8px 0; padding: 0; display: grid; gap: 6px; }
+.order-list li { display: flex; align-items: center; gap: 8px; padding: 7px 9px; border: 1px solid var(--border); border-radius: 10px; background: var(--panel); }
+.order-num { display: grid; place-items: center; width: 22px; height: 22px; border-radius: 50%; background: var(--panel-2); font-size: 11px; font-weight: 700; }
+.order-name { flex: 1; min-width: 0; display: flex; flex-direction: column; font-size: 13px; font-weight: 600; }
+.order-name small { font-weight: 400; color: var(--muted-2); font-size: 11px; }
+.order-add { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 8px; }
+.order-add select, .order-add input { flex: 1; min-width: 200px; }
+.intel-status { font-size: 12.5px; margin: 6px 0; }
+.intel-error { color: var(--danger); font-weight: 600; }
+.intel-table { display: grid; margin-top: 8px; max-height: 420px; overflow: auto; border: 1px solid var(--border); border-radius: 10px; }
+.intel-row { display: grid; grid-template-columns: minmax(0, 1fr) 62px 92px 70px; gap: 8px; align-items: center; padding: 7px 10px; font-size: 12px; border-bottom: 1px solid var(--border); }
+.intel-row.head { position: sticky; top: 0; background: var(--panel-2); font-weight: 700; color: var(--muted); z-index: 1; }
+.intel-row > span:first-child { display: flex; flex-direction: column; min-width: 0; }
+.intel-row > span:first-child strong, .intel-row > span:first-child small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.intel-row small { color: var(--muted-2); font-size: 11px; }
+.intel-row input { width: 64px; }
+
+@media (max-width: 700px) {
+  .model-menu, .model-menu.model-menu-up { display: flex !important; flex-direction: column; height: min(86dvh, 760px); max-height: none; }
+  .model-menu .model-menu-scroll { flex: 1 1 auto; max-height: none !important; min-height: 0; }
+  .model-menu .model-filters { gap: 6px; }
+  .model-menu-footer { padding-top: 9px !important; padding-bottom: 9px !important; font-size: 12px; }
+  .intel-row { grid-template-columns: minmax(0, 1fr) 52px 76px 58px; gap: 6px; padding: 7px 8px; }
+  .intel-row input { width: 52px; }
+}

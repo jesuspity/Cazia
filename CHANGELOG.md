@@ -1,5 +1,14 @@
 # Histórico de versões
 
+## 5.11.0 — modelo Automático e índice de inteligência
+
+- **Modelo Automático** no topo do seletor, com 4 estratégias: **Custo-benefício** (índice ÷ custo; grátis conta com custo mínimo), **Maior inteligência**, **Econômico** (menor custo e, entre iguais, o mais inteligente) e **Minha ordem** (montada por cada usuário). Modelos com falha ficam de fora e os instáveis vão para o fim. Se o escolhido falhar antes de responder, passa sozinho para o próximo (até 6). A resposta mostra “Automático · estratégia → modelo” e o que foi tentado antes.
+- **Índice de inteligência** em cada modelo (“IA 61”), da API gratuita da Artificial Analysis, atualizado uma vez por dia e guardado só neste computador. Sem chave ou sem correspondência, a nota é estimada pelo nome (“≈”). O administrador pode corrigir a nota de qualquer modelo.
+- **Custo** em cada modelo: grátis, assinatura ou US$ por milhão de tokens. Nova opção **Cobrança** por provedor (automático, grátis, assinatura, pago).
+- Seletor: **Ordenar** por nome, inteligência, custo-benefício ou menor custo; o filtro de nível passa a usar o índice. No celular a lista ocupa quase a tela toda.
+- Nova seção **Configurações → Automático e inteligência**: prévia da ordem de cada estratégia, “Minha ordem” e (admin) a chave e os dados da Artificial Analysis.
+- Testes: 108.
+
 ## 5.10.0 — celular, menu recolhível, foto de perfil e Configurações em tela cheia
 
 - **Menu lateral recolhível** (botão no topo do menu ou ⌘/Ctrl+B): fica só com ícones (nova conversa, buscar, assistentes, foto e Configurações). A escolha fica salva.

@@ -195,6 +195,12 @@ Para trabalho de escritório: a IA lê PDFs, Word, Excel, PowerPoint e imagens d
 
 Nas respostas do Programador com arquivos nomeados, **Aplicar na pasta** mostra cada arquivo como novo, alterado (diff com linhas +/−) ou igual, grava os escolhidos na pasta da conversa e permite **Desfazer**.
 
+## Modelo Automático e índice de inteligência
+
+- No topo do seletor, **Automático** escolhe o modelo: **Custo-benefício** (índice ÷ custo), **Maior inteligência**, **Econômico** (menor custo e, entre iguais, o mais inteligente) ou **Minha ordem**. Se o escolhido falhar antes de responder, tenta o próximo sozinho.
+- Cada modelo mostra a nota **IA nn** do Intelligence Index da [Artificial Analysis](https://artificialanalysis.ai/) (“≈” quando estimada pelo nome) e o custo (grátis, assinatura ou US$/milhão de tokens). Dá para ordenar por inteligência, custo-benefício ou menor custo.
+- Para as notas reais: crie uma conta grátis na Artificial Analysis, gere a chave da API e cole em **Configurações → Automático e inteligência** (ou `artificial_analysis.api_key` no `apis.json`). Os dados ficam só neste computador.
+
 ## Esforço de raciocínio
 
 Ao lado do modelo, na barra de mensagem, o botão **Esforço** escolhe quanto o modelo pensa antes de responder. Ele só aparece nos modelos que aceitam o ajuste e mostra apenas os níveis de cada um:

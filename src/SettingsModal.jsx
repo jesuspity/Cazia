@@ -1,8 +1,9 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Bug, Copy, Globe, AlertCircle, Check, ChevronDown, ChevronRight, ExternalLink, Info, KeyRound, LoaderCircle,
-  BarChart3, CalendarClock, Plug, Plus, Save, Settings2, SlidersHorizontal, Trash2, X, LogIn, Users, UserRound, Brain, ChevronLeft
+  BarChart3, CalendarClock, Plug, Plus, Save, Settings2, SlidersHorizontal, Trash2, X, LogIn, Users, UserRound, Brain, ChevronLeft, Gauge
 } from 'lucide-react';
+import ModelsPanel from './ModelsPanel.jsx';
 import { AccountPanel } from './AccountModal.jsx';
 import { api } from './api.js';
 import UsersPanel from './UsersPanel.jsx';
@@ -192,6 +193,14 @@ function ProviderCard({ provider, statusInfo, keyRefs, onChange, onRemove, prese
             <label className="field"><span>Modelos extras (IDs manuais)</span><input value={provider.extraModels} onChange={e => onChange({ extraModels: e.target.value })} placeholder="ex.: meu-modelo-1, outro" /></label>
           </div>
           <label className="check-line"><input type="checkbox" checked={provider.freeOnly} onChange={e => onChange({ freeOnly: e.target.checked })} /> Mostrar somente modelos gratuitos (quando o provedor informa preço, ex.: OpenRouter)</label>
+          <label className="field billing-field"><span>Cobrança (para o custo no seletor e no Automático)</span>
+            <select value={provider.billing || 'auto'} onChange={e => onChange({ billing: e.target.value })}>
+              <option value="auto">Automático (ChatGPT = assinatura; Groq, Gemini, FreeLLM e locais = grátis; outros = pago)</option>
+              <option value="free">Grátis (cota gratuita)</option>
+              <option value="subscription">Assinatura (sem custo por uso)</option>
+              <option value="paid">Pago por uso (preço da Artificial Analysis ou o definido em Uso)</option>
+            </select>
+          </label>
           <div className="provider-actions">
             {preset?.docs && <a href={preset.docs} target="_blank" rel="noreferrer" className="link-button"><ExternalLink size={13} /> Obter chave</a>}
             <button className="danger-link" onClick={onRemove}><Trash2 size={13} /> Remover</button>
@@ -264,6 +273,9 @@ const SECTIONS = [
     { id: 'general', label: 'Geral', icon: SlidersHorizontal, hint: 'Agente, voz, imagens, acesso e prompt' },
     { id: 'users', label: 'Usuários', icon: Users, hint: 'Contas, permissões e provedores' },
     { id: 'connectors', label: 'Conectores', icon: Plug, hint: 'Notion e outros (MCP)' }
+  ] },
+  { group: 'Modelos', items: [
+    { id: 'models', label: 'Automático e inteligência', icon: Gauge, hint: 'Estratégias, sua ordem e o índice dos modelos' }
   ] },
   { group: 'Atividade', items: [
     { id: 'usage', label: 'Uso', icon: BarChart3, hint: 'Tokens e custo por modelo' },
@@ -394,7 +406,7 @@ export default function SettingsModal({ onClose, onSaved, status, notify, models
           <button className="icon-button" onClick={close} aria-label="Fechar"><X size={18} /></button>
         </div>
         <div className="settings-body">
-          {tab === 'account' ? <AccountPanel user={user} notify={notify} onUser={onUser} /> : tab === 'users' ? <UsersPanel me={user} notify={notify} /> : tab === 'usage' ? <UsagePanel user={user} notify={notify} /> : tab === 'schedules' ? <SchedulesPanel models={models} notify={notify} onOpenChat={onOpenChat} /> : tab === 'connectors' ? <ConnectorsPanel notify={notify} onChanged={onConnectorsChanged} /> : tab === 'errors' ? <ErrorLogPanel notify={notify} /> : !settings ? <div className="settings-loading"><LoaderCircle size={18} className="spin" /> Carregando…</div> : tab === 'providers' ? (
+          {tab === 'account' ? <AccountPanel user={user} notify={notify} onUser={onUser} /> : tab === 'models' ? <ModelsPanel user={user} models={models} status={status} notify={notify} onChanged={onSaved} /> : tab === 'users' ? <UsersPanel me={user} notify={notify} /> : tab === 'usage' ? <UsagePanel user={user} notify={notify} /> : tab === 'schedules' ? <SchedulesPanel models={models} notify={notify} onOpenChat={onOpenChat} /> : tab === 'connectors' ? <ConnectorsPanel notify={notify} onChanged={onConnectorsChanged} /> : tab === 'errors' ? <ErrorLogPanel notify={notify} /> : !settings ? <div className="settings-loading"><LoaderCircle size={18} className="spin" /> Carregando…</div> : tab === 'providers' ? (
             <>
               <div className={`apis-file-banner ${settings.apisFileFound ? 'ok' : 'err'}`}>
                 {settings.apisFileFound ? <Check size={14} /> : <AlertCircle size={14} />}
@@ -483,7 +495,7 @@ export default function SettingsModal({ onClose, onSaved, status, notify, models
             </div>
           )}
         </div>
-        {!['account', 'users', 'connectors', 'usage', 'schedules', 'errors'].includes(tab) && <div className="settings-footer">
+        {!['account', 'models', 'users', 'connectors', 'usage', 'schedules', 'errors'].includes(tab) && <div className="settings-footer">
           <span className="muted">{dirty ? 'Alterações não salvas' : 'Tudo salvo'}</span>
           <button className="secondary-button" onClick={close}>Fechar</button>
           <button className="primary-button" onClick={save} disabled={saving || !dirty}>{saving ? <LoaderCircle size={14} className="spin" /> : <Save size={14} />} Salvar</button>
