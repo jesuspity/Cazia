@@ -1,8 +1,10 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
-  Check, Download, FileText, FolderOpen, Menu, Paperclip, Pencil, Plus, Settings2, Sparkles, Zap, Code2, Bot, Command, PanelRight, Wand2
+  Check, Download, FileText, FolderOpen, Menu, Paperclip, Pencil, Plus, Settings2, Sparkles, Zap, Code2, Bot, Command, PanelRight, Wand2,
+  HelpCircle, Briefcase
 } from 'lucide-react';
-import { ToolSteps, WorkspacePanel } from './AgentUI.jsx';
+import { ToolSteps, WorkspacePanel, ApprovalCard } from './AgentUI.jsx';
+import { TodoList } from './AgentExtras.jsx';
 import MarkdownMessage from './MarkdownMessage.jsx';
 import ModelPicker from './ModelPicker.jsx';
 import { effortLabel } from './EffortPicker.jsx';
@@ -17,6 +19,8 @@ import Composer, { MAX_FILES, MAX_FILE_BYTES } from './Composer.jsx';
 import Palette from './Palette.jsx';
 import ProjectModal from './ProjectModal.jsx';
 import PersonalizeModal from './PersonalizeModal.jsx';
+import HelpModal from './HelpModal.jsx';
+import ApplyDialog from './ApplyDialog.jsx';
 import AccountModal from './AccountModal.jsx';
 import LibraryModal from './LibraryModal.jsx';
 import ArtifactPanel from './ArtifactPanel.jsx';
@@ -50,6 +54,8 @@ export default function App() {
   const [favorites, setFavorites] = useState([]);
   const [streaming, setStreaming] = useState(null); // { text, reasoning, servedBy, status }
   const [mode, setMode] = useState('chat');
+  const [autonomy, setAutonomyState] = useState(() => { try { return localStorage.getItem('casa-gpt-autonomy') || 'ask'; } catch { return 'ask'; } });
+  const setAutonomy = value => { setAutonomyState(value); try { localStorage.setItem('casa-gpt-autonomy', value); } catch { /* sem armazenamento */ } };
   const [workspaceOpen, setWorkspaceOpen] = useState(false);
   const [artifactId, setArtifactId] = useState(null);
   const [artifactEdits, setArtifactEdits] = useState({});
@@ -59,6 +65,8 @@ export default function App() {
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [personalizeOpen, setPersonalizeOpen] = useState(false);
+  const [helpOpen, setHelpOpen] = useState(false);
+  const [applyFor, setApplyFor] = useState(null);
   const [accountOpen, setAccountOpen] = useState(false);
   const [researchOn, setResearchOn] = useState(false);
   const [speakOn, setSpeakOn] = useState(() => storage('casa-gpt-speak', '0') === '1');
@@ -235,6 +243,7 @@ export default function App() {
       if (key === 'k' && !event.shiftKey) { event.preventDefault(); setPaletteOpen(o => !o); }
       else if (key === 'o' && event.shiftKey) { event.preventDefault(); newChat(); }
       else if (event.key === ',') { event.preventDefault(); openSettings(); }
+      else if (event.key === '/') { event.preventDefault(); setHelpOpen(o => !o); }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
@@ -315,7 +324,7 @@ export default function App() {
     setDraft('');
     setAttachments([]);
     setEditing(null);
-    setMode(m => (m === 'agent' && user?.agent ? 'agent' : 'chat'));
+    setMode(m => (['agent', 'work'].includes(m) && user?.agent ? m : 'chat'));
     setWorkspaceOpen(false);
     setArtifactId(null);
     setArtifactEdits({});
@@ -334,9 +343,9 @@ export default function App() {
       setMessages(chat.messages || []);
       setArtifactEdits(chat.artifactEdits || {});
       setArtifactId(null);
-      const chatMode = chat.mode === 'agent' && !user?.agent ? 'chat' : (chat.mode || 'chat');
+      const chatMode = ['agent', 'work'].includes(chat.mode) && !user?.agent ? 'chat' : (chat.mode || 'chat');
       setMode(chatMode);
-      setWorkspaceOpen(chatMode === 'agent' && window.innerWidth > 1100);
+      setWorkspaceOpen(['agent', 'work'].includes(chatMode) && window.innerWidth > 1100);
       setFilesVersion(v => v + 1);
       stickToBottom.current = true;
       if (chat.model && modelInfo(chat.model)) setSelectedModel(chat.model);
@@ -360,7 +369,7 @@ export default function App() {
   async function runStream(chatId, form) {
     const controller = new AbortController();
     abortRef.current = controller;
-    setStreaming({ text: '', reasoning: '', steps: [] });
+    setStreaming({ text: '', reasoning: '', steps: [], approvals: [] });
     stickToBottom.current = true;
     let finalMessage = null;
     try {
@@ -385,6 +394,20 @@ export default function App() {
               if (index >= 0) steps[index] = event.step; else steps.push(event.step);
               return { ...s, steps };
             });
+          } else if (event.type === 'todos') {
+            setStreaming(s => s && ({ ...s, todos: event.todos }));
+          } else if (event.type === 'approval') {
+            setStreaming(s => {
+              if (!s) return s;
+              const approvals = [...(s.approvals || [])];
+              const index = approvals.findIndex(x => x.id === event.approval.id);
+              if (index >= 0) approvals[index] = event.approval; else approvals.push(event.approval);
+              return { ...s, approvals };
+            });
+            if (event.approval.status === 'pending') {
+              notify('O Agente está pedindo sua permissão.');
+              if (document.hidden && 'Notification' in window && Notification.permission === 'granted') { try { new Notification('Cazia', { body: 'O Agente está pedindo sua permissão.' }); } catch { /* sem notificação */ } }
+            }
           } else if (event.type === 'files') {
             setFilesVersion(v => v + 1);
             if (window.innerWidth > 1100) setWorkspaceOpen(true);
@@ -430,7 +453,7 @@ export default function App() {
 
   sendRef.current = (...a) => sendMessage(...a);
 
-  async function sendMessage(textOverride, { includeComposer = true } = {}) {
+  async function sendMessage(textOverride, { includeComposer = true, autonomyOverride = '' } = {}) {
     if (sendingRef.current) return;
     stopSpeaking();
     // Se o ditado estiver ligado, para e inclui o trecho que ainda estava sendo reconhecido.
@@ -454,9 +477,10 @@ export default function App() {
     form.append('text', text);
     form.append('model', selectedModel);
     form.append('mode', mode);
+    if (mode === 'agent' || mode === 'work') form.append('autonomy', autonomyOverride || autonomy);
     if (currentEffort) form.append('effort', currentEffort);
     if (webOn) form.append('web', '1');
-    if (researchOn && mode !== 'agent') form.append('research', '1');
+    if (researchOn && mode !== 'agent' && mode !== 'work') form.append('research', '1');
     if (connectorsOn && connectorCount) form.append('connectors', '1');
     if (researchOn) setResearchOn(false);
     files.forEach(file => form.append('files', file));
@@ -480,6 +504,7 @@ export default function App() {
     const form = new FormData();
     form.append('model', key);
     form.append('mode', mode);
+    if (mode === 'agent' || mode === 'work') form.append('autonomy', autonomy);
     if (effort) form.append('effort', effort);
     if (webOn) form.append('web', '1');
     form.append('regenerate', '1');
@@ -500,6 +525,27 @@ export default function App() {
   }
 
   function stop() { abortRef.current?.abort(); }
+
+  async function decideApproval(approval, decision) {
+    try { await api(`/chats/${activeId}/approvals/${approval.id}`, { method: 'POST', json: { decision } }); } catch (error) { notify(error.message); }
+  }
+
+  // "Executar plano": sai do modo Plano e pede ao Agente para seguir o plano aprovado.
+  function runPlan() {
+    const next = autonomy === 'plan' ? 'ask' : autonomy;
+    setAutonomy(next);
+    sendMessage('Aprovado. Execute o plano acima, passo a passo, e teste no final.', { includeComposer: false, autonomyOverride: next });
+  }
+
+  async function undoChanges(message) {
+    if (!window.confirm('Voltar a pasta de trabalho ao estado de antes desta resposta?\n\nArquivos criados ou alterados por ela (e pelas respostas seguintes) serão desfeitos. O estado atual fica guardado, então dá para refazer depois. Pastas como node_modules e .venv não são mexidas.')) return;
+    try {
+      const result = await api(`/chats/${activeId}/checkpoints/${message.checkpoint}/restore`, { method: 'POST' });
+      setFilesVersion(v => v + 1);
+      if (window.innerWidth > 1100) setWorkspaceOpen(true);
+      notify(`Pasta restaurada (${result.files} arquivo(s)).`);
+    } catch (error) { notify(error.message); }
+  }
 
   async function branchFrom(messageId) {
     if (sending || !activeId) return;
@@ -584,6 +630,7 @@ export default function App() {
 
   const paletteActions = [
     { label: 'Nova conversa', shortcut: `${MOD} ⇧ O`, keywords: 'novo chat', run: newChat },
+    { label: 'Ajuda: modos e ferramentas', shortcut: `${MOD} /`, keywords: 'ajuda manual agente plano desfazer', run: () => setHelpOpen(true) },
     { label: 'Novo projeto', keywords: 'criar projeto pasta', run: newProject },
     { label: webOn ? 'Desligar a internet' : 'Ligar a internet', keywords: 'pesquisar web', run: toggleWeb },
     { label: theme === 'dark' ? 'Tema claro' : 'Tema escuro', keywords: 'aparencia cor', run: () => setTheme(t => (t === 'dark' ? 'light' : 'dark')) },
@@ -625,11 +672,12 @@ export default function App() {
             <span className="topbar-title-text">{activeMeta?.title || (activeId ? 'Conversa' : '')}</span>
           </div>
           <div className="topbar-right">
+            <button className="icon-button" onClick={() => setHelpOpen(true)} title={`Ajuda: modos e ferramentas (${MOD} /)`} aria-label="Ajuda"><HelpCircle size={17} /></button>
             <button className="icon-button" onClick={() => setPaletteOpen(true)} title={`Paleta de comandos (${MOD} K)`}><Command size={16} /></button>
             {artifacts.length > 0 && (
               <button className={`icon-button ${artifactId ? 'active' : ''}`} onClick={() => setArtifactId(id => (id ? null : artifacts[artifacts.length - 1].id))} title="Artefatos desta conversa"><PanelRight size={17} /></button>
             )}
-            {activeId && user.agent && (mode === 'agent' || workspaceOpen) && (
+            {activeId && user.agent && (mode === 'agent' || mode === 'work' || workspaceOpen) && (
               <button className={`icon-button ws-toggle ${workspaceOpen ? 'active' : ''}`} onClick={() => setWorkspaceOpen(o => !o)} title="Arquivos da pasta de trabalho"><FolderOpen size={17} /></button>
             )}
             {activeId && <DownloadMenu compact chatId={activeId} texts={messages.filter(m => m.role === 'assistant').map(m => m.text || '')} />}
@@ -654,7 +702,9 @@ export default function App() {
               )}
               <div className="suggestion-grid">
                 <button onClick={() => setDraft('Explique este assunto de forma didática, com exemplos práticos: ')}><span className="suggestion-icon violet"><Zap size={17} /></span><span><strong>Aprender algo novo</strong><small>Explicações e exemplos didáticos</small></span></button>
-                <button onClick={() => setDraft('Analise este documento e apresente os principais pontos, riscos e conclusões.')}><span className="suggestion-icon blue"><FileText size={17} /></span><span><strong>Analisar documentos</strong><small>PDF, Word, Excel, LibreOffice e imagens</small></span></button>
+                {user.agent
+                  ? <button onClick={() => { setMode('work'); setDraft('Leia os arquivos anexados e monte '); }}><span className="suggestion-icon blue"><Briefcase size={17} /></span><span><strong>Trabalhar com documentos</strong><small>Modo Trabalho: relatórios, planilhas e apresentações prontos</small></span></button>
+                  : <button onClick={() => setDraft('Analise este documento e apresente os principais pontos, riscos e conclusões.')}><span className="suggestion-icon blue"><FileText size={17} /></span><span><strong>Analisar documentos</strong><small>PDF, Word, Excel, LibreOffice e imagens</small></span></button>}
                 {user.agent
                   ? <button onClick={() => { setMode('agent'); setDraft('Crie e teste um programa que '); }}><span className="suggestion-icon amber"><Bot size={17} /></span><span><strong>Criar e testar um programa</strong><small>Modo Agente: cria os arquivos, executa e corrige</small></span></button>
                   : <button onClick={() => { setMode('code'); setDraft('Crie um programa completo que '); }}><span className="suggestion-icon amber"><Code2 size={17} /></span><span><strong>Criar um programa</strong><small>Código completo para baixar em .zip</small></span></button>}
@@ -668,7 +718,7 @@ export default function App() {
                   user={user} activeId={activeId} modelInfo={modelInfo} currentModel={currentModel} models={status.models} favorites={favorites} sending={sending}
                   editing={editing === message.id} editValue={editValue}
                   onEditStart={m => { setEditing(m.id); setEditValue(m.text); }} onEditChange={setEditValue} onEditCancel={() => setEditing(null)} onEditSubmit={submitEdit}
-                  onCopy={copy} onRegenerate={regenerate} onBranch={branchFrom} onRemember={rememberText} onUseVersion={useVersion} />
+                  onCopy={copy} onApply={m => setApplyFor(m)} onRunPlan={runPlan} onUndo={undoChanges} agentAllowed={Boolean(user.agent)} onRegenerate={regenerate} onBranch={branchFrom} onRemember={rememberText} onUseVersion={useVersion} />
               ))}
               {sending && (
                 <article className="message-row assistant streaming-row">
@@ -676,9 +726,11 @@ export default function App() {
                   <div className="message-content">
                     <div className="message-meta"><strong>Cazia</strong><span className="model-tag">{currentModel?.name || selectedModel}{streaming.servedBy && streaming.servedBy !== currentModel?.id ? ` → ${streaming.servedBy}` : ''}{currentEffort && !streaming.effortIgnored ? ` · esforço ${effortLabel(currentEffort).toLowerCase()}` : ''}{webOn ? ' · internet' : ''}</span><span>gerando…</span></div>
                     <Reasoning text={streaming.reasoning} live={!streaming.text && !streaming.steps.length} />
-                    <ToolSteps steps={streaming.steps} live />
+                    <TodoList todos={streaming.todos} live />
+                    <ToolSteps steps={streaming.steps} live waiting={Boolean(streaming.approvals?.some(a => a.status === 'pending'))} />
+                    {streaming.approvals?.map(a => <ApprovalCard key={a.id} approval={a} onDecide={decideApproval} />)}
                     {streaming.text && <MarkdownMessage content={streaming.text} chatId={activeId} streaming />}
-                    {(!streaming.text || streaming.status) && <div className="thinking-label"><span className="thinking-pulse" /> {streaming.status || (streaming.steps.some(st => st.status === 'running') ? (streaming.steps.some(st => st.status === 'running' && ['web_search', 'read_url'].includes(st.name)) ? 'Pesquisando na internet…' : 'Trabalhando na pasta…') : streaming.steps.length ? 'Analisando o resultado…' : streaming.reasoning ? 'Raciocinando…' : 'Pensando…')}</div>}
+                    {(!streaming.text || streaming.status) && <div className="thinking-label"><span className="thinking-pulse" /> {streaming.status || (streaming.approvals?.some(a => a.status === 'pending') ? 'Aguardando sua permissão…' : streaming.steps.some(st => st.status === 'running') ? (streaming.steps.some(st => st.status === 'running' && ['web_search', 'read_url'].includes(st.name)) ? 'Pesquisando na internet…' : 'Trabalhando na pasta…') : streaming.steps.length ? 'Analisando o resultado…' : streaming.reasoning ? 'Raciocinando…' : 'Pensando…')}</div>}
                   </div>
                 </article>
               )}
@@ -688,7 +740,8 @@ export default function App() {
 
         <Composer
           draft={draft} setDraft={setDraft} attachments={attachments} setAttachments={setAttachments} addFiles={addFiles} dragging={dragging}
-          mode={mode} onMode={next => { setMode(next); if (next === 'agent' && activeId && window.innerWidth > 1100) setWorkspaceOpen(true); }}
+          autonomy={autonomy} onAutonomy={setAutonomy}
+          mode={mode} onHelp={topic => setHelpOpen(topic)} onMode={next => { setMode(next); if ((next === 'agent' || next === 'work') && activeId && window.innerWidth > 1100) setWorkspaceOpen(true); }}
           user={user} sending={sending} status={status} selectedModel={selectedModel} onSelectModel={setSelectedModel} favorites={favorites}
           onToggleFavorite={toggleFavorite} onRefresh={() => refreshStatus(true)} onOpenSettings={openSettings}
           currentModel={currentModel} currentEffort={currentEffort} onEffort={chooseEffort} webOn={webOn} onToggleWeb={toggleWeb} speakOn={speakOn} onToggleSpeak={toggleSpeak} voiceChat={voiceChat} onToggleVoiceChat={toggleVoiceChat} onVoiceSend={() => sendRef.current?.()} researchOn={researchOn} onToggleResearch={toggleResearch}
@@ -703,7 +756,7 @@ export default function App() {
           onSelect={setArtifactId} onClose={() => setArtifactId(null)} onSaveEdit={saveArtifactEdit} notify={notify} />
       )}
       {workspaceOpen && activeId && user.agent && (
-        <WorkspacePanel chatId={activeId} version={filesVersion} busy={sending && mode === 'agent'} notify={notify} onClose={() => setWorkspaceOpen(false)} />
+        <WorkspacePanel isAdmin={Boolean(user.admin)} chatId={activeId} version={filesVersion} busy={sending && (mode === 'agent' || mode === 'work')} notify={notify} onClose={() => setWorkspaceOpen(false)} />
       )}
       {settingsOpen && <SettingsModal status={status} models={status.models} user={user} notify={notify} onConnectorsChanged={refreshLibrary} onOpenChat={id => { setSettingsOpen(false); openChat(id); }} onClose={() => setSettingsOpen(false)} onSaved={() => refreshStatus(true)} />}
       {paletteOpen && (
@@ -713,6 +766,8 @@ export default function App() {
       {libraryOpen && (
         <LibraryModal models={status.models} notify={notify} initialTab={libraryOpen} onClose={() => setLibraryOpen(null)} onChanged={refreshLibrary} onUseAssistant={startAssistantChat} />
       )}
+      {helpOpen && <HelpModal initialTopic={typeof helpOpen === 'string' ? helpOpen : 'start'} onClose={() => setHelpOpen(false)} />}
+      {applyFor && activeId && <ApplyDialog chatId={activeId} text={applyFor.text || ''} notify={notify} onClose={() => setApplyFor(null)} onApplied={() => { setFilesVersion(v => v + 1); if (window.innerWidth > 1100) setWorkspaceOpen(true); }} />}
       {personalizeOpen && <PersonalizeModal notify={notify} onClose={() => setPersonalizeOpen(false)} />}
       {accountOpen && <AccountModal user={user} notify={notify} onClose={() => setAccountOpen(false)} />}
       {projectModal && (

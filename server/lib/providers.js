@@ -227,6 +227,8 @@ export async function streamChatWithTools({ provider, model, messages, tools, si
   const calls = [];
   let text = '';
   let finishReason = '';
+  // DeepSeek (e outros com reasoning_content) exigem o raciocínio de volta nas rodadas com ferramentas.
+  let reasoningContent = '';
   const addCalls = list => {
     for (const call of list || []) {
       // Sem "index" (alguns provedores): mesmo id = mesma chamada; id novo = nova chamada.
@@ -248,6 +250,7 @@ export async function streamChatWithTools({ provider, model, messages, tools, si
     const json = await response.json();
     const msg = json.choices?.[0]?.message || {};
     if (msg.reasoning || msg.reasoning_content) onEvent({ type: 'reasoning', delta: msg.reasoning || msg.reasoning_content });
+    if (typeof msg.reasoning_content === 'string') reasoningContent = msg.reasoning_content;
     if (msg.content) { text = msg.content; onEvent({ type: 'text', delta: msg.content }); }
     addCalls(msg.tool_calls);
     finishReason = json.choices?.[0]?.finish_reason || '';
@@ -275,6 +278,7 @@ export async function streamChatWithTools({ provider, model, messages, tools, si
         const delta = choice.delta || {};
         const reasoning = delta.reasoning || delta.reasoning_content || delta.thinking;
         if (typeof reasoning === 'string' && reasoning) onEvent({ type: 'reasoning', delta: reasoning });
+        if (typeof delta.reasoning_content === 'string') reasoningContent += delta.reasoning_content;
         if (typeof delta.content === 'string' && delta.content) { text += delta.content; onEvent({ type: 'text', delta: delta.content }); }
         if (delta.tool_calls) addCalls(delta.tool_calls);
         if (choice.finish_reason) finishReason = choice.finish_reason;
@@ -283,5 +287,5 @@ export async function streamChatWithTools({ provider, model, messages, tools, si
     }
   }
   const toolCalls = calls.filter(c => c && c.name).map((c, i) => ({ ...c, id: c.id || `call_${Date.now().toString(36)}_${i}` }));
-  return { text, toolCalls, finishReason };
+  return { text, toolCalls, finishReason, reasoningContent };
 }

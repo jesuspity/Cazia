@@ -1,11 +1,12 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { AudioLines, AlertCircle, ArrowUp, Bot, Code2, Globe, MessageSquare, Paperclip, Plug, Square, Telescope, Volume2, X } from 'lucide-react';
+import { AudioLines, AlertCircle, ArrowUp, Bot, Briefcase, Code2, HelpCircle, Globe, MessageSquare, Paperclip, Plug, Square, Telescope, Volume2, X } from 'lucide-react';
 import ModelPicker from './ModelPicker.jsx';
 import EffortPicker from './EffortPicker.jsx';
 import VoiceButton, { joinDictation } from './VoiceButton.jsx';
 import { speechSupported } from './speech.js';
 import { fileIcon } from './common.jsx';
 import { prettySize } from './api.js';
+import { AutonomyPicker } from './AgentUI.jsx';
 
 export const MAX_FILE_BYTES = 50 * 1024 * 1024;
 export const MAX_FILES = 20;
@@ -13,20 +14,23 @@ const ACCEPT_HINT = 'PDF (inclusive digitalizado), Word, Excel, PowerPoint, Libr
 
 const MODES = [
   { id: 'chat', label: 'Chat', icon: MessageSquare, title: 'Conversa normal' },
+  { id: 'work', label: 'Trabalho', icon: Briefcase, title: 'A IA trabalha com seus documentos, planilhas e PDFs numa pasta e entrega arquivos prontos (sem terminal)', agentOnly: true },
   { id: 'code', label: 'Programador', icon: Code2, title: 'Respostas com código completo, um arquivo por bloco, prontos para baixar' },
-  { id: 'agent', label: 'Agente', icon: Bot, title: 'A IA cria, lê, edita e apaga arquivos e executa programas numa pasta de trabalho desta conversa' }
+  { id: 'agent', label: 'Agente', icon: Bot, title: 'A IA cria, lê, edita e apaga arquivos e executa programas numa pasta de trabalho desta conversa', agentOnly: true }
 ];
 
 const PLACEHOLDERS = {
   chat: 'Envie uma mensagem…',
   code: 'Descreva o programa ou o código que você quer…',
-  agent: 'Peça uma tarefa: criar e testar um programa, organizar planilhas, gerar documentos…'
+  agent: 'Peça uma tarefa: criar e testar um programa, organizar planilhas, gerar documentos…',
+  work: 'Peça um trabalho: resumir estes PDFs, montar uma planilha, criar uma apresentação, organizar a pasta…',
+  plan: 'Descreva a tarefa: o Agente vai investigar e propor um plano antes de mexer em algo…'
 };
 
 function ModeSwitch({ mode, onChange, allowAgent, disabled }) {
   return (
     <div className="mode-switch" role="radiogroup" aria-label="Modo">
-      {MODES.filter(m => m.id !== 'agent' || allowAgent).map(({ id, label, icon: Icon, title }) => (
+      {MODES.filter(m => !m.agentOnly || allowAgent).map(({ id, label, icon: Icon, title }) => (
         <button key={id} role="radio" aria-checked={mode === id} className={`mode-option ${id} ${mode === id ? 'active' : ''}`}
           onClick={() => onChange(id)} disabled={disabled} title={title}><Icon size={14} /><span>{label}</span></button>
       ))}
@@ -34,10 +38,27 @@ function ModeSwitch({ mode, onChange, allowAgent, disabled }) {
   );
 }
 
+const MODE_HINTS = {
+  code: 'Programador: código completo, um arquivo por bloco. Use “Aplicar na pasta” para gravar os arquivos.',
+  work: 'Trabalho: lê seus documentos e entrega Word, Excel, PowerPoint e PDF prontos na pasta, sem terminal.',
+  agent: 'Agente: cria, executa e testa programas na pasta da conversa, dentro do sandbox.'
+};
+const AUTONOMY_HINTS = { plan: 'Planejar: só lê e propõe um plano.', ask: 'Pergunta antes de comandos, apagar ou baixar.', auto: 'Automático: faz tudo sem perguntar.' };
+
+function ModeHint({ mode, autonomy, onHelp }) {
+  if (!MODE_HINTS[mode]) return null;
+  return (
+    <div className={`mode-hint ${mode}`}>
+      <span title={`${MODE_HINTS[mode]}${(mode === 'agent' || mode === 'work') ? ` ${mode === 'work' && autonomy === 'ask' ? 'Pergunta antes de apagar ou baixar arquivos.' : AUTONOMY_HINTS[autonomy] || ''}` : ''}`}>{MODE_HINTS[mode]}{(mode === 'agent' || mode === 'work') ? ` ${mode === 'work' && autonomy === 'ask' ? 'Pergunta antes de apagar ou baixar arquivos.' : AUTONOMY_HINTS[autonomy] || ''}` : ''}</span>
+      {onHelp && <button onClick={() => onHelp(mode === 'code' ? 'modes' : 'agent')}><HelpCircle size={12} /> Saiba mais</button>}
+    </div>
+  );
+}
+
 export default function Composer({
   draft, setDraft, attachments, setAttachments, addFiles, dragging, mode, onMode, user, sending, status,
   selectedModel, onSelectModel, favorites, onToggleFavorite, onRefresh, onOpenSettings, currentModel, currentEffort, onEffort,
-  webOn, onToggleWeb, researchOn, onToggleResearch, connectorsAvailable, canTestModels, connectorsOn, onToggleConnectors, skills = [], dictationInterim, setDictationInterim, voiceRef, voiceChat, onVoiceSend, speakOn, onToggleSpeak, speaking, onToggleVoiceChat, notify, onSend, onStop, textareaRef
+  autonomy, onAutonomy, webOn, onToggleWeb, researchOn, onToggleResearch, connectorsAvailable, canTestModels, connectorsOn, onToggleConnectors, skills = [], onHelp, dictationInterim, setDictationInterim, voiceRef, voiceChat, onVoiceSend, speakOn, onToggleSpeak, speaking, onToggleVoiceChat, notify, onSend, onStop, textareaRef
 }) {
   const fileInputRef = useRef(null);
   // Menu de skills: aparece quando a mensagem é só "/" ou "/pedaço-do-nome".
@@ -83,6 +104,7 @@ export default function Composer({
             ))}
           </div>
         )}
+        <ModeHint mode={mode} autonomy={autonomy} onHelp={onHelp} />
         {dictationInterim && <div className="dictation-live" aria-live="polite"><span className="thinking-pulse" /> {dictationInterim}</div>}
         <textarea
           ref={textareaRef}
@@ -98,7 +120,7 @@ export default function Composer({
             if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); onSend(); }
           }}
           onPaste={e => { const files = Array.from(e.clipboardData?.files || []); if (files.length) { e.preventDefault(); addFiles(files); } }}
-          placeholder={dragging ? 'Solte os arquivos aqui…' : PLACEHOLDERS[mode]}
+          placeholder={dragging ? 'Solte os arquivos aqui…' : PLACEHOLDERS[(mode === 'agent' || mode === 'work') && autonomy === 'plan' ? 'plan' : mode]}
           rows={1}
         />
         <div className="composer-toolbar">
@@ -106,6 +128,7 @@ export default function Composer({
             <input ref={fileInputRef} type="file" multiple hidden onChange={e => { addFiles(e.target.files); e.target.value = ''; }} />
             <button className="composer-tool" onClick={() => fileInputRef.current?.click()} disabled={attachments.length >= MAX_FILES || sending} title={`Anexar até ${MAX_FILES} arquivos: ${ACCEPT_HINT}`}><Paperclip size={17} /><span>Anexar</span></button>
             <ModeSwitch mode={mode} onChange={onMode} allowAgent={user.agent} disabled={sending} />
+            {(mode === 'agent' || mode === 'work') && <AutonomyPicker value={autonomy} onChange={onAutonomy} disabled={sending} />}
             <span className="composer-divider" />
             <ModelPicker variant="composer" status={status} selected={selectedModel} onSelect={onSelectModel} favorites={favorites} canTest={canTestModels}
               onToggleFavorite={onToggleFavorite} onRefresh={onRefresh} onOpenSettings={onOpenSettings} />
@@ -114,7 +137,7 @@ export default function Composer({
               title={webOn ? 'Internet ligada: o modelo pesquisa e lê páginas quando precisa. Clique para desligar.' : 'Ligar a internet: o modelo pode pesquisar e ler páginas e PDFs para responder.'}>
               <Globe size={14} /><span>Internet</span>
             </button>
-            {mode !== 'agent' && (
+            {mode !== 'agent' && mode !== 'work' && (
               <button className={`web-toggle research ${researchOn ? 'on' : ''}`} disabled={sending} aria-pressed={researchOn} onClick={onToggleResearch}
                 title={researchOn ? 'Pesquisa profunda ligada para a próxima mensagem: planeja, pesquisa, lê várias fontes e escreve um relatório com citações (leva alguns minutos). Clique para desligar.' : 'Pesquisa profunda: para a próxima mensagem, pesquisa na internet em várias etapas e entrega um relatório com fontes.'}>
                 <Telescope size={14} /><span>Pesquisa profunda</span>

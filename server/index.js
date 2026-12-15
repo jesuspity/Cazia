@@ -26,7 +26,11 @@ import { loginStatus, startLogin, cancelLogin, getLoginState, forgetAccount } fr
 import { extractCodeBlocks, collectProjectFiles } from '../src/codefiles.js';
 import { workspaceDir, removeWorkspace, resolvePath, listTree, zipWorkspace, relativePath } from './lib/workspace.js';
 import { sandboxAvailable } from './lib/sandbox.js';
-import { AGENT_PROMPT } from './lib/agentTools.js';
+import { AGENT_PROMPT, PLAN_PROMPT, APPROVAL_NOTE, WORK_PROMPT } from './lib/agentTools.js';
+import { createGate, resolveApproval, openChannel, askChannel, callChannel, normalizeAutonomy } from './lib/approvals.js';
+import { makeActions, skillCatalog, catalogPrompt } from './lib/subagent.js';
+import { agentRoot, agentsPrompt, validateFolder, listFolders, getUserAgentsMd, setUserAgentsMd, readFolderAgentsMd, AGENTS_FILE } from './lib/agentContext.js';
+import { createCheckpoint, restoreCheckpoint, listCheckpoints, removeCheckpoints } from './lib/checkpoints.js';
 import { runAgent } from './lib/agent.js';
 import { streamChatGPT } from './lib/chatgpt.js';
 import { login, logout, authenticate, tokenFrom, loadUsers, USERS_FILE, listUsersAdmin, createUser, updateUser, deleteUser, changeOwnPassword, startSession, publicUser, canUseProvider } from './lib/auth.js';
@@ -95,6 +99,28 @@ const jsonLarge = express.json({ limit: '13mb' });
 app.use((req, res, next) => (req.path === '/api/export/pdf' ? jsonLarge : jsonSmall)(req, res, next));
 
 app.get('/api/ping', (_req, res) => res.json({ app: 'cazia', version: VERSION }));
+
+// Portão de aprovações do servidor MCP (ChatGPT no modo Agente). Só aceita pedidos locais com o
+// token da resposta em andamento; segura a resposta até o usuário decidir na interface.
+app.post('/api/agent-gate', async (req, res) => {
+  if (!LOOPBACK.test(req.socket.remoteAddress || '') || req.headers['cf-connecting-ip'] || req.headers['x-forwarded-for']) return res.status(403).json({ allow: false });
+  res.writeHead(200, { 'Content-Type': 'application/json' });
+  res.flushHeaders?.();
+  // Espaços mantêm a conexão viva enquanto o usuário decide (JSON aceita espaços antes do objeto).
+  const keepAlive = setInterval(() => res.write(' '), 30_000);
+  try {
+    if (req.body?.action) {
+      const result = await callChannel(req.body?.token, String(req.body.action), req.body?.args || {});
+      return res.end(JSON.stringify(result));
+    }
+    const verdict = await askChannel(req.body?.token, String(req.body?.tool || ''), req.body?.args || {});
+    res.end(JSON.stringify(verdict));
+  } catch (error) {
+    res.end(JSON.stringify(req.body?.action ? { error: error.message } : { allow: false, reason: error.message }));
+  } finally {
+    clearInterval(keepAlive);
+  }
+});
 
 // ---------- Login ----------
 app.post('/api/auth/login', (req, res) => {
@@ -481,7 +507,7 @@ app.post('/api/chats/:id/branch', wrap(async (req, res) => {
   if (index < 0) return res.status(404).json({ error: 'Mensagem não encontrada.' });
   const title = `${chat.title.replace(/ \(ramificação\)$/, '')} (ramificação)`.slice(0, 100);
   const copy = createChat(title, req.user.username, {
-    projectId: chat.projectId || '', assistantId: chat.assistantId || '', tags: chat.tags || [], mode: chat.mode === 'agent' ? 'chat' : (chat.mode || 'chat'), model: chat.model || '',
+    projectId: chat.projectId || '', assistantId: chat.assistantId || '', tags: chat.tags || [], mode: ['agent', 'work'].includes(chat.mode) ? 'chat' : (chat.mode || 'chat'), model: chat.model || '',
     messages: structuredClone(chat.messages.slice(0, index + 1)),
     artifactEdits: structuredClone(chat.artifactEdits || {})
   });
@@ -512,6 +538,7 @@ app.delete('/api/chats/:id', (req, res) => {
   if (!ownChat(req)) return res.status(404).json({ error: 'Conversa não encontrada.' });
   deleteChat(req.params.id);
   removeWorkspace(req.params.id);
+  removeCheckpoints(req.params.id);
   res.json({ ok: true });
 });
 
@@ -520,14 +547,118 @@ function ownWorkspace(req, res) {
   const chat = ownChat(req);
   if (!chat) { res.status(404).json({ error: 'Conversa não encontrada.' }); return null; }
   if (!req.user.agent) { res.status(403).json({ error: 'Seu usuário não tem o modo Agente liberado (peça ao administrador: "agente": true no users.json).' }); return null; }
-  return workspaceDir(chat.id);
+  return agentRoot(chat).root;
 }
 
 app.get('/api/chats/:id/workspace', (req, res) => {
   const root = ownWorkspace(req, res);
   if (!root) return;
   const tree = listTree(root, '.', { depth: 8, limit: 3000 });
-  res.json({ ...tree, sandbox: sandboxAvailable(), commands: getSettings().agentCommands !== false, network: getSettings().agentNetwork !== false });
+  const chat = getChat(req.params.id);
+  const { linked } = agentRoot(chat);
+  res.json({ ...tree, linked, folder: linked ? root : null, folderName: linked ? path.basename(root) : null, hasAgentsMd: fs.existsSync(path.join(root, AGENTS_FILE)), sandbox: sandboxAvailable(), commands: getSettings().agentCommands !== false, network: getSettings().agentNetwork !== false });
+});
+
+const activeAgents = new Set(); // conversas com o Agente trabalhando agora
+
+// Aprovação de uma ação do agente (Permitir / Permitir sempre nesta resposta / Negar).
+app.post('/api/chats/:id/approvals/:approvalId', (req, res) => {
+  const chat = ownChat(req);
+  if (!chat) return res.status(404).json({ error: 'Conversa não encontrada.' });
+  const ok = resolveApproval({ chatId: chat.id, id: req.params.approvalId, decision: String(req.body?.decision || ''), username: req.user.username });
+  if (!ok) return res.status(404).json({ error: 'Esta aprovação já foi respondida ou expirou.' });
+  res.json({ ok: true });
+});
+
+// Programador → "Aplicar na pasta": compara (dryRun) ou grava os arquivos de uma resposta, com checkpoint antes.
+app.post('/api/chats/:id/workspace/apply', (req, res) => {
+  const root = ownWorkspace(req, res);
+  if (!root) return;
+  if (activeAgents.has(req.params.id)) return res.status(409).json({ error: 'Aguarde o Agente terminar.' });
+  const files = Array.isArray(req.body?.files) ? req.body.files.slice(0, 100) : [];
+  if (!files.length) return res.status(400).json({ error: 'Nenhum arquivo para aplicar.' });
+  try {
+    const targets = files.map(f => {
+      const content = String(f?.content ?? '');
+      if (Buffer.byteLength(content) > 5 * 1024 * 1024) throw new Error(`${f?.path}: maior que 5 MB.`);
+      const abs = resolvePath(root, String(f?.path || ''));
+      if (abs === root) throw new Error('Caminho de arquivo inválido.');
+      return { path: relativePath(root, abs), abs, content };
+    });
+    if (req.body?.dryRun) {
+      return res.json({
+        files: targets.map(t => {
+          if (!fs.existsSync(t.abs)) return { path: t.path, exists: false };
+          if (fs.statSync(t.abs).isDirectory()) return { path: t.path, exists: true, directory: true };
+          const buffer = fs.readFileSync(t.abs);
+          return buffer.includes(0) || buffer.length > 2_000_000 ? { path: t.path, exists: true, binary: true, size: buffer.length } : { path: t.path, exists: true, text: buffer.toString('utf8') };
+        })
+      });
+    }
+    const checkpoint = createCheckpoint(req.params.id, root, { label: 'Antes de aplicar arquivos do Programador' });
+    for (const t of targets) {
+      if (fs.existsSync(t.abs) && fs.statSync(t.abs).isDirectory()) throw new Error(`${t.path} é uma pasta.`);
+      fs.mkdirSync(path.dirname(t.abs), { recursive: true });
+      fs.writeFileSync(t.abs, t.content);
+    }
+    res.json({ written: targets.map(t => t.path), checkpoint });
+  } catch (error) {
+    res.status(400).json({ error: error.message });
+  }
+});
+
+// AGENTS.md da pasta de trabalho (instruções do projeto que o Agente lê em toda resposta).
+app.get('/api/chats/:id/workspace/agents-md', (req, res) => {
+  const root = ownWorkspace(req, res);
+  if (!root) return;
+  const file = path.join(root, AGENTS_FILE);
+  res.json({ text: fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : '', exists: fs.existsSync(file) });
+});
+app.put('/api/chats/:id/workspace/agents-md', (req, res) => {
+  const root = ownWorkspace(req, res);
+  if (!root) return;
+  if (activeAgents.has(req.params.id)) return res.status(409).json({ error: 'Aguarde o Agente terminar antes de editar.' });
+  const text = String(req.body?.text ?? '');
+  if (text.length > 100_000) return res.status(400).json({ error: 'Texto grande demais.' });
+  fs.writeFileSync(path.join(root, AGENTS_FILE), text);
+  res.json({ ok: true });
+});
+
+// AGENTS.md do usuário (vale para todas as conversas dele no modo Agente).
+app.get('/api/agents-md', (req, res) => res.json({ text: getUserAgentsMd(req.user.username) }));
+app.put('/api/agents-md', (req, res) => res.json({ text: setUserAgentsMd(req.user.username, req.body?.text) }));
+
+// Pasta do usuário (estilo Cowork): só administradores ligam uma conversa a uma pasta do computador.
+app.get('/api/folders', requireAdmin, (req, res) => {
+  try { res.json(listFolders(req.query.path ? String(req.query.path) : '')); } catch (error) { res.status(400).json({ error: error.message }); }
+});
+app.put('/api/chats/:id/folder', requireAdmin, (req, res) => {
+  const chat = ownChat(req);
+  if (!chat) return res.status(404).json({ error: 'Conversa não encontrada.' });
+  if (activeAgents.has(chat.id)) return res.status(409).json({ error: 'Aguarde o Agente terminar antes de trocar a pasta.' });
+  try {
+    if (req.body?.path) chat.folder = validateFolder(req.body.path); else delete chat.folder;
+  } catch (error) { return res.status(400).json({ error: error.message }); }
+  saveChat(chat, { touch: false });
+  res.json({ folder: chat.folder || null });
+});
+
+// Checkpoints: estados da pasta antes de cada resposta do Agente.
+app.get('/api/chats/:id/checkpoints', (req, res) => {
+  const root = ownWorkspace(req, res);
+  if (!root) return;
+  res.json({ checkpoints: listCheckpoints(req.params.id) });
+});
+
+app.post('/api/chats/:id/checkpoints/:cp/restore', (req, res) => {
+  const root = ownWorkspace(req, res);
+  if (!root) return;
+  if (activeAgents.has(req.params.id)) return res.status(409).json({ error: 'Aguarde o Agente terminar (ou interrompa) antes de desfazer.' });
+  try {
+    res.json(restoreCheckpoint(req.params.id, root, req.params.cp));
+  } catch (error) {
+    res.status(400).json({ error: error.message });
+  }
 });
 
 app.get('/api/chats/:id/workspace/file', (req, res) => {
@@ -746,8 +877,8 @@ app.post('/api/chats/:id/messages', uploadFiles, wrap(async (req, res) => {
   const connectorsWanted = req.body?.connectors === '1' && req.user.admin;
   const connectors = connectorsWanted ? enabledConnectors() : [];
   const text = String(req.body?.text || '').trim();
-  if (req.body?.mode !== undefined) chat.mode = ['code', 'agent'].includes(req.body.mode) ? req.body.mode : 'chat';
-  if (chat.mode === 'agent' && !req.user.agent) return res.status(403).json({ error: 'Seu usuário não tem o modo Agente liberado (peça ao administrador: "agente": true no users.json).' });
+  if (req.body?.mode !== undefined) chat.mode = ['code', 'agent', 'work'].includes(req.body.mode) ? req.body.mode : 'chat';
+  if (['agent', 'work'].includes(chat.mode) && !req.user.agent) return res.status(403).json({ error: 'Seu usuário não tem o modo Agente liberado (peça ao administrador: "agente": true no users.json).' });
 
   let previousAnswer = null;
   if (regenerate) {
@@ -770,8 +901,14 @@ app.post('/api/chats/:id/messages', uploadFiles, wrap(async (req, res) => {
   res.on('close', () => clearInterval(heartbeat));
 
   if (connectorsWanted && provider.type !== 'chatgpt') send({ type: 'connectors', unsupported: true });
-  const agentMode = chat.mode === 'agent';
-  const root = agentMode ? workspaceDir(chat.id) : null;
+  // Trabalho = Agente sem terminal, com foco em documentos (estilo Cowork).
+  const workMode = chat.mode === 'work';
+  const agentMode = chat.mode === 'agent' || workMode;
+  const { root, linked } = agentMode ? agentRoot(chat) : { root: null, linked: false };
+  const scratch = agentMode ? workspaceDir(chat.id) : null;
+  const autonomy = normalizeAutonomy(req.body?.autonomy);
+  const planMode = agentMode && autonomy === 'plan';
+  if (agentMode) { activeAgents.add(chat.id); res.on('close', () => activeAgents.delete(chat.id)); }
   if (!regenerate) {
     // No modo Agente, os anexos também vão para a pasta de trabalho, para o agente manipulá-los.
     if (agentMode) {
@@ -795,7 +932,7 @@ app.post('/api/chats/:id/messages', uploadFiles, wrap(async (req, res) => {
   if (agentMode) {
     const { files: tree } = listTree(root, '.', { depth: 3, limit: 300 });
     const lines = tree.map(f => (f.type === 'dir' ? `${f.path}/` : f.path));
-    workspaceNote = `Conteúdo atual da pasta de trabalho${lines.length >= 300 ? ' (parcial)' : ''}:\n${lines.length ? lines.join('\n') : '(vazia)'}\nExecução de comandos: ${!sandboxAvailable() ? 'indisponível neste sistema' : settings.agentCommands === false ? 'desativada' : 'ativada'}. Internet: ${settings.agentNetwork === false ? 'desativada' : 'ativada'}.`;
+    workspaceNote = `${linked ? `ATENÇÃO: você está trabalhando numa PASTA REAL do usuário (“${path.basename(root)}”), não numa pasta temporária. São arquivos dele: leia antes de mudar, não apague nem reorganize nada sem ele pedir, e prefira editar a reescrever arquivos inteiros.\n` : ''}Conteúdo atual da pasta de trabalho${lines.length >= 300 ? ' (parcial)' : ''}:\n${lines.length ? lines.join('\n') : '(vazia)'}\nExecução de comandos: ${workMode ? 'não disponível no modo Trabalho' : !sandboxAvailable() ? 'indisponível neste sistema' : settings.agentCommands === false ? 'desativada' : 'ativada'}. Internet: ${settings.agentNetwork === false ? 'desativada' : 'ativada'}. Autonomia: ${planMode ? 'Plano (somente leitura)' : autonomy === 'ask' ? 'pedir aprovação para ações arriscadas' : 'automática'}.`;
   }
   // Internet: o ChatGPT usa a busca da própria OpenAI; os demais, as ferramentas web_search e read_url da Cazia.
   const webTools = web && provider.type !== 'chatgpt' && (!agentMode || settings.agentNetwork !== false);
@@ -811,7 +948,12 @@ app.post('/api/chats/:id/messages', uploadFiles, wrap(async (req, res) => {
       FORMAT_PROMPT({ agent: agentMode }),
       agentMode ? '' : userEditNotes(history, chat.artifactEdits),
       chat.mode === 'code' ? CODE_MODE_PROMPT : '',
-      agentMode ? AGENT_PROMPT : '',
+      agentMode ? (workMode ? WORK_PROMPT : AGENT_PROMPT) : '',
+      agentMode && autonomy === 'ask' ? APPROVAL_NOTE : '',
+      planMode ? PLAN_PROMPT : '',
+      agentMode ? agentsPrompt({ owner: req.user.username, root }) : '',
+      agentMode ? catalogPrompt(skillCatalog(req.user.username)) : '',
+      agentMode ? 'Subagentes: para investigar muita coisa (vários arquivos, várias fontes na internet) sem lotar o seu contexto, use delegate; várias chamadas na mesma rodada rodam em paralelo.' : '',
       withWeb ? WEB_PROMPT() : '',
       workspaceNote
     ].filter(Boolean).join('\n\n');
@@ -819,7 +961,12 @@ app.post('/api/chats/:id/messages', uploadFiles, wrap(async (req, res) => {
   };
   const messages = buildMessages(webTools);
 
-  const assistant = { id: newId('m'), role: 'assistant', text: '', reasoning: '', model: modelID, providerID, providerName: provider.name, ...(effort ? { effort } : {}), ...(web ? { web: true } : {}), createdAt: Date.now() };
+  const assistant = { id: newId('m'), role: 'assistant', text: '', reasoning: '', model: modelID, providerID, providerName: provider.name, ...(effort ? { effort } : {}), ...(web ? { web: true } : {}), ...(agentMode ? { autonomy } : {}), createdAt: Date.now() };
+  // Checkpoint: guarda a pasta antes de o agente mexer nela (o botão "Desfazer" volta a este estado).
+  if (agentMode && !planMode) {
+    try { assistant.checkpoint = createCheckpoint(chat.id, root, { label: text.slice(0, 80) }) || undefined; } catch { /* sem checkpoint nesta resposta */ }
+    if (!assistant.checkpoint) { delete assistant.checkpoint; assistant.noCheckpoint = true; }
+  }
   const started = Date.now();
   const onEvent = event => {
     if (event.type === 'text') assistant.text += event.delta;
@@ -828,6 +975,13 @@ app.post('/api/chats/:id/messages', uploadFiles, wrap(async (req, res) => {
     if (event.type === 'model' && event.model && event.model !== modelID) assistant.servedBy = event.model;
     if (event.type === 'effort') { delete assistant.effort; assistant.effortIgnored = event.ignored; }
     if (event.type === 'web' && event.unsupported) { delete assistant.web; assistant.webIgnored = true; }
+    if (event.type === 'todos') assistant.todos = event.todos;
+    if (event.type === 'compacted') assistant.compacted = (assistant.compacted || 0) + 1;
+    if (event.type === 'approval') {
+      assistant.approvals ||= [];
+      const index = assistant.approvals.findIndex(a => a.id === event.approval.id);
+      if (index >= 0) assistant.approvals[index] = event.approval; else assistant.approvals.push(event.approval);
+    }
     if (event.type === 'tool') {
       assistant.steps ||= [];
       const index = assistant.steps.findIndex(s => s.id === event.step.id);
@@ -841,7 +995,8 @@ app.post('/api/chats/:id/messages', uploadFiles, wrap(async (req, res) => {
   const liteSystem = [
     settings.systemPrompt?.trim(),
     'Responda em português do Brasil, de forma clara. Use Markdown simples.',
-    agentMode ? AGENT_PROMPT : ''
+    agentMode ? (workMode ? WORK_PROMPT : AGENT_PROMPT) : '',
+    planMode ? PLAN_PROMPT : ''
   ].filter(Boolean).join('\n\n');
   let produced = false;
   const watched = event => {
@@ -879,9 +1034,17 @@ app.post('/api/chats/:id/messages', uploadFiles, wrap(async (req, res) => {
     } else if (research && !agentMode) {
       await recover(messages, msgs => runResearch({ provider, model: modelID, messages: msgs, signal: controller.signal, onEvent: watched, effort }));
     } else if (agentMode) {
-      const ctx = { root, network: settings.agentNetwork !== false, allowCommands: settings.agentCommands !== false };
-      if (provider.type === 'chatgpt') await recover(messages, msgs => streamChatGPT({ account: provider.id, model: modelID, messages: msgs, signal: controller.signal, onEvent: watched, agent: ctx, reasoningEffort: effort, web, connectors }));
-      else await recover(messages, msgs => runAgent({ provider, model: modelID, messages: msgs, ctx, signal: controller.signal, onEvent: watched, effort, toolset: { files: true, web: webTools } }));
+      const gate = createGate({ autonomy, chatId: chat.id, username: req.user.username, emit: onEvent, signal: controller.signal });
+      const network = settings.agentNetwork !== false;
+      const actions = makeActions({ owner: req.user.username, provider, model: modelID, root, scratch, network, webAllowed: network && web, signal: controller.signal, onEvent, effort });
+      const ctx = { root, scratch, network, allowCommands: !workMode && settings.agentCommands !== false, gate, actions };
+      if (provider.type === 'chatgpt') {
+        const channel = openChannel(gate, actions);
+        try {
+          const agent = { ...ctx, autonomy, gateUrl: `http://127.0.0.1:${PORT}/api/agent-gate`, gateToken: channel.token };
+          await recover(messages, msgs => streamChatGPT({ account: provider.id, model: modelID, messages: msgs, signal: controller.signal, onEvent: watched, agent, reasoningEffort: effort, web, connectors }));
+        } finally { channel.close(); }
+      } else await recover(messages, msgs => runAgent({ provider, model: modelID, messages: msgs, ctx, signal: controller.signal, onEvent: watched, effort, contextTokens: modelContext, toolset: { files: true, web: webTools, readOnly: planMode, extras: Object.keys(actions), commands: ctx.allowCommands } }));
     } else if ((web || connectors.length) && provider.type === 'chatgpt') {
       await recover(messages, msgs => streamChatGPT({ account: provider.id, model: modelID, messages: msgs, signal: controller.signal, onEvent: watched, reasoningEffort: effort, web, connectors }));
     } else if (web) {
@@ -922,12 +1085,18 @@ app.post('/api/chats/:id/messages', uploadFiles, wrap(async (req, res) => {
     } catch { /* sem sugestão */ }
     logError({
       kind: 'modelo', user: req.user.username, message: assistant.error, hint: assistant.errorHint, category: failureKind(assistant.error),
-      provider: provider.name, model: modelID, mode: research ? 'pesquisa' : agentMode ? 'agente' : web ? 'internet' : chat.mode || 'chat',
+      provider: provider.name, model: modelID, mode: research ? 'pesquisa' : workMode ? 'trabalho' : agentMode ? 'agente' : web ? 'internet' : chat.mode || 'chat',
       chatId: chat.id, adjust: assistant.adjusted, attempts: recoveryLog, promptChars: JSON.stringify(messages).length
     });
   }
   if (!assistant.stopped && !/^\/imagem/i.test(text)) { try { recordHealth(`${providerID}::${modelID}`, assistant.error || ''); } catch { /* registro é só informativo */ } }
   assistant.steps?.forEach(step => { if (step.status === 'running') step.status = 'stopped'; });
+  assistant.approvals?.forEach(a => { if (a.status === 'pending') a.status = 'denied'; });
+  // Sem alterações na pasta, o checkpoint não serve para nada.
+  const changedFiles = assistant.steps?.some(st => st.status === 'done' && !['list_files', 'read_file', 'search_files', 'web_search', 'read_url', 'update_todos'].includes(st.name));
+  if (assistant.checkpoint && !changedFiles) delete assistant.checkpoint;
+  if (!changedFiles) delete assistant.noCheckpoint;
+  if (linked) assistant.folderName = path.basename(root);
   assistant.text = assistant.text.trim();
   assistant.durationMs = Date.now() - started;
   // Refazer guarda a resposta anterior como outra versão (dá para voltar a ela ou comparar).

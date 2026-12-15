@@ -1,0 +1,117 @@
+// Central de ajuda: explica modos, ferramentas e atalhos da Cazia, com busca.
+import React, { useMemo, useState } from 'react';
+import {
+  BookOpen, Bot, Briefcase, ClipboardList, FileCog, Layers, Users, FolderInput, ListChecks, Code2, Command, FolderOpen, Globe, Hand, HelpCircle, Keyboard, MessageSquare,
+  Paperclip, Search, ShieldCheck, Sparkles, Telescope, Undo2, Wrench, Zap
+} from 'lucide-react';
+import { Dialog } from './common.jsx';
+
+const MOD = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform) ? '⌘' : 'Ctrl';
+
+// Cada tópico: { id, icon, title, items: [{ title, text, when?, tags? }] }
+const TOPICS = [
+  {
+    id: 'start', icon: Sparkles, title: 'Começar',
+    items: [
+      { title: 'Escolha um modelo', text: 'No seletor de modelos (topo ou caixa de mensagem) você escolhe o provedor e o modelo. A estrela fixa favoritos.' },
+      { title: 'Escolha o modo', text: 'Chat para conversar, Trabalho para documentos e planilhas prontos, Programador para receber código completo e Agente para a IA criar, executar e testar programas numa pasta. Abaixo da caixa de mensagem aparece uma dica do modo escolhido, com “Saiba mais”. Veja a aba “Modos”.' },
+      { title: 'Ligue o que precisar', text: 'Internet (pesquisa quando precisa), Pesquisa profunda (relatório com fontes), Esforço (quanto o modelo pensa), Falar e Conversa por voz.' },
+      { title: 'Tudo fica no seu computador', text: 'As conversas, arquivos e pastas de trabalho ficam salvos localmente. Cada provedor tem suas próprias regras de uso e limites.' }
+    ]
+  },
+  {
+    id: 'modes', icon: MessageSquare, title: 'Modos',
+    items: [
+      { icon: MessageSquare, title: 'Chat', text: 'Conversa normal: o modelo só escreve texto. Rápido e funciona com qualquer modelo.', when: 'Dúvidas, explicações, textos, revisão, análise de anexos.' },
+      { icon: Briefcase, title: 'Trabalho (estilo Cowork)', text: 'A IA trabalha com seus documentos numa pasta: lê PDFs (inclusive digitalizados), Word, Excel, PowerPoint e imagens e entrega arquivos prontos (relatório em Word ou PDF, planilha em Excel, apresentação em PowerPoint), além de organizar e renomear arquivos. Não tem terminal nem programação, e fala sem jargão. Usa a mesma autonomia (Planejar, Perguntar, Automático), o Desfazer, o AGENTS.md e a pasta do computador do Agente.', when: 'Trabalho de escritório: resumir vários PDFs, montar uma planilha a partir de documentos, criar uma apresentação, organizar uma pasta. Liberado junto com o Agente.' },
+      { icon: Code2, title: 'Programador', text: 'O mesmo Chat com instruções de engenheiro de software: código completo (sem “...”), um arquivo por bloco com o caminho em negrito, README e dependências. Cada arquivo ganha botão de download e o projeto inteiro sai em .zip. Com o Agente liberado, o botão “Aplicar na pasta” mostra o que muda em cada arquivo (novo, alterado com linhas +/−, igual) e grava os escolhidos na pasta da conversa, com checkpoint para desfazer.', when: 'Quando você quer o código para rodar no seu computador, ou revisar as mudanças antes de gravar. Não executa nada.' },
+      { icon: Bot, title: 'Agente', text: 'A IA ganha ferramentas e trabalha numa pasta exclusiva da conversa: lista, lê, cria, edita, move e apaga arquivos, executa comandos (Python, Node, git…) num sandbox, cria documentos Word/Excel/PowerPoint/PDF e baixa arquivos. Ela repete “pedir ferramenta → ver resultado → decidir o próximo passo” até terminar.', when: 'Criar e testar programas, transformar planilhas, gerar documentos, organizar arquivos. Precisa de um modelo que saiba usar ferramentas (ChatGPT, Gemini, GPT OSS…). Liberado pelo administrador.' }
+    ]
+  },
+  {
+    id: 'agent', icon: Bot, title: 'Agente',
+    items: [
+      { icon: ClipboardList, title: 'Autonomia: Planejar', text: 'O Agente só lê e investiga (listar, ler, procurar, pesquisar). Ele entrega um plano com objetivo, passos, riscos e como testar. Clique em “Executar plano” para ele seguir, ou escreva o que quer mudar.', when: 'Tarefas grandes ou quando você quer revisar antes. Inspirado no “Plan mode” do Claude Code e do Gemini CLI.' },
+      { icon: Hand, title: 'Autonomia: Perguntar (padrão)', text: 'Cria e edita arquivos sozinho, mas para e pede sua permissão antes de executar comandos, apagar ou baixar arquivos. Você responde Permitir, Permitir sempre nesta resposta ou Negar.', when: 'O dia a dia. Equivale ao “workspace-write + on-request” do Codex.' },
+      { icon: Zap, title: 'Autonomia: Automático', text: 'Faz tudo sem perguntar, sempre dentro do sandbox da pasta de trabalho.', when: 'Tarefas em que você confia e quer rapidez.' },
+      { icon: Undo2, title: 'Desfazer alterações (checkpoints)', text: 'Antes de cada resposta do Agente, a Cazia guarda uma cópia da pasta. O botão “Desfazer alterações” volta a pasta para antes daquela resposta (e guarda o estado atual, para você poder refazer). Pastas pesadas como node_modules, .venv e .git não são copiadas. A Cazia guarda os 20 checkpoints mais recentes.' },
+      { icon: FileCog, title: 'AGENTS.md: instruções do projeto', text: 'Um arquivo AGENTS.md na pasta de trabalho guarda as regras do projeto (como rodar, testar, convenções, o que não mexer). O Agente lê esse arquivo no começo de toda resposta. Edite pelo botão “AGENTS.md” no painel Arquivos, ou peça ao Agente: “lembre que os testes rodam com pytest”. AGENTS.md em subpastas valem para aquela subpasta. Em “Minhas instruções” ficam as suas regras para todas as pastas; as da pasta têm prioridade.', when: 'Projetos em que você volta várias vezes. É o mesmo padrão do Codex, Cursor e outros agentes.' },
+      { icon: ListChecks, title: 'Lista de tarefas ao vivo', text: 'Em tarefas com vários passos, o Agente mostra uma lista com o que já fez, o que está fazendo e o que falta, com barra de progresso. A lista fica salva na resposta.' },
+      { icon: FolderInput, title: 'Usar uma pasta do computador (estilo Cowork)', text: 'Administradores podem fazer o Agente trabalhar numa pasta real do computador, em vez da pasta interna da conversa: painel Arquivos → “Usar pasta do computador”. Os comandos continuam no sandbox (só escrevem nessa pasta), cada resposta guarda um checkpoint para desfazer (pastas até 200 MB) e o Agente é avisado de que são arquivos seus. Não são permitidas a pasta pessoal inteira, pastas ocultas, a Biblioteca do sistema (exceto Google Drive e iCloud) e a pasta da Cazia.', when: 'Organizar documentos, ajustar um projeto que já existe no seu computador ou no Google Drive.' },
+      { icon: Users, title: 'Subagentes', text: 'Para investigar muita coisa (vários arquivos ou várias fontes na internet), o Agente pode delegar a SUBAGENTES. Cada um tem contexto próprio e só pode ler; devolve um resumo ao Agente principal, que assim não lota a memória dele. Vários subagentes pedidos na mesma etapa rodam em paralelo. Aparecem nas ações como “Subagente 1, 2…”.', when: 'Automático: o Agente decide. Você pode pedir: “use subagentes para comparar estas 3 bibliotecas”.' },
+      { icon: BookOpen, title: 'Skills sob demanda', text: 'O Agente vê a lista das suas skills (nome e descrição, da Biblioteca) e carrega as instruções completas só quando a tarefa combina, com load_skill. Assim dá para ter muitas skills sem pesar em toda resposta. Continua valendo chamar uma skill direto com /nome.' },
+      { icon: Layers, title: 'Resumo automático do contexto', text: 'Em tarefas longas, quando o trabalho passa de cerca de 60% do limite do modelo, as etapas antigas viram um resumo e só as recentes ficam inteiras. A resposta mostra um aviso quando isso acontece.' },
+      { icon: FolderOpen, title: 'Pasta de trabalho', text: 'Cada conversa no modo Agente tem a sua pasta. Abra o painel “Arquivos” (ícone de pasta no topo) para ver, pré-visualizar, enviar e baixar arquivos, ou baixar tudo em .zip. Anexos enviados no modo Agente vão para essa pasta.' },
+      { icon: ShieldCheck, title: 'Segurança (sandbox)', text: 'Os comandos rodam num sandbox do macOS: só escrevem na pasta da conversa, não leem suas outras pastas, não abrem aplicativos e não acessam serviços locais. O administrador pode desligar comandos e internet do Agente em Configurações → Geral.' },
+      { icon: Wrench, title: 'Ferramentas do Agente', text: 'list_files, read_file, search_files (ler); write_file, edit_file, make_dir, move_path (escrever); delete_path (apagar); run_command (terminal); create_document (Word, Excel, PowerPoint, PDF, LibreOffice); download_url (baixar); update_todos (lista de tarefas); load_skill (skills); delegate (subagentes); web_search e read_url (internet, quando ligada).' }
+    ]
+  },
+  {
+    id: 'web', icon: Globe, title: 'Internet e pesquisa',
+    items: [
+      { icon: Globe, title: 'Internet', text: 'Fica ligada até você desligar. O modelo decide quando pesquisar e ler páginas e cita as fontes. No ChatGPT usa a busca da própria OpenAI; nos outros, as ferramentas de busca da Cazia.', when: 'Notícias, preços, documentação atual, qualquer coisa recente.' },
+      { icon: Telescope, title: 'Pesquisa profunda', text: 'Vale só para a próxima mensagem. A Cazia planeja de 3 a 5 buscas, lê até 10 páginas e escreve um relatório com citações. Leva alguns minutos e funciona com qualquer modelo (não usa ferramentas).', when: 'Comparações, panoramas e relatórios com fontes.' }
+    ]
+  },
+  {
+    id: 'extras', icon: Paperclip, title: 'Outros recursos',
+    items: [
+      { title: 'Anexos', text: 'Até 20 arquivos de 50 MB: PDF (inclusive digitalizado, por OCR), Word, Excel, PowerPoint, LibreOffice, imagens, texto, código e .zip. Arraste para a janela ou cole.' },
+      { title: 'Artefatos', text: 'Gráficos, tabelas, mapas mentais, infográficos e páginas HTML aparecem no painel lateral, onde dá para editar, baixar e exportar.' },
+      { title: '/imagem e skills', text: 'Digite “/” na caixa de mensagem para ver os comandos. /imagem gera uma imagem (configure em Configurações → Geral). Skills e assistentes são criados na Biblioteca.' },
+      { title: 'Projetos, assistentes e memória', text: 'Projetos guardam instruções e arquivos de referência para várias conversas. Assistentes são personagens com instruções próprias. A memória (Personalização) guarda fatos que valem para todas as conversas.' },
+      { title: 'Versões e ramificações', text: '“Refazer” guarda a resposta anterior como outra versão (dá para comparar). “Ramificar” abre uma nova conversa a partir de uma mensagem, sem mexer na original.' },
+      { title: 'Voz', text: '“Falar” lê as respostas em voz alta. “Conversa por voz” ouve você, envia na pausa, responde em voz e volta a ouvir. O microfone dita texto na caixa.' }
+    ]
+  },
+  {
+    id: 'keys', icon: Keyboard, title: 'Atalhos',
+    items: [
+      { title: `${MOD} K`, text: 'Paleta de comandos: procurar conversas, projetos, modelos e ações.' },
+      { title: `${MOD} ⇧ O`, text: 'Nova conversa.' },
+      { title: `${MOD} ,`, text: 'Configurações.' },
+      { title: `${MOD} /`, text: 'Abrir esta ajuda.' },
+      { title: 'Enter / Shift + Enter', text: 'Enviar / quebrar linha.' },
+      { title: '/', text: 'No começo da mensagem, abre o menu de comandos e skills.' }
+    ]
+  }
+];
+
+export default function HelpModal({ onClose, initialTopic = 'start' }) {
+  const [topic, setTopic] = useState(initialTopic);
+  const [query, setQuery] = useState('');
+  const results = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    if (!q) return null;
+    return TOPICS.flatMap(t => t.items.filter(i => `${i.title} ${i.text} ${i.when || ''}`.toLowerCase().includes(q)).map(i => ({ ...i, topic: t.title })));
+  }, [query]);
+  const current = TOPICS.find(t => t.id === topic) || TOPICS[0];
+  const items = results || current.items;
+  return (
+    <Dialog title="Ajuda" subtitle="Como usar os modos e as ferramentas da Cazia" icon={HelpCircle} onClose={onClose} wide>
+      <div className="help-search"><Search size={14} /><input className="text-input" autoFocus placeholder="Procurar na ajuda (ex.: desfazer, sandbox, pesquisa)…" value={query} onChange={e => setQuery(e.target.value)} /></div>
+      {!results && (
+        <div className="settings-tabs inner help-tabs">
+          {TOPICS.map(t => <button key={t.id} className={t.id === topic ? 'active' : ''} onClick={() => setTopic(t.id)}><t.icon size={14} /> {t.title}</button>)}
+        </div>
+      )}
+      <div className="help-list">
+        {items.map((item, i) => {
+          const Icon = item.icon || BookOpen;
+          return (
+            <section className="help-item" key={`${item.title}-${i}`}>
+              <div className="help-item-icon"><Icon size={16} /></div>
+              <div>
+                <h3>{item.title}{item.topic && <small> · {item.topic}</small>}</h3>
+                <p>{item.text}</p>
+                {item.when && <p className="help-when"><strong>Quando usar:</strong> {item.when}</p>}
+              </div>
+            </section>
+          );
+        })}
+        {results && !results.length && <p className="muted">Nada encontrado para “{query}”.</p>}
+      </div>
+      <div className="help-foot"><Command size={12} /> Abra esta ajuda a qualquer momento com {MOD} / ou pelo botão “?” no topo.</div>
+    </Dialog>
+  );
+}

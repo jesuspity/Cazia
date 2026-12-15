@@ -11,6 +11,7 @@ import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 import { DATA_DIR } from './storage.js';
 import { displayArgs } from './agent.js';
+import { cleanTodos } from './agentTools.js';
 import { normalizeEffort } from './effort.js';
 
 import { codexConnectorArgs, connectorPrompt } from './connectors.js';
@@ -263,7 +264,7 @@ function buildPrompt(messages, { agent = false, web = false, connectors = [] } =
   const history = chat.slice(0, -1).map(m => `### ${m.role === 'user' ? 'Usuário' : 'Assistente'}\n${textOf(m.content)}`).join('\n\n');
   return [
     agent
-      ? 'Você está respondendo dentro da Cazia, no modo Agente. Para trabalhar com arquivos, comandos, documentos e downloads use SOMENTE as ferramentas do servidor MCP "casa" (list_files, read_file, write_file, edit_file, delete_path, move_path, make_dir, search_files, run_command, create_document, download_url). Elas atuam na pasta de trabalho desta conversa. Responda em Markdown.'
+      ? 'Você está respondendo dentro da Cazia, no modo Agente. Para trabalhar com arquivos, comandos, documentos e downloads use SOMENTE as ferramentas do servidor MCP "casa" (list_files, read_file, write_file, edit_file, delete_path, move_path, make_dir, search_files, run_command, create_document, download_url, update_todos, load_skill, delegate; run_command só existe quando a execução de comandos está ligada). Elas atuam na pasta de trabalho desta conversa. Responda em Markdown.'
       : connectors.length && !web
         ? 'Você está respondendo dentro da Cazia, um aplicativo de chat. Responda com texto (Markdown). Você não tem terminal, arquivos locais nem internet; as únicas ferramentas permitidas são as dos conectores descritos abaixo.'
       : web
@@ -312,7 +313,8 @@ export async function streamChatGPT({ model, messages, signal, onEvent, reasonin
     ...(oss ? ['--oss', '--local-provider', oss] : []),
     ...(agent ? [
       '-c', `mcp_servers.casa.command=${toml(process.execPath)}`,
-      '-c', `mcp_servers.casa.args=${toml([MCP_SERVER, agent.root, agent.network ? '1' : '0', agent.allowCommands ? '1' : '0'])}`,
+      '-c', `mcp_servers.casa.args=${toml([MCP_SERVER, agent.root, agent.network ? '1' : '0', agent.allowCommands ? '1' : '0', agent.autonomy || 'auto', agent.gateUrl || '', agent.scratch || ''])}`,
+      ...(agent.gateToken ? ['-c', `mcp_servers.casa.env.CAZIA_GATE_TOKEN=${toml(agent.gateToken)}`] : []),
       '-c', 'mcp_servers.casa.default_tools_approval_mode="approve"',
       '-c', 'mcp_servers.casa.startup_timeout_sec=30',
       '-c', 'mcp_servers.casa.tool_timeout_sec=900'
@@ -364,7 +366,7 @@ export async function streamChatGPT({ model, messages, signal, onEvent, reasonin
       const failed = event.type === 'item.completed' && (item.status === 'failed' || item.error || item.result?.is_error || /^ERRO:/.test(text));
       const step = {
         id: item.id, name: item.tool, args: displayArgs(item.tool, item.arguments || {}),
-        status: event.type === 'item.started' ? 'running' : failed ? 'error' : 'done',
+        status: event.type === 'item.started' ? 'running' : failed ? (/NEGOU|Modo Plano|Aprovação indisponível/.test(text) ? 'denied' : 'error') : 'done',
         summary: structured.summary || (failed ? `${item.tool}: ${(item.error?.message || text).replace(/^ERRO:\s*/, '').slice(0, 200)}` : (serverNames[item.server] ? `${serverNames[item.server]}: ${item.tool}` : item.tool)),
         ...(item.tool === 'run_command' && event.type === 'item.completed' ? { stdout: text.slice(-4000) } : {}),
         ...(failed ? { error: item.error?.message || text.replace(/^ERRO:\s*/, '') } : {})
@@ -373,6 +375,10 @@ export async function streamChatGPT({ model, messages, signal, onEvent, reasonin
       if (event.type === 'item.completed') {
         steps.push(step);
         if (structured.changed?.length || item.tool === 'run_command') onEvent({ type: 'files' });
+        if (item.tool === 'update_todos' && !failed) {
+          const todos = structured.todos || cleanTodos(item.arguments?.todos);
+          if (todos?.length) onEvent({ type: 'todos', todos });
+        }
       }
       return;
     }

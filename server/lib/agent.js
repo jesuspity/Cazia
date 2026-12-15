@@ -1,7 +1,7 @@
 // Ciclo do modo Agente para provedores compatíveis com OpenAI (Groq, Gemini,
 // OpenRouter, FreeLLM API, Ollama…): o modelo pede ferramentas, a Cazia executa
 // na pasta de trabalho e devolve o resultado, até o modelo responder sem pedir mais nada.
-import { streamChatWithTools } from './providers.js';
+import { streamChatWithTools, streamChat } from './providers.js';
 import { openAITools, runTool } from './agentTools.js';
 
 const MAX_STEPS = 60;
@@ -60,6 +60,43 @@ async function callWithRetry(params, onEvent) {
   }
 }
 
+/** Texto curto de uma mensagem do ciclo, para o resumo automático. */
+function describe(m) {
+  if (m.role === 'tool') return `RESULTADO: ${clip(m.content || '', 1500)}`;
+  const calls = (m.tool_calls || []).map(c => `${c.function?.name}(${clip(c.function?.arguments || '', 400)})`).join('; ');
+  return `AGENTE: ${clip(m.content || '', 2000)}${calls ? `\nFERRAMENTAS: ${calls}` : ''}`;
+}
+
+/**
+ * Compactação automática (como no Claude Code): quando o trabalho desta resposta passa de ~60% do
+ * contexto do modelo, as rodadas antigas viram um resumo e só as mais recentes ficam inteiras.
+ */
+export async function maybeSummarize({ conversation, base, provider, model, signal, onEvent, contextTokens = 0, keep = 6 }) {
+  const limitChars = Math.max(40_000, Math.floor((contextTokens || 32_000) * 3 * 0.6));
+  const size = JSON.stringify(conversation).length;
+  if (size <= limitChars || conversation.length - base <= keep + 2) return conversation;
+  // O trecho mantido começa numa mensagem do agente (para não separar chamada e resultado).
+  let cut = conversation.length - keep;
+  while (cut > base && conversation[cut].role !== 'assistant') cut -= 1;
+  if (cut <= base + 1) return conversation;
+  const middle = conversation.slice(base, cut);
+  onEvent({ type: 'status', status: 'Resumindo o trabalho feito até aqui para caber no limite do modelo…' });
+  let summary = '';
+  try {
+    await streamChat({
+      provider, model, signal, onEvent: e => { if (e.type === 'text') summary += e.delta; },
+      messages: [
+        { role: 'system', content: 'Resuma, em português e em tópicos, o trabalho de um agente: o que já foi feito, arquivos criados ou alterados (com caminhos), comandos rodados e resultados, erros encontrados e o que ainda falta. Seja fiel e específico; no máximo 400 palavras.' },
+        { role: 'user', content: clip(middle.map(describe).join('\n\n'), 60_000) }
+      ]
+    });
+  } catch { /* sem resumo: usa a versão mecânica */ }
+  if (!summary.trim()) summary = clip(middle.map(describe).join('\n'), 6000);
+  onEvent({ type: 'status', status: '' });
+  onEvent({ type: 'compacted', removed: middle.length });
+  return [...conversation.slice(0, base), { role: 'user', content: `[Resumo automático do trabalho feito até aqui nesta tarefa — as etapas antigas foram resumidas para caber no limite do modelo]\n${summary.trim()}\n\nContinue a tarefa a partir daqui.` }, ...conversation.slice(cut)];
+}
+
 function parseArgs(raw) {
   if (!raw || !String(raw).trim()) return {};
   try { return JSON.parse(raw); } catch { /* tenta consertar JSON comum de modelos */ }
@@ -80,7 +117,7 @@ export function displayArgs(name, args = {}) {
  * Executa o agente. onEvent recebe os eventos normais (text, reasoning, usage, model)
  * e também { type: 'tool', step } e { type: 'files' }.
  */
-export async function runAgent({ provider, model, messages, ctx, signal, onEvent: emit, effort = '', toolset = { files: true, web: false }, maxSteps = MAX_STEPS }) {
+export async function runAgent({ provider, model, messages, ctx, signal, onEvent: emit, effort = '', toolset = { files: true, web: false }, maxSteps = MAX_STEPS, contextTokens = 0 }) {
   // Se o provedor recusar o esforço escolhido, as próximas etapas já vão no padrão do modelo.
   const onEvent = event => { if (event.type === 'effort') effort = ''; emit(event); };
   const conversation = [...messages];
@@ -110,33 +147,54 @@ export async function runAgent({ provider, model, messages, ctx, signal, onEvent
     conversation.push({
       role: 'assistant',
       content: result.text || null,
+      ...(result.reasoningContent ? { reasoning_content: result.reasoningContent } : {}),
       tool_calls: result.toolCalls.map(c => ({
         id: c.id, type: 'function', function: { name: c.name, arguments: c.arguments || '{}' },
         ...(c.extra_content ? { extra_content: c.extra_content } : {})
       }))
     });
 
-    for (const call of result.toolCalls) {
-      if (signal?.aborted) break;
+    const execute = async call => {
       const args = parseArgs(call.arguments);
       const step = { id: call.id, name: call.name, args: displayArgs(call.name, args || {}), status: 'running', startedAt: Date.now() };
       onEvent({ type: 'tool', step });
       let output;
       try {
         if (!args) throw new Error('Argumentos inválidos (JSON malformado). Envie de novo com JSON válido.');
+        if (ctx.gate) {
+          const verdict = await ctx.gate(call.name, args);
+          if (!verdict.allow) throw Object.assign(new Error(verdict.reason || 'Ação não permitida.'), { denied: true });
+        }
         const res = await runTool(call.name, args, { ...ctx, signal });
         output = res.output;
-        Object.assign(step, { status: 'done', summary: res.summary, exitCode: res.exitCode, stdout: res.stdout, stderr: res.stderr, preview: res.command ? undefined : String(res.output).slice(0, 1500) });
+        Object.assign(step, { status: 'done', summary: res.summary, exitCode: res.exitCode, stdout: res.stdout, stderr: res.stderr, preview: res.preview ?? (res.command ? undefined : String(res.output).slice(0, 1500)) });
         if (res.changed?.length) onEvent({ type: 'files' });
+        if (res.todos) onEvent({ type: 'todos', todos: res.todos });
       } catch (error) {
         output = `ERRO: ${error.message}`;
-        Object.assign(step, { status: 'error', summary: `${call.name}: ${error.message}`, error: error.message });
+        Object.assign(step, error.denied
+          ? { status: 'denied', summary: `${call.name}: não permitido`, error: error.message }
+          : { status: 'error', summary: `${call.name}: ${error.message}`, error: error.message });
       }
       step.ms = Date.now() - step.startedAt;
-      steps.push(step);
       onEvent({ type: 'tool', step });
-      conversation.push({ role: 'tool', tool_call_id: call.id, content: clip(output, MAX_TOOL_OUTPUT) });
+      return { call, step, output };
+    };
+    // Chamadas seguidas de delegate (subagentes) rodam em paralelo; o resto, em ordem.
+    const calls = result.toolCalls;
+    for (let i = 0; i < calls.length && !signal?.aborted;) {
+      let j = i + 1;
+      if (calls[i].name === 'delegate') while (j < calls.length && calls[j].name === 'delegate') j += 1;
+      const done = await Promise.all(calls.slice(i, j).map(execute));
+      for (const { call, step, output } of done) {
+        steps.push(step);
+        conversation.push({ role: 'tool', tool_call_id: call.id, content: clip(output, MAX_TOOL_OUTPUT) });
+      }
+      i = j;
     }
+    // Ferramentas não executadas (interrompido) ainda precisam de resposta para a conversa ficar válida.
+    for (const call of calls) if (!conversation.some(m => m.role === 'tool' && m.tool_call_id === call.id)) conversation.push({ role: 'tool', tool_call_id: call.id, content: 'Interrompido.' });
+    conversation.splice(0, conversation.length, ...(await maybeSummarize({ conversation, base: messages.length, provider, model, signal, onEvent, contextTokens })));
   }
   if (!signal?.aborted) onEvent({ type: 'text', delta: `\n\n_(Parei após ${maxSteps} etapas. Peça para continuar se a tarefa não terminou.)_` });
   return { steps, finished: false };

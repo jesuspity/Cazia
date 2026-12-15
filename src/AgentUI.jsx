@@ -2,14 +2,17 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   AlertCircle, Check, ChevronDown, ChevronRight, Download, Eye, File, FileArchive, FilePlus, FileText, Folder,
-  FolderOpen, FolderPlus, Globe, Link2, Loader2, Pencil, RefreshCw, Search, Terminal, Trash2, Upload, X, ArrowRightLeft, Square
+  FolderOpen, FolderPlus, Globe, Link2, Loader2, Pencil, RefreshCw, Search, Terminal, Trash2, Upload, X, ArrowRightLeft, Square,
+  ShieldAlert, ShieldCheck, ShieldX, ClipboardList, Hand, Zap, BookOpen, Users
 } from 'lucide-react';
 import { api, fileUrl, prettySize } from './api.js';
+import { AgentsMdEditor, FolderPicker } from './AgentExtras.jsx';
 
 const TOOL_ICONS = {
   list_files: FolderOpen, read_file: Eye, write_file: FilePlus, edit_file: Pencil, delete_path: Trash2,
   move_path: ArrowRightLeft, make_dir: FolderPlus, search_files: Search, run_command: Terminal,
-  create_document: FileText, download_url: Download, web_search: Globe, read_url: Link2
+  create_document: FileText, download_url: Download, web_search: Globe, read_url: Link2,
+  load_skill: BookOpen, delegate: Users
 };
 
 function StepDetails({ step }) {
@@ -29,8 +32,81 @@ function StepDetails({ step }) {
   );
 }
 
+// ---------- Autonomia (Plano / Perguntar / Automático) ----------
+export const AUTONOMY = [
+  { id: 'plan', label: 'Planejar', icon: ClipboardList, hint: 'Só lê e investiga; entrega um plano para você aprovar antes de mexer em qualquer coisa.' },
+  { id: 'ask', label: 'Perguntar', icon: Hand, hint: 'Cria e edita arquivos sozinho, mas pede sua permissão antes de executar comandos, apagar ou baixar.' },
+  { id: 'auto', label: 'Automático', icon: Zap, hint: 'Faz tudo sem perguntar (dentro do sandbox). Use quando confiar na tarefa.' }
+];
+
+export function AutonomyPicker({ value, onChange, disabled }) {
+  const [open, setOpen] = useState(false);
+  const wrapRef = useRef(null);
+  useEffect(() => {
+    if (!open) return undefined;
+    const close = event => { if (!wrapRef.current?.contains(event.target)) setOpen(false); };
+    const esc = event => { if (event.key === 'Escape') setOpen(false); };
+    document.addEventListener('mousedown', close);
+    document.addEventListener('keydown', esc);
+    return () => { document.removeEventListener('mousedown', close); document.removeEventListener('keydown', esc); };
+  }, [open]);
+  const current = AUTONOMY.find(a => a.id === value) || AUTONOMY[1];
+  const Icon = current.icon;
+  return (
+    <div className="effort-wrap" ref={wrapRef}>
+      <button className={`effort-button autonomy-button ${current.id}`} onClick={() => setOpen(o => !o)} disabled={disabled} title={`Autonomia do Agente: ${current.label}. ${current.hint}`}>
+        <Icon size={14} /><span>{current.label}</span><ChevronDown size={12} />
+      </button>
+      {open && (
+        <div className="effort-menu" role="menu">
+          <div className="effort-title">Autonomia do Agente</div>
+          {AUTONOMY.map(a => (
+            <button key={a.id} role="menuitemradio" aria-checked={a.id === current.id} className={a.id === current.id ? 'selected' : ''} onClick={() => { onChange(a.id); setOpen(false); }}>
+              <span><strong><a.icon size={13} /> {a.label}</strong><small>{a.hint}</small></span>
+              {a.id === current.id && <Check size={14} />}
+            </button>
+          ))}
+          <div className="effort-foot">Escritas na pasta podem ser desfeitas com “Desfazer alterações”.</div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+const APPROVAL_TEXT = {
+  run_command: 'executar um comando',
+  delete_path: 'apagar',
+  download_url: 'baixar um arquivo da internet'
+};
+
+/** Cartão "O agente quer…" com Permitir / Sempre nesta resposta / Negar. */
+export function ApprovalCard({ approval, onDecide }) {
+  const [busy, setBusy] = useState(false);
+  const args = approval.args || {};
+  const detail = approval.tool === 'run_command' ? args.command : approval.tool === 'download_url' ? `${args.url} → ${args.path}` : args.path;
+  const pending = approval.status === 'pending';
+  const decide = async decision => { setBusy(true); try { await onDecide(approval, decision); } finally { setBusy(false); } };
+  return (
+    <div className={`approval-card ${approval.status}`} role={pending ? 'alertdialog' : undefined} aria-label="Pedido de permissão do agente">
+      <div className="approval-head">
+        {pending ? <ShieldAlert size={15} /> : approval.status === 'allowed' ? <ShieldCheck size={15} /> : <ShieldX size={15} />}
+        <span>{pending ? `O agente quer ${APPROVAL_TEXT[approval.tool] || approval.tool}` : approval.status === 'allowed' ? `Permitido: ${APPROVAL_TEXT[approval.tool] || approval.tool}` : `Negado: ${APPROVAL_TEXT[approval.tool] || approval.tool}`}</span>
+      </div>
+      {detail && <pre className="approval-detail">{approval.tool === 'run_command' ? `$ ${detail}` : detail}</pre>}
+      {pending && (
+        <div className="approval-actions">
+          <button className="primary-button small" disabled={busy} onClick={() => decide('allow')} autoFocus>Permitir</button>
+          <button className="secondary-button small" disabled={busy} onClick={() => decide('always')} title="Libera este tipo de ação até o fim desta resposta">Permitir sempre nesta resposta</button>
+          <button className="secondary-button small danger" disabled={busy} onClick={() => decide('deny')}>Negar</button>
+        </div>
+      )}
+    </div>
+  );
+}
+
 /** Lista recolhível "Ações (N)" com o que o agente fez. */
-export function ToolSteps({ steps, live }) {
+export function ToolSteps({ steps: allSteps, live, waiting = false }) {
+  const steps = (allSteps || []).filter(s => s.name !== 'update_todos');
   const [open, setOpen] = useState(Boolean(live));
   const [expanded, setExpanded] = useState({});
   const endRef = useRef(null);
@@ -42,7 +118,7 @@ export function ToolSteps({ steps, live }) {
     <div className={`tool-steps ${open ? 'open' : ''}`}>
       <button className="tool-steps-head" onClick={() => setOpen(o => !o)}>
         {running ? <Loader2 size={13} className="spin" /> : <Terminal size={13} />}
-        <span>{running ? (running.summary && running.status !== 'running' ? running.summary : `Executando ${running.name.replace('_', ' ')}…`) : `Ações (${steps.length})`}</span>
+        <span>{waiting ? 'Aguardando sua permissão…' : running ? (running.summary && running.status !== 'running' ? running.summary : `Executando ${running.name.replace('_', ' ')}…`) : `Ações (${steps.length})`}</span>
         {!running && errors > 0 && <span className="tool-steps-badge">{errors} com erro</span>}
         {open ? <ChevronDown size={13} /> : <ChevronRight size={13} />}
       </button>
@@ -55,7 +131,7 @@ export function ToolSteps({ steps, live }) {
               <li key={step.id} className={`tool-step ${step.status}`}>
                 <button onClick={() => setExpanded(e => ({ ...e, [step.id]: !e[step.id] }))}>
                   <span className="step-status">
-                    {step.status === 'running' ? <Loader2 size={12} className="spin" /> : step.status === 'error' ? <X size={12} /> : step.status === 'stopped' ? <Square size={10} /> : <Check size={12} />}
+                    {step.status === 'running' ? <Loader2 size={12} className="spin" /> : step.status === 'error' ? <X size={12} /> : step.status === 'denied' ? <ShieldX size={12} /> : step.status === 'stopped' ? <Square size={10} /> : <Check size={12} />}
                   </span>
                   <Icon size={13} className="step-icon" />
                   <span className="step-summary">{step.status === 'running' ? `${step.name.replace('_', ' ')}${step.args?.path ? ` · ${step.args.path}` : step.args?.command ? ` · ${step.args.command}` : ''}` : step.summary || step.name}</span>
@@ -137,12 +213,13 @@ function TreeNode({ node, depth, chatId, collapsed, toggle, onPreview, onDelete,
 }
 
 /** Painel lateral com a pasta de trabalho da conversa. */
-export function WorkspacePanel({ chatId, version, onClose, notify, busy }) {
+export function WorkspacePanel({ chatId, version, onClose, notify, busy, isAdmin = false }) {
   const [data, setData] = useState(null);
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
   const [collapsed, setCollapsed] = useState({});
   const [preview, setPreview] = useState(null);
+  const [dialog, setDialog] = useState(null); // 'agents' | 'mine' | 'folder'
   const uploadRef = useRef(null);
 
   const load = useCallback(async () => {
@@ -199,7 +276,7 @@ export function WorkspacePanel({ chatId, version, onClose, notify, busy }) {
     <aside className="workspace-panel" onDragOver={e => { e.preventDefault(); e.stopPropagation(); }} onDrop={e => { e.preventDefault(); e.stopPropagation(); upload(e.dataTransfer.files); }}>
       <div className="ws-head">
         <FolderOpen size={16} />
-        <div><strong>Arquivos</strong><small>{data ? `${fileCount} arquivo(s)` : 'Pasta de trabalho'}{busy ? ' · agente trabalhando…' : ''}</small></div>
+        <div><strong>{data?.linked ? data.folderName : 'Arquivos'}</strong><small>{data?.linked ? 'Sua pasta · ' : ''}{data ? `${fileCount} arquivo(s)` : 'Pasta de trabalho'}{busy ? ' · agente trabalhando…' : ''}</small></div>
         <button className="icon-button small" onClick={load} title="Atualizar"><RefreshCw size={14} className={loading ? 'spin' : ''} /></button>
         <button className="icon-button small" onClick={onClose} title="Fechar painel"><X size={15} /></button>
       </div>
@@ -207,7 +284,14 @@ export function WorkspacePanel({ chatId, version, onClose, notify, busy }) {
         <input ref={uploadRef} type="file" multiple hidden onChange={e => { upload(e.target.files); e.target.value = ''; }} />
         <button onClick={() => uploadRef.current?.click()}><Upload size={13} /> Enviar</button>
         {fileCount > 0 && <a href={fileUrl(`/chats/${chatId}/workspace/zip`)}><FileArchive size={13} /> Baixar tudo (.zip)</a>}
+        <button onClick={() => setDialog('agents')} className={data?.hasAgentsMd ? 'has' : ''} title="Instruções do projeto que o Agente lê em toda resposta"><FileText size={13} /> AGENTS.md</button>
+        <button onClick={() => setDialog('mine')} title="Suas instruções para o Agente em todas as conversas"><Pencil size={13} /> Minhas instruções</button>
+        {isAdmin && <button onClick={() => setDialog('folder')} disabled={busy} title="Fazer o Agente trabalhar numa pasta do seu computador"><FolderOpen size={13} /> {data?.linked ? 'Trocar pasta' : 'Usar pasta do computador'}</button>}
       </div>
+      {data?.linked && <div className="ws-linked" title={data.folder}><Folder size={12} /> {data.folder}</div>}
+      {dialog === 'agents' && <AgentsMdEditor chatId={chatId} notify={notify} onClose={() => setDialog(null)} onSaved={load} />}
+      {dialog === 'mine' && <AgentsMdEditor notify={notify} onClose={() => setDialog(null)} />}
+      {dialog === 'folder' && <FolderPicker chatId={chatId} current={data?.folder} notify={notify} onClose={() => setDialog(null)} onChanged={() => { setPreview(null); load(); }} />}
       {data && (
         <div className="ws-flags">
           <span className={data.sandbox && data.commands ? 'on' : 'off'}><Terminal size={11} /> Comandos {data.sandbox ? (data.commands ? 'ativados' : 'desativados') : 'indisponíveis'}</span>
@@ -217,7 +301,7 @@ export function WorkspacePanel({ chatId, version, onClose, notify, busy }) {
       <div className="ws-tree">
         {error && <div className="ws-empty err"><AlertCircle size={14} /> {error}</div>}
         {!error && data && !files.length && (
-          <div className="ws-empty">A pasta está vazia. No modo <strong>Agente</strong>, peça para criar arquivos, programas ou documentos, ou arraste arquivos para cá.</div>
+          <div className="ws-empty">A pasta está vazia. Dica: crie um <strong>AGENTS.md</strong> com as regras do projeto. No modo <strong>Agente</strong>, peça para criar arquivos, programas ou documentos, ou arraste arquivos para cá.</div>
         )}
         {tree.children.map(node => (
           <TreeNode key={node.path} node={node} depth={0} chatId={chatId} collapsed={collapsed} selected={preview?.path} skipped={data?.skipped}

@@ -14,11 +14,11 @@ export const sandboxAvailable = () => process.platform === 'darwin' && fs.exists
 
 const quote = p => `"${String(p).replace(/\\/g, '\\\\').replace(/"/g, '\\"')}"`;
 
-function profile(root, { network }) {
+function profile(root, { network, scratch = root }) {
   // Pasta temporária do usuário (/var/folders/…): outros apps guardam arquivos lá; fica bloqueada.
   const userTemp = path.dirname(fs.realpathSync(os.tmpdir()));
   const home = fs.realpathSync(os.homedir());
-  const allowReadHome = [root];
+  const allowReadHome = [...new Set([root, scratch])];
   // Ferramentas instaladas dentro da pasta pessoal (ex.: node via nvm) continuam legíveis.
   const nodeDir = path.dirname(path.dirname(fs.realpathSync(process.execPath)));
   if (nodeDir.startsWith(home)) allowReadHome.push(nodeDir);
@@ -26,7 +26,7 @@ function profile(root, { network }) {
 (allow default)
 (deny file-write*)
 (allow file-write*
-  (subpath ${quote(root)})
+  (subpath ${quote(root)})${scratch !== root ? ` (subpath ${quote(scratch)})` : ''}
   (literal "/dev/null") (literal "/dev/zero") (literal "/dev/dtracehelper")
   (regex #"^/dev/(tty|fd/|ttys)"))
 ; Sem links: um link criado na pasta poderia apontar para fora dela (dados de outros usuários, senhas).
@@ -54,14 +54,15 @@ ${network ? '' : '(deny network-outbound (remote ip "*:*"))\n(deny network-outbo
  * Roda um comando no shell (zsh) dentro da pasta de trabalho.
  * Devolve { code, stdout, stderr, timedOut, ms }.
  */
-export function runSandboxed(root, command, { timeout = 120, network = true, cwd = root, signal, onOutput } = {}) {
+export function runSandboxed(root, command, { timeout = 120, network = true, cwd = root, scratch = root, signal, onOutput } = {}) {
   if (!sandboxAvailable()) {
     return Promise.resolve({ code: -1, stdout: '', stderr: 'A execução de comandos só está disponível no macOS (sandbox de segurança).', timedOut: false, ms: 0 });
   }
   const seconds = Math.min(Math.max(Number(timeout) || 120, 5), 900);
   const started = Date.now();
-  const home = path.join(root, '.home');
-  const tmp = path.join(root, '.tmp');
+  // HOME e TMP ficam na pasta interna da conversa (scratch), para não sujar a pasta do usuário.
+  const home = path.join(scratch, '.home');
+  const tmp = path.join(scratch, '.tmp');
   fs.mkdirSync(home, { recursive: true });
   fs.mkdirSync(tmp, { recursive: true });
   const env = {
@@ -79,7 +80,7 @@ export function runSandboxed(root, command, { timeout = 120, network = true, cwd
     CASA_WORKSPACE: root
   };
   return new Promise(resolve => {
-    const child = spawn('/usr/bin/sandbox-exec', ['-p', profile(root, { network }), '/bin/zsh', '-c', command], {
+    const child = spawn('/usr/bin/sandbox-exec', ['-p', profile(root, { network, scratch }), '/bin/zsh', '-c', command], {
       cwd, env, stdio: ['ignore', 'pipe', 'pipe'], detached: true
     });
     let stdout = '';

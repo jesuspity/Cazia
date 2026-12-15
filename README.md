@@ -149,7 +149,7 @@ Por padrão as chaves são lidas de `apis.json` na pasta do projeto (o caminho p
 
 ## Modo Agente: a IA trabalha com arquivos
 
-No seletor do campo de mensagem escolha **Chat**, **Programador** ou **Agente**. No modo **Agente**, a IA usa ferramentas para trabalhar de verdade numa **pasta de trabalho exclusiva da conversa**:
+No seletor do campo de mensagem escolha **Chat**, **Trabalho**, **Programador** ou **Agente** (a linha de dica abaixo da caixa explica o modo escolhido; ⌘/ abre a **Ajuda** com todas as ferramentas). No modo **Agente**, a IA usa ferramentas para trabalhar de verdade numa **pasta de trabalho exclusiva da conversa**:
 
 | Ferramenta | O que faz |
 |---|---|
@@ -165,6 +165,29 @@ No seletor do campo de mensagem escolha **Chat**, **Programador** ou **Agente**.
 - As pastas ficam em `~/.casagpt/workspaces/<conversa>` (fora do Google Drive) e são apagadas junto com a conversa.
 
 **Segurança dos comandos (macOS):** cada comando roda num **sandbox do macOS** que só deixa escrever na pasta da conversa, não lê suas outras pastas (Documentos, Google Drive, chaves, `users.json`…), não abre aplicativos, não controla outros programas (AppleScript), não lê a área de transferência, não acessa o Keychain e não alcança serviços do próprio computador (`localhost`). Cada comando tem tempo limite (até 15 min). Em **Configurações → Geral → Modo Agente** dá para desligar a execução de comandos ou o acesso à internet (endereços da rede local ficam sempre bloqueados para downloads). No Windows e no Linux o agente manipula arquivos, mas a execução de comandos fica desativada.
+
+### Autonomia, plano e desfazer
+
+- **Planejar**: a IA só lê e propõe um plano; o botão **Executar plano** aprova e executa.
+- **Perguntar** (padrão): antes de executar comandos, apagar ou baixar, aparece um cartão **Permitir / Permitir sempre / Negar**.
+- **Automático**: faz tudo sem perguntar (sempre dentro do sandbox).
+- Antes de cada tarefa a pasta é guardada (checkpoint). **Desfazer alterações** na resposta volta a pasta ao estado anterior.
+
+### AGENTS.md, lista de tarefas, subagentes e skills
+
+- **AGENTS.md** na pasta (botão no painel Arquivos) traz as instruções do projeto; **Minhas instruções** valem para todas as suas tarefas.
+- Tarefas longas mostram uma **lista de tarefas** ao vivo.
+- **Usar pasta do computador** (só administradores) liga a conversa a uma pasta real (comandos continuam presos a ela).
+- **Subagentes** investigam em paralelo, só com leitura, e devolvem um resumo. **Skills** da biblioteca são carregadas só quando a tarefa pede.
+- Em tarefas muito longas o contexto antigo vira um **resumo automático**. Compatível com modelos que exigem `reasoning_content` (DeepSeek).
+
+## Modo Trabalho (estilo Cowork)
+
+Para trabalho de escritório: a IA lê PDFs, Word, Excel, PowerPoint e imagens da pasta e entrega **relatórios, planilhas e apresentações prontos**, além de organizar e renomear arquivos. **Não tem terminal** e responde sem jargão técnico. Usa a mesma pasta, autonomia, Desfazer e AGENTS.md do Agente e é liberado para quem tem o Agente.
+
+## Programador: Aplicar na pasta
+
+Nas respostas do Programador com arquivos nomeados, **Aplicar na pasta** mostra cada arquivo como novo, alterado (diff com linhas +/−) ou igual, grava os escolhidos na pasta da conversa e permite **Desfazer**.
 
 ## Esforço de raciocínio
 
@@ -369,6 +392,10 @@ Cazia/
 │   │   ├── formatPrompt.js # instruções de fórmulas, gráficos, diagramas e figuras enviadas aos modelos
 │   │   ├── workspace.js   # pasta de trabalho de cada conversa (caminhos confinados)
 │   │   ├── sandbox.js     # execução de comandos no sandbox do macOS
+│   │   ├── approvals.js   # autonomia (Planejar/Perguntar/Automático) e aprovações
+│   │   ├── checkpoints.js # checkpoints da pasta e Desfazer
+│   │   ├── agentContext.js # AGENTS.md e pasta do computador
+│   │   ├── subagent.js    # subagentes e skills sob demanda
 │   │   ├── db.js          # banco SQLite, importação das conversas antigas e backup diário
 │   │   ├── storage.js     # conversas: listar, buscar, salvar, excluir
 │   │   ├── projects.js    # projetos, arquivos de referência, memória e contexto enviado ao modelo
@@ -385,7 +412,10 @@ Cazia/
 │   ├── artifacts.js       # leitura dos blocos ```artefato e das versões (cliente e servidor)
 │   ├── ProjectModal.jsx, PersonalizeModal.jsx, AccountModal.jsx, UsersPanel.jsx, ChatPropsModal.jsx
 │   ├── common.jsx         # peças compartilhadas (diálogo, menu Baixar, ícones de arquivo)
-│   ├── AgentUI.jsx        # lista de ações e painel Arquivos do modo Agente
+│   ├── AgentUI.jsx        # lista de ações, autonomia, aprovações e painel Arquivos
+│   ├── AgentExtras.jsx    # lista de tarefas, editor de AGENTS.md e seletor de pasta
+│   ├── ApplyDialog.jsx, diff.js # Programador → Aplicar na pasta (diff)
+│   ├── HelpModal.jsx      # central de ajuda (⌘/)
 │   ├── ModelPicker.jsx
 │   ├── EffortPicker.jsx   # botão Esforço da barra de mensagem
 │   ├── VoiceButton.jsx    # ditado por voz (navegador ou Whisper da Groq)

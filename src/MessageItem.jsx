@@ -1,6 +1,8 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { AlertCircle, Brain, ChevronLeft, ChevronRight, Clipboard, Columns2, GitBranch, Pencil, RotateCcw, Sparkles, ChevronDown, Search } from 'lucide-react';
+import { AlertCircle, ClipboardCheck, FolderDown, Undo2, Brain, ChevronLeft, ChevronRight, Clipboard, Columns2, GitBranch, Pencil, RotateCcw, Sparkles, ChevronDown, Search } from 'lucide-react';
 import { ToolSteps } from './AgentUI.jsx';
+import { TodoList } from './AgentExtras.jsx';
+import { namedFiles } from './ApplyDialog.jsx';
 import MarkdownMessage from './MarkdownMessage.jsx';
 import { effortLabel } from './EffortPicker.jsx';
 import { DownloadMenu, Reasoning, fileIcon } from './common.jsx';
@@ -65,7 +67,7 @@ function ModelTag({ message, info }) {
 export default function MessageItem({
   message, isLastAssistant, user, activeId, modelInfo, currentModel, models, favorites, sending,
   editing, editValue, onEditStart, onEditChange, onEditCancel, onEditSubmit,
-  onCopy, onRegenerate, onBranch, onRemember, onUseVersion
+  onCopy, onRegenerate, onBranch, onRemember, onUseVersion, onRunPlan, onUndo, onApply, agentAllowed
 }) {
   const versions = message.versions || [];
   const all = useMemo(() => {
@@ -122,7 +124,16 @@ export default function MessageItem({
         ) : (
           <>
             {shown.reasoning && <Reasoning text={shown.reasoning} />}
+            {shown.todos?.length > 0 && <TodoList todos={shown.todos} />}
             {shown.steps?.length > 0 && <ToolSteps steps={shown.steps} />}
+            {shown.folderName && <div className="message-note">Trabalhou na sua pasta “{shown.folderName}”.</div>}
+            {shown.compacted > 0 && <div className="message-note" title="Como no Claude Code: as etapas antigas viraram um resumo para a tarefa continuar sem estourar o limite do modelo.">Contexto resumido automaticamente durante a tarefa{shown.compacted > 1 ? ` (${shown.compacted} vezes)` : ''}.</div>}
+            {shown.noCheckpoint && <div className="message-note">Sem “Desfazer” nesta resposta: a pasta passa de 200 MB.</div>}
+            {shown.approvals?.length > 0 && (
+              <div className="approval-log">{shown.approvals.map(a => (
+                <span key={a.id} className={a.status}>{a.status === 'allowed' ? 'Permitido' : 'Negado'}: {a.tool === 'run_command' ? a.args?.command : a.args?.path || a.args?.url}</span>
+              ))}</div>
+            )}
             {editing ? (
               <div className="edit-box">
                 <textarea autoFocus value={editValue} onChange={e => onEditChange(e.target.value)} rows={Math.min(10, editValue.split('\n').length + 1)} />
@@ -143,6 +154,12 @@ export default function MessageItem({
               const alt = models.find(m => m.key === shown.suggest);
               return alt ? <button className="suggest-button" onClick={() => onRegenerate(alt.key)}><RotateCcw size={13} /> Tentar com {alt.name} ({alt.providerName}), que respondeu há pouco</button> : null;
             })()}
+            {message.role === 'assistant' && shown.autonomy === 'plan' && isLastAssistant && !sending && !provisional && !shown.error && agentAllowed && (
+              <div className="plan-actions">
+                <button className="primary-button" onClick={() => onRunPlan?.()}><ClipboardCheck size={15} /> Executar plano</button>
+                <span>Ou escreva abaixo o que mudar no plano.</span>
+              </div>
+            )}
             {!shown.error && shown.adjusted && <div className="message-note" title="A Cazia encurtou a conversa para caber no limite deste modelo.">{shown.adjusted}</div>}
           </>
         )}
@@ -158,6 +175,12 @@ export default function MessageItem({
                 <button onClick={() => onRegenerate()}><RotateCcw size={13} /> Refazer{currentModel && info?.key !== currentModel.key ? ` com ${currentModel.name}` : ''}</button>
                 <RegenerateMenu models={models} favorites={favorites} currentKey={currentModel?.key} onPick={onRegenerate} />
               </>
+            )}
+            {message.role === 'assistant' && agentAllowed && !shown.steps?.length && !sending && !provisional && isCurrent && activeId && namedFiles(shown.text || '').length > 0 && (
+              <button onClick={() => onApply?.(shown)} title="Gravar os arquivos desta resposta na pasta de trabalho da conversa, vendo o que muda antes"><FolderDown size={13} /> Aplicar na pasta</button>
+            )}
+            {message.role === 'assistant' && shown.checkpoint && isCurrent && !sending && !provisional && agentAllowed && (
+              <button onClick={() => onUndo?.(shown)} title="Voltar a pasta de trabalho ao estado de antes desta resposta"><Undo2 size={13} /> Desfazer alterações</button>
             )}
             {all.length > 1 && <button onClick={() => setCompare(c => !c)} className={compare ? 'on' : ''}><Columns2 size={13} /> {compare ? 'Fechar comparação' : 'Comparar versões'}</button>}
             {!provisional && !sending && activeId && <button onClick={() => onBranch(message.id)} title="Abrir uma nova conversa a partir daqui, sem mexer nesta"><GitBranch size={13} /> Ramificar</button>}

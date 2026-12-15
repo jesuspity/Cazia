@@ -1,5 +1,47 @@
 # Histórico de versões
 
+## 5.9.0 — modo Trabalho, “Aplicar na pasta” e dica do modo
+
+Fase 4 do plano (inspirada no Cowork e no fluxo de revisão de mudanças dos editores com IA).
+
+- **Modo Trabalho** (estilo Cowork): a IA trabalha com seus documentos numa pasta e entrega Word, Excel, PowerPoint e PDF prontos, além de organizar e renomear arquivos. Não tem terminal (o comando não aparece nem para o modelo) e fala sem jargão. Usa a autonomia, o Desfazer, o AGENTS.md e a pasta do computador do Agente. Liberado para quem tem o Agente.
+- **Programador → “Aplicar na pasta”**: grava os arquivos de uma resposta na pasta da conversa. Antes mostra cada arquivo como novo, alterado (linhas +/− com o diff) ou igual, e você escolhe quais aplicar. A pasta é guardada antes, e o botão Desfazer volta tudo.
+- **Dica do modo** abaixo da caixa de mensagem, com “Saiba mais” que abre a Ajuda no tópico certo.
+- Na tela inicial, o cartão “Trabalhar com documentos” abre o modo Trabalho.
+- Ajuda atualizada. Testes: 104 no total.
+
+## 5.8.0 — subagentes, skills sob demanda, raciocínio do DeepSeek e resumo automático
+
+Fase 3 do plano (padrões do Claude Code e da API do DeepSeek).
+
+- **Subagentes** (ferramenta `delegate`): o Agente pode delegar investigações a subagentes com contexto próprio e só ferramentas de leitura; cada um devolve um resumo. Vários na mesma etapa rodam em paralelo. Subagentes não alteram arquivos nem criam outros subagentes. Funciona com os provedores de API e com o ChatGPT (o subagente é outra sessão do Codex em modo Plano).
+- **Skills sob demanda** (ferramenta `load_skill`): o Agente vê o catálogo das suas skills (nome e descrição) e carrega as instruções completas só quando a tarefa combina.
+- **DeepSeek e modelos com `reasoning_content`**: o raciocínio volta ao modelo nas rodadas com ferramentas, como a API exige (antes dava erro 400 no modo Agente).
+- **Resumo automático do contexto**: em tarefas longas, quando o trabalho passa de ~60% do limite do modelo, as etapas antigas viram um resumo (sem separar chamadas de ferramentas dos resultados). A resposta avisa quando isso acontece.
+- Ações interrompidas no meio de uma rodada recebem resposta “Interrompido.”, para a conversa com o modelo continuar válida.
+- Ajuda atualizada. Testes: 101 no total.
+
+## 5.7.0 — AGENTS.md, lista de tarefas ao vivo e pasta do computador
+
+Fase 2 do plano (padrões do Codex, Claude Code e Claude Cowork).
+
+- **AGENTS.md**: o Agente lê o `AGENTS.md` da raiz da pasta em toda resposta (regras do projeto: como rodar, testar, convenções). AGENTS.md de subpastas são indicados para ele ler antes de mexer nelas. Quando você pede para ele lembrar algo do projeto, ele registra no arquivo. Botão **AGENTS.md** no painel Arquivos (com modelo para começar).
+- **Minhas instruções** (AGENTS.md pessoal): regras suas para o Agente em todas as conversas; as da pasta têm prioridade.
+- **Lista de tarefas ao vivo**: ferramenta `update_todos`; a resposta mostra o que já foi feito, o que está em andamento e o que falta, com barra de progresso. Funciona também com o ChatGPT.
+- **Usar uma pasta do computador** (estilo Cowork, só administradores): painel Arquivos → “Usar pasta do computador”. O Agente trabalha nos arquivos reais da pasta, avisado de que são seus; os comandos continuam no sandbox (só escrevem nela, sem ler o resto da pasta pessoal) e o HOME/TMP do sandbox ficam na pasta interna da conversa. Bloqueados: pasta pessoal inteira, Mesa/Documentos/Downloads inteiros, pastas ocultas, Biblioteca (exceto Google Drive/iCloud) e qualquer pasta que contenha a Cazia ou os dados dela. Apagar a conversa nunca apaga a pasta.
+- Checkpoints: guardam a pasta de origem e recusam ser aplicados em outra; até 1 GB por conversa. Respostas em pastas maiores que 200 MB avisam que não há “Desfazer”.
+- Ajuda atualizada com os novos recursos. Testes: 97 no total.
+
+## 5.6.0 — Agente com autonomia, modo Plano, desfazer e central de ajuda
+
+Fase 1 do plano inspirado em Claude Code, Codex e Gemini CLI.
+
+- **Autonomia do Agente** (seletor ao lado dos modos): **Planejar** (só leitura), **Perguntar** (padrão) e **Automático**. No nível Perguntar, executar comandos, apagar e baixar arquivos mostram um cartão **Permitir / Permitir sempre nesta resposta / Negar**. Ações negadas aparecem riscadas e o modelo é avisado para seguir por outro caminho. Funciona com os provedores de API e com o ChatGPT (o servidor MCP consulta a Cazia por um portão local protegido por token).
+- **Modo Plano**: o Agente recebe só ferramentas de leitura e entrega objetivo, passos, riscos e como testar. O botão **Executar plano** troca para Perguntar e manda seguir o plano.
+- **Checkpoints e “Desfazer alterações”**: antes de cada resposta do Agente, a pasta de trabalho é copiada (sem node_modules, .venv e .git; até 200 MB; os 20 mais recentes). Desfazer volta a pasta para antes daquela resposta e guarda o estado atual, para dar para refazer.
+- **Central de ajuda** (botão “?” no topo, ⌘/Ctrl + / ou paleta de comandos): explica modos, autonomia, ferramentas do Agente, internet e pesquisa, outros recursos e atalhos, com busca.
+- Testes: 93 no total.
+
 ## 5.5.0 — várias contas do ChatGPT, mais contraste e o nome Cazia em tudo
 
 - **Várias contas do ChatGPT**: em Configurações → Provedores → "Adicionar provedor…" → **Outra conta do ChatGPT**. Cada conta tem nome próprio, login próprio (pasta `~/.casagpt/codex-home-<id>`) e aparece como um provedor separado na lista de modelos; entrar ou sair numa não mexe nas outras. Também dá para liberar contas diferentes para usuários diferentes (Usuários → Provedores).

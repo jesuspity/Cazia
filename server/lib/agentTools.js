@@ -5,6 +5,7 @@ import path from 'node:path';
 import { resolvePath, relativePath, listTree } from './workspace.js';
 import { runSandboxed, sandboxAvailable } from './sandbox.js';
 import { extractDocumentText, decodeText } from './attachments.js';
+import { READ_ONLY_TOOLS } from './approvals.js';
 import { WEB_TOOL_DEFINITIONS, assertPublicUrl, webSearch, readUrl } from './web.js';
 
 const MAX_READ_CHARS = 100_000;
@@ -66,9 +67,35 @@ export const TOOL_DEFINITIONS = [
     parameters: { type: 'object', required: ['path', 'markdown'], properties: { path: prop('string', 'Caminho do arquivo com a extensão do formato (ex.: relatorio.docx).'), markdown: prop('string', 'Conteúdo em Markdown (títulos, listas, tabelas, negrito…).') } }
   },
   {
+    name: 'update_todos',
+    description: 'Mostra ao usuário a lista de tarefas desta resposta, ao vivo. Use em tarefas com 3 ou mais passos: crie a lista no começo e envie a lista COMPLETA de novo sempre que um item começar ou terminar. Mantenha só um item "in_progress" por vez.',
+    parameters: {
+      type: 'object', required: ['todos'], properties: {
+        todos: {
+          type: 'array', description: 'Lista completa de tarefas, em ordem.',
+          items: { type: 'object', required: ['content', 'status'], properties: { content: prop('string', 'Tarefa curta, no imperativo.'), status: prop('string', 'pending, in_progress ou completed.', { enum: ['pending', 'in_progress', 'completed'] }) } }
+        }
+      }
+    }
+  },
+  {
     name: 'download_url',
     description: 'Baixa um arquivo da internet (http/https) para a pasta de trabalho.',
     parameters: { type: 'object', required: ['url', 'path'], properties: { url: prop('string', 'Endereço do arquivo.'), path: prop('string', 'Onde salvar (caminho relativo).') } }
+  }
+];
+
+/** Ferramentas que dependem do servidor da Cazia (skills do usuário e subagentes). */
+export const EXTRA_TOOL_DEFINITIONS = [
+  {
+    name: 'load_skill',
+    description: 'Carrega as instruções completas de uma skill do usuário (a lista de skills disponíveis está nas instruções). Use quando a tarefa combinar com a descrição de uma skill, antes de começar.',
+    parameters: { type: 'object', required: ['name'], properties: { name: prop('string', 'Nome da skill, como aparece na lista.') } }
+  },
+  {
+    name: 'delegate',
+    description: 'Delega uma investigação a um SUBAGENTE com contexto próprio e só ferramentas de leitura (listar, ler e procurar arquivos; internet se estiver ligada). Ele devolve só um resumo, economizando o seu contexto. Use para pesquisas longas na pasta ou na internet, ou para investigar várias coisas ao mesmo tempo (chame delegate várias vezes na mesma rodada: elas rodam em paralelo). Não use para alterar arquivos.',
+    parameters: { type: 'object', required: ['task'], properties: { task: prop('string', 'O que investigar, com todo o contexto necessário (o subagente não vê esta conversa).'), focus: prop('string', 'Pasta ou arquivos para olhar primeiro (opcional).') } }
   }
 ];
 
@@ -76,8 +103,19 @@ export const TOOL_DEFINITIONS = [
  * Formato de ferramentas da API OpenAI (chat/completions).
  * files: ferramentas da pasta de trabalho (modo Agente); web: pesquisa e leitura de páginas.
  */
-export const openAITools = ({ files = true, web = false } = {}) => [...(files ? TOOL_DEFINITIONS : []), ...(web ? WEB_TOOL_DEFINITIONS : [])]
+export const openAITools = ({ files = true, web = false, readOnly = false, extras = [], commands = true } = {}) => [...(files ? TOOL_DEFINITIONS : []), ...(web ? WEB_TOOL_DEFINITIONS : []), ...EXTRA_TOOL_DEFINITIONS.filter(t => extras.includes(t.name))]
+  .filter(t => !readOnly || READ_ONLY_TOOLS.has(t.name))
+  .filter(t => commands || t.name !== 'run_command')
   .map(t => ({ type: 'function', function: { name: t.name, description: t.description, parameters: t.parameters } }));
+
+/** Normaliza a lista de tarefas enviada pelo modelo. */
+export function cleanTodos(list) {
+  const statuses = ['pending', 'in_progress', 'completed'];
+  return (Array.isArray(list) ? list : [])
+    .map(t => ({ content: String(t?.content ?? t?.title ?? '').trim().slice(0, 200), status: statuses.includes(t?.status) ? t.status : 'pending' }))
+    .filter(t => t.content)
+    .slice(0, 30);
+}
 
 const size = n => (n < 1024 ? `${n} B` : n < 1048576 ? `${(n / 1024).toFixed(1)} KB` : `${(n / 1048576).toFixed(1)} MB`);
 
@@ -100,6 +138,18 @@ export async function runTool(name, args = {}, ctx) {
       let where = res.url;
       try { const u = new URL(res.url); where = `${u.hostname}${u.pathname.length > 1 ? u.pathname : ''}`; } catch { /* mantém */ }
       return { output: res.output, summary: `Leu ${where.slice(0, 90)} (${res.chars.toLocaleString('pt-BR')} caracteres)` };
+    }
+    case 'load_skill':
+    case 'delegate': {
+      const action = ctx.actions?.[name];
+      if (!action) throw new Error(name === 'delegate' ? 'Subagentes indisponíveis aqui.' : 'Nenhuma skill disponível.');
+      return action(args, ctx);
+    }
+    case 'update_todos': {
+      const todos = cleanTodos(args.todos);
+      if (!todos.length) throw new Error('Envie pelo menos uma tarefa em todos.');
+      const done = todos.filter(t => t.status === 'completed').length;
+      return { output: `Lista atualizada (${done}/${todos.length} concluídas).`, summary: `Tarefas: ${done}/${todos.length}`, todos };
     }
     case 'list_files': {
       const { files, skipped, truncated } = listTree(root, args.path || '.', { depth: Math.min(Number(args.depth) || 4, 10), limit: 800 });
@@ -191,7 +241,7 @@ export async function runTool(name, args = {}, ctx) {
       if (!sandboxAvailable()) throw new Error('A execução de comandos só está disponível no macOS (sandbox de segurança).');
       const command = String(args.command || '').trim();
       if (!command) throw new Error('Comando vazio.');
-      const r = await runSandboxed(root, command, { timeout: args.timeout_seconds, network: ctx.network, signal: ctx.signal, onOutput: ctx.onOutput });
+      const r = await runSandboxed(root, command, { timeout: args.timeout_seconds, network: ctx.network, scratch: ctx.scratch || root, signal: ctx.signal, onOutput: ctx.onOutput });
       const parts = [`$ ${command}`, `código de saída: ${r.code}${r.timedOut ? ' (tempo esgotado)' : ''} · ${(r.ms / 1000).toFixed(1)} s`];
       const tail = (text, max) => (text.length > max ? `[… início omitido (${text.length - max} caracteres) …]\n${text.slice(-max)}` : text);
       if (r.stdout.trim()) parts.push(`--- saída ---\n${tail(r.stdout.trimEnd(), 12_000)}`);
@@ -254,4 +304,27 @@ Como trabalhar:
 - Para Python com pacotes externos: python3 -m venv .venv && .venv/bin/pip install -q … e rode com .venv/bin/python. Use opções silenciosas (pip -q, npm --silent / --no-fund --no-audit) para não gastar contexto com saídas longas.
 - Para documentos e planilhas: use create_document (ou bibliotecas Python/Node quando precisar de formatação avançada).
 - Comandos não podem ser interativos (use flags como -y) e cada execução tem tempo limite.
+- Em tarefas com 3 ou mais passos, use update_todos: crie a lista no início e atualize (lista completa) a cada passo, para o usuário acompanhar.
 - Ao terminar, responda em português com um resumo curto do que foi feito, os arquivos criados/alterados e como usar. O usuário pode baixar os arquivos pelo painel "Arquivos" (ou tudo em .zip).`;
+
+export const PLAN_PROMPT = `MODO PLANO ATIVO (somente leitura). Antes de mexer em qualquer coisa, você investiga e propõe um plano para o usuário aprovar.
+- Você só tem ferramentas de LEITURA (listar, ler e procurar arquivos; pesquisar na internet se estiver ligada). Não crie, edite, apague nem execute nada.
+- Leia o que for preciso para entender a tarefa e a pasta de trabalho.
+- Responda em português com um plano em Markdown, nesta ordem:
+  1. **Objetivo** — o que será entregue, em uma ou duas frases.
+  2. **Passos** — lista numerada e concreta (arquivos a criar ou alterar, comandos a rodar).
+  3. **Riscos e dúvidas** — o que pode dar errado e o que precisa ser decidido pelo usuário.
+  4. **Como vou testar** — como confirmar que funcionou.
+- Termine dizendo que, se o usuário aprovar, basta clicar em "Executar plano".`;
+
+export const APPROVAL_NOTE = 'Algumas ações (executar comandos, apagar e baixar arquivos) podem pedir a aprovação do usuário antes de rodar. Se uma ação for negada, não insista: siga por outro caminho ou pergunte.';
+
+export const WORK_PROMPT = `MODO TRABALHO ATIVO (estilo Cowork). Você é um assistente de escritório que trabalha com os arquivos do usuário na pasta de trabalho: documentos, planilhas, apresentações, PDFs e imagens. NÃO há terminal nem programação neste modo.
+Como trabalhar:
+- Fale em linguagem simples, sem jargão técnico. Não mostre código, a não ser que o usuário peça.
+- Comece lendo os arquivos relevantes (read_file lê PDF, inclusive digitalizado, Word, Excel, PowerPoint e imagens). Anexos do usuário já estão na pasta.
+- Entregue arquivos prontos com create_document: relatórios e ofícios em .docx (ou .pdf), tabelas e cálculos em .xlsx (cada tabela vira uma planilha), apresentações em .pptx (cada título vira um slide). Use nomes de arquivo claros em português.
+- Para organizar a pasta: crie subpastas, mova e renomeie arquivos com make_dir e move_path. Antes de reorganizar muita coisa, mostre o plano.
+- Confira números e fontes; quando calcular algo, mostre o resultado na resposta também.
+- Em tarefas com vários passos, use update_todos para mostrar o progresso.
+- Ao terminar, diga em poucas linhas o que foi feito e quais arquivos foram criados ou alterados (o usuário baixa pelo painel Arquivos).`;
