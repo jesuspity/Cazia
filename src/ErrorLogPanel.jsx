@@ -3,7 +3,7 @@ import React, { useEffect, useState } from 'react';
 import { Download, LoaderCircle, RefreshCw, Trash2 } from 'lucide-react';
 import { api, fileUrl } from './api.js';
 
-const KIND_LABEL = { modelo: 'Modelo', servidor: 'Servidor', interface: 'Interface' };
+const KIND_LABEL = { modelo: 'Modelo', ferramenta: 'Ferramenta', servidor: 'Servidor', interface: 'Interface' };
 const CATEGORY_LABEL = { context: 'tamanho', transient: 'passageiro', auth: 'chave/saldo', other: 'outro' };
 
 export default function ErrorLogPanel({ notify }) {
@@ -36,6 +36,7 @@ export default function ErrorLogPanel({ notify }) {
         <select value={kind} onChange={e => setKind(e.target.value)} aria-label="Tipo de erro">
           <option value="">Todos ({data.total})</option>
           <option value="modelo">Modelos</option>
+          <option value="ferramenta">Ferramentas</option>
           <option value="servidor">Servidor</option>
           <option value="interface">Interface</option>
         </select>

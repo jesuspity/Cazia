@@ -166,7 +166,9 @@ export function saveSettings(next) {
         billing: ['free', 'subscription', 'paid'].includes(p.billing) ? p.billing : 'auto',
         modelFilter: String(p.modelFilter || ''),
         extraModels: String(p.extraModels || ''),
-        headers: p.headers && typeof p.headers === 'object' ? p.headers : (previous.headers || {})
+        headers: p.headers && typeof p.headers === 'object' ? p.headers : (previous.headers || {}),
+        // Conta particular de um usuário (só ele e os administradores usam). O dono nunca muda pelo formulário.
+        ...((previous.owner || p.owner) ? { owner: String(previous.owner || p.owner) } : {})
       };
     }).filter(p => p.id && p.baseURL);
   }

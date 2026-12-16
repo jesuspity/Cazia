@@ -7,6 +7,7 @@ import {
 } from 'lucide-react';
 import { api, fileUrl, prettySize } from './api.js';
 import { AgentsMdEditor, FolderPicker } from './AgentExtras.jsx';
+import { openFile } from './openFile.js';
 
 const TOOL_ICONS = {
   list_files: FolderOpen, read_file: Eye, write_file: FilePlus, edit_file: Pencil, delete_path: Trash2,
@@ -214,10 +215,11 @@ function TreeNode({ node, depth, chatId, collapsed, toggle, onPreview, onDelete,
 }
 
 /** Painel lateral com a pasta de trabalho da conversa. */
-export function WorkspacePanel({ chatId, version, onClose, notify, busy, isAdmin = false, refData = null, onRefUpload, onRefLocal, onRefClear }) {
+export function WorkspacePanel({ chatId, version, onClose, notify, busy, isAdmin = false, refData = null, onRefUpload, onRefFiles, onRefLocal, onRefClear }) {
   const [tab, setTab] = useState(refData?.folder ? 'ref' : 'out');
   const [refCollapsed, setRefCollapsed] = useState({});
   const refInputRef = useRef(null);
+  const refFilesRef = useRef(null);
   const lastOut = useRef(-1);
   const [data, setData] = useState(null);
   const [error, setError] = useState('');
@@ -244,26 +246,14 @@ export function WorkspacePanel({ chatId, version, onClose, notify, busy, isAdmin
   useEffect(() => { load(); }, [load, version]);
 
   const refFiles = refData?.files || [];
+  const attachedFiles = refData?.attachedFiles || [];
   const refTree = buildTree(refFiles.map(f => ({ ...f, type: 'file' })));
   const refHref = p => fileUrl(`/chats/${chatId}/ref/file?path=${encodeURIComponent(p)}&download=1`);
   // Pasta de referência recém-adicionada: mostra a subaba Referência.
   useEffect(() => { if (refData?.folder) setTab('ref'); }, [refData?.folder?.name]);
-  async function openRefPreview(node) {
-    if (IMAGE_EXT.test(node.name)) { setPreview({ path: node.path, image: true, ref: true }); return; }
-    try {
-      const result = await api(`/chats/${chatId}/ref/file?path=${encodeURIComponent(node.path)}&preview=1`);
-      setPreview({ path: node.path, text: result.text, truncated: result.truncated, ref: true });
-    } catch (e) { notify(e.message); }
-  }
-
-  async function openPreview(node) {
-    if (IMAGE_EXT.test(node.name)) { setPreview({ path: node.path, image: true }); return; }
-    if (!TEXT_EXT.test(node.name) && !/^[^.]+$/.test(node.name)) { setPreview({ path: node.path, other: true, size: node.size }); return; }
-    try {
-      const result = await api(`/chats/${chatId}/workspace/file?path=${encodeURIComponent(node.path)}&preview=1`);
-      setPreview(result.binary ? { path: node.path, other: true, size: result.size } : { path: node.path, text: result.text, truncated: result.truncated });
-    } catch (e) { notify(e.message); }
-  }
+  // Clicar num arquivo abre o visualizador (como um artefato), em qualquer modo.
+  function openRefPreview(node) { openFile({ chatId, src: 'ref', path: node.path, name: node.name }); }
+  function openPreview(node) { openFile({ chatId, src: 'out', path: node.path, name: node.name }); }
 
   async function remove(path, isDir) {
     if (!window.confirm(`Apagar ${isDir ? 'a pasta' : 'o arquivo'} "${path}"${isDir ? ' e todo o conteúdo' : ''}? Não dá para desfazer.`)) return;
@@ -308,23 +298,34 @@ export function WorkspacePanel({ chatId, version, onClose, notify, busy, isAdmin
         <button className="icon-button small" onClick={onClose} title="Fechar painel"><X size={15} /></button>
       </div>
       <div className="view-tabs ws-tabs">
-        <button className={tab === 'ref' ? 'active' : ''} onClick={() => { setTab('ref'); setPreview(null); }}>Referência<em>{refFiles.length}</em></button>
+        <button className={tab === 'ref' ? 'active' : ''} onClick={() => { setTab('ref'); setPreview(null); }}>Referência<em>{refFiles.length + attachedFiles.length}</em></button>
         <button className={tab === 'out' ? 'active' : ''} onClick={() => { setTab('out'); setPreview(null); }}>Saída<em>{fileCount}</em></button>
       </div>
       {tab === 'ref' && (
         <>
           <div className="ws-toolbar">
             <input ref={refInputRef} type="file" hidden webkitdirectory="" directory="" multiple onChange={e => { onRefUpload?.(e.target.files); e.target.value = ''; }} />
-            <button onClick={() => refInputRef.current?.click()}><Upload size={13} /> {refData?.folder ? 'Trocar pasta' : 'Adicionar pasta'}</button>
+            <input ref={refFilesRef} type="file" hidden multiple onChange={e => { onRefFiles?.(e.target.files); e.target.value = ''; }} />
+            <button onClick={() => refFilesRef.current?.click()} title="Envia arquivos para a referência desta conversa; depois cite com @nome"><Upload size={13} /> Adicionar arquivos</button>
+            <button onClick={() => refInputRef.current?.click()}><FolderOpen size={13} /> {refData?.folder ? 'Trocar pasta' : 'Adicionar pasta'}</button>
             {isAdmin && <button onClick={onRefLocal}><FolderOpen size={13} /> Pasta do computador</button>}
             {refData?.folder && <button onClick={onRefClear}><Trash2 size={13} /> Remover</button>}
           </div>
           {refData?.folder && <div className="ws-linked" title={refData.folder.path || refData.folder.name}><Folder size={12} /> {refData.folder.path || refData.folder.name} · só leitura · cite com @</div>}
           <div className="ws-tree">
-            {!refData?.folder && <div className="ws-empty">Nenhuma pasta de referência. Adicione uma pasta e cite os arquivos dela na mensagem com <strong>@nome</strong>.</div>}
+            {!refData?.folder && !attachedFiles.length && <div className="ws-empty">Nada aqui ainda. Adicione arquivos ou uma pasta e cite-os na mensagem com <strong>@nome</strong>. Os anexos da conversa também aparecem aqui.</div>}
             {refTree.children.map(node => (
               <TreeNode key={node.path} node={node} depth={0} chatId={chatId} collapsed={refCollapsed} selected={preview?.ref ? preview.path : ''} fileHref={refHref}
                 toggle={p => setRefCollapsed(c => ({ ...c, [p]: !c[p] }))} onPreview={openRefPreview} />
+            ))}
+            {attachedFiles.length > 0 && <div className="ws-section">Anexos da conversa</div>}
+            {attachedFiles.map(f => (
+              <div key={f.stored} className="ws-row ws-file" style={{ paddingLeft: 22 }}>
+                <button className="ws-name" onClick={() => openFile({ chatId, src: 'upload', path: f.stored, name: f.name })} title={`Abrir ${f.name} · cite com @`}>
+                  <File size={14} /><span>{f.name}</span><small>{prettySize(f.size || 0)}</small>
+                </button>
+                <span className="ws-actions"><a href={fileUrl(`/chats/${chatId}/files/${encodeURIComponent(f.stored)}`)} download={f.name} title="Baixar"><Download size={13} /></a></span>
+              </div>
             ))}
           </div>
         </>

@@ -5,20 +5,24 @@ import { api } from './api.js';
 
 /** Nível pela nota (quando há índice) ou pelo nome do modelo. */
 export const levelOf = m => (m.intel ? (m.intel.index >= 55 ? 'top' : m.intel.index >= 38 ? 'balanced' : 'fast') : tierOf(m));
+// Custo mostrado = preço da Artificial Analysis (US$ por milhão de tokens, mistura 3:1 entrada:saída).
 export function costLabel(intel) {
   if (!intel) return '';
-  if (intel.billing === 'subscription') return 'assinatura';
-  if (intel.cost === 0 || intel.billing === 'free') return 'grátis';
-  if (intel.cost === null || intel.cost === undefined) return 'custo ?';
-  return `US$ ${intel.cost < 0.1 ? intel.cost.toFixed(3) : intel.cost.toFixed(2)}/M`;
+  const p = intel.price;
+  if (p === null || p === undefined) return 'US$ ?';
+  if (p === 0) return 'US$ 0/M';
+  return `US$ ${p < 0.1 ? p.toFixed(3) : p.toFixed(2)}/M`;
 }
+export const costTitle = intel => (intel?.price === null || intel?.price === undefined
+  ? 'Sem preço na Artificial Analysis para este modelo (o administrador pode informar em Configurações → Modelos).'
+  : 'Preço por milhão de tokens segundo a Artificial Analysis (3 de entrada : 1 de saída).');
 const SOURCE = { aa: 'Índice de inteligência da Artificial Analysis', manual: 'Nota definida pelo administrador', estimate: 'Estimativa pelo nome do modelo (sem dado da Artificial Analysis)' };
 export function IntelBadge({ intel }) {
   if (!intel) return null;
   return <em className={`intel-badge ${intel.source}`} title={`${SOURCE[intel.source]}${intel.aaName ? ` · ${intel.aaName}` : ''}`}>{intel.source === 'estimate' ? '≈' : ''}IA {intel.index}</em>;
 }
 const SORTS = [['name', 'Nome'], ['smart', 'Inteligência'], ['value', 'Custo-benefício'], ['cheap', 'Menor custo']];
-const effCost = m => (m.intel?.cost ?? 3);
+const effCost = m => (m.intel?.price ?? 3); // preço da Artificial Analysis (o que aparece na lista)
 const sorters = {
   name: (a, b) => a.name.localeCompare(b.name),
   smart: (a, b) => (b.intel?.index || 0) - (a.intel?.index || 0),
@@ -166,7 +170,7 @@ export default function ModelPicker({ status, selected, onSelect, favorites, onT
                     <button className="model-option-main" onClick={() => { onSelect(model.key); setOpen(false); setQuery(''); }}>
                       <span>
                         <span className="model-title"><strong>{model.name}</strong> <IntelBadge intel={model.intel} />{model.local ? <em className="tier-badge local">local</em> : null}{model.health?.status === 'broken' ? <em className="tier-badge broken" title={`Falhou: ${model.health.reason}`}>com falha</em> : model.health?.status === 'limited' ? <em className="tier-badge limited" title={`Instável ou no limite de uso: ${model.health.reason}`}>instável</em> : model.health?.status === 'ok' ? <em className="tier-badge okay" title="Respondeu ao teste ou à última conversa">✓</em> : null}</span>
-                        <small>{['__fav', '__all'].includes(group.id) ? `${model.providerName} · ` : ''}{model.id}{model.context ? ` · ${Math.round(model.context / 1000)}k ctx` : ''}{model.intel ? <b className={`cost-label ${model.intel.cost === 0 ? 'free' : ''}`}> · {costLabel(model.intel)}</b> : model.free ? ' · grátis' : ''}</small>
+                        <small>{['__fav', '__all'].includes(group.id) ? `${model.providerName} · ` : ''}{model.id}{model.context ? ` · ${Math.round(model.context / 1000)}k ctx` : ''}{model.intel ? <b className="cost-label" title={costTitle(model.intel)}> · {costLabel(model.intel)}</b> : ''}</small>
                       </span>
                       {selected === model.key && <Check size={15} />}
                     </button>

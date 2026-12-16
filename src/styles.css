@@ -264,6 +264,7 @@ button:disabled { cursor: not-allowed; opacity: .48; }
   .mobile-close { display: inline-flex; margin-left: auto; }
   .topbar { height: 58px; min-height: 58px; padding: 0 12px; }
   .topbar-left { gap: 6px; }
+  .topbar-left .mobile-brand { display: none; }
   .topbar-title { display: none; }
   .mobile-brand { display: flex; align-items: center; gap: 7px; font: 700 13px 'Manrope', sans-serif; }
   .small-mark { width: 25px; height: 25px; border-radius: 8px; }
@@ -1421,3 +1422,74 @@ a.icon-button { text-decoration: none; }
 .ws-tabs { display: grid !important; grid-template-columns: 1fr 1fr; padding: 3px; border-radius: 10px; background: var(--panel-2); }
 .ws-tabs button { border-radius: 8px; padding: 6px 8px; font-weight: 600; color: var(--muted); }
 .ws-tabs button.active { background: var(--panel); color: var(--text); box-shadow: 0 1px 3px rgba(0,0,0,.12); }
+
+/* Visualizador de arquivos (abre arquivos gerados, de referência e anexos como artefato) */
+.file-viewer .artifact-body { overflow: auto; }
+.fv-center { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; padding: 18px; color: var(--muted); }
+.fv-center img, .fv-center video { max-width: 100%; max-height: 100%; object-fit: contain; border-radius: 8px; background: #fff; }
+.fv-other p { text-align: center; max-width: 360px; }
+.fv-note { padding: 8px 14px; font-size: 12px; color: var(--muted); }
+.fv-doc { white-space: normal; }
+.fv-table-wrap { flex: 1; overflow: auto; }
+.fv-table { border-collapse: collapse; font-size: 12.5px; min-width: 100%; }
+.fv-table th, .fv-table td { border: 1px solid var(--border); padding: 4px 8px; text-align: left; white-space: nowrap; max-width: 320px; overflow: hidden; text-overflow: ellipsis; }
+.fv-table thead th { position: sticky; top: 0; background: var(--panel-2); font-weight: 600; }
+.fv-table td:first-child, .fv-table th:first-child { color: var(--muted); text-align: right; background: var(--panel-2); }
+.fv-sheets { padding: 6px 10px; border-bottom: 1px solid var(--border); overflow-x: auto; }
+button.message-file { cursor: pointer; font: inherit; color: inherit; }
+button.message-file:hover { border-color: var(--accent); }
+.ws-section { padding: 10px 10px 4px; font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); }
+@media (max-width: 760px) { .file-viewer { position: fixed; inset: 0; z-index: 60; } }
+
+/* Composer: ícones de voz ao lado do microfone e menu "…" (internet, pesquisa profunda, código, conectores) */
+.voice-icon { display: grid; place-items: center; width: 33px; height: 33px; border: 1px solid transparent; border-radius: 10px; color: var(--muted); background: transparent; cursor: pointer; transition: .16s ease; }
+.voice-icon:hover { color: var(--text); background: color-mix(in srgb, var(--text) 7%, transparent); }
+.voice-icon.on { color: var(--accent); border-color: var(--border); background: color-mix(in srgb, var(--accent) 14%, transparent); }
+.composer-tool.more-tool { padding-inline: 6px; }
+.composer-tool.more-tool.open { color: var(--text); background: var(--panel-2); }
+.web-toggle.icon-only { padding: 5px 6px; }
+.more-menu { min-width: 270px; padding: 4px; }
+.more-menu button { flex-direction: row; align-items: center; gap: 10px; width: 100%; }
+.more-menu .more-icon { display: grid; place-items: center; width: 28px; height: 28px; border-radius: 8px; background: var(--panel-2); color: var(--muted); flex: 0 0 auto; }
+.more-menu button.on .more-icon { color: var(--accent); background: color-mix(in srgb, var(--accent) 14%, transparent); }
+.more-menu .more-text { flex: 1; display: flex; flex-direction: column; }
+.more-menu .more-check { color: var(--accent); flex: 0 0 auto; }
+/* Modos no topo, antes da escolha do modelo */
+.topbar-mode .mode-option { padding: 5px 9px; }
+@media (max-width: 760px) {
+  .topbar-mode .mode-option span { display: none; }
+}
+@media (max-width: 760px) {
+  /* No celular o modelo fica só no topo (ao lado dos modos); o do composer sai para não ficar cortado. */
+  .composer-tools .composer-picker, .composer-tools .composer-divider { display: none; }
+  .topbar-left { gap: 6px; }
+  .topbar-left .mobile-brand { display: none; }
+  .topbar-left .model-select-wrap { min-width: 0; flex: 1 1 auto; }
+  .topbar-left .model-select-wrap > button { max-width: 100%; overflow: hidden; }
+  .topbar-mode .mode-option { padding: 5px 7px; }
+}
+/* Menu do clipe (Anexar): arquivos, Google Drive e pasta de referência */
+.composer-tool.attach-tool { padding-inline: 6px; }
+.composer-tool.attach-tool.open { color: var(--text); background: var(--panel-2); }
+.attach-menu { min-width: 300px; padding: 4px; }
+.attach-menu > button { flex-direction: row; align-items: center; gap: 10px; width: 100%; }
+.attach-menu > button:disabled { opacity: .5; cursor: default; }
+.attach-menu .drive-link { border-top: 1px solid var(--border); margin-top: 4px; padding: 8px 6px 4px; }
+.attach-menu .more-icon { display: grid; place-items: center; width: 28px; height: 28px; border-radius: 8px; background: var(--panel-2); color: var(--muted); flex: 0 0 auto; }
+.attach-menu .more-text { flex: 1; display: flex; flex-direction: column; gap: 1px; }
+
+/* Minhas contas (provedores particulares de cada usuário) */
+.my-account-list { display: grid; gap: 10px; margin: 10px 0 14px; }
+.my-account { border: 1px solid var(--border); border-radius: 12px; padding: 10px 12px; background: var(--panel); display: grid; gap: 8px; }
+.my-account.off { opacity: .65; }
+.my-account-head { display: flex; align-items: center; gap: 8px; }
+.my-account-head .text-input { flex: 1; min-width: 0; font-weight: 600; }
+.my-account-icon { display: grid; place-items: center; width: 28px; height: 28px; border-radius: 8px; background: var(--panel-2); color: var(--accent); flex: 0 0 auto; }
+.my-account-owner { display: inline-flex; align-items: center; gap: 4px; font-size: 11.5px; color: var(--muted); padding: 3px 7px; border-radius: 99px; background: var(--panel-2); white-space: nowrap; }
+.switch-line { display: inline-flex; align-items: center; gap: 5px; font-size: 12px; color: var(--muted); white-space: nowrap; }
+.my-account-key { display: grid; gap: 6px; }
+.my-account-key small { color: var(--muted); overflow-wrap: anywhere; }
+.my-account-key form, .my-account-add { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.my-account-key form .text-input { flex: 1; min-width: 160px; }
+.my-account-form { display: grid; gap: 10px; padding: 12px; border: 1px solid var(--border); border-radius: 12px; background: var(--panel); }
+.my-accounts-others { margin-top: 18px; }

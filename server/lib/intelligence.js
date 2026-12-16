@@ -137,7 +137,10 @@ export function describeModel(model, provider, settings = getSettings()) {
   if (price) cost = (3 * (Number(price.in) || 0) + (Number(price.out) || 0)) / 4;
   else if (billing === 'free' || billing === 'subscription') cost = 0;
   else if (aa?.blended !== null && aa?.blended !== undefined) cost = aa.blended;
-  return { index: Math.round(index), source, aaName: aa?.name || '', aaSlug: aa?.slug || '', billing, cost };
+  // Preço de tabela (US$ por milhão de tokens, 3:1 entrada:saída) da Artificial Analysis, ou o informado
+  // pelo administrador: é o que aparece na interface, mesmo quando o provedor é grátis ou por assinatura.
+  const listPrice = price ? cost : (aa?.blended ?? null);
+  return { index: Math.round(index), source, aaName: aa?.name || '', aaSlug: aa?.slug || '', billing, cost, price: listPrice };
 }
 
 /** Acrescenta "intel" a cada modelo da lista (para o seletor). */

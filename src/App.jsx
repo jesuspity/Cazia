@@ -16,7 +16,7 @@ import ConnectScreen from './ConnectScreen.jsx';
 import LoginScreen from './LoginScreen.jsx';
 import Sidebar, { MOD } from './Sidebar.jsx';
 import MessageItem from './MessageItem.jsx';
-import Composer, { MAX_FILES, MAX_FILE_BYTES } from './Composer.jsx';
+import Composer, { MAX_FILES, MAX_FILE_BYTES, ModeSwitch } from './Composer.jsx';
 import Palette from './Palette.jsx';
 import ProjectModal from './ProjectModal.jsx';
 import PersonalizeModal from './PersonalizeModal.jsx';
@@ -24,6 +24,7 @@ import HelpModal from './HelpModal.jsx';
 import ApplyDialog from './ApplyDialog.jsx';
 import LibraryModal from './LibraryModal.jsx';
 import ArtifactPanel from './ArtifactPanel.jsx';
+import FileViewer from './FileViewer.jsx';
 import { ArtifactContext } from './ArtifactContext.js';
 import { extractArtifacts, scanArtifacts } from './artifacts.js';
 import { TagsDialog, MoveDialog } from './ChatPropsModal.jsx';
@@ -50,7 +51,7 @@ export default function App() {
   // Esforço de raciocínio escolhido para cada modelo ({ "provedor::modelo": "high" }).
   const [efforts, setEfforts] = useState(() => { try { return JSON.parse(storage('casa-gpt-effort', '{}')) || {}; } catch { return {}; } });
   // Internet ligada ou desligada (vale para todos os modelos; fica salvo neste navegador).
-  const [webOn, setWebOn] = useState(() => storage('casa-gpt-web', '0') === '1');
+  const [webOn, setWebOn] = useState(() => storage('cazia-web', '1') === '1');
   const [codeOn, setCodeOn] = useState(() => storage('cazia-code', '0') === '1');
   const [refData, setRefData] = useState(null);
   const [refPicker, setRefPicker] = useState(null);
@@ -61,6 +62,14 @@ export default function App() {
   const setAutonomy = value => { setAutonomyState(value); try { localStorage.setItem('casa-gpt-autonomy', value); } catch { /* sem armazenamento */ } };
   const [workspaceOpen, setWorkspaceOpen] = useState(false);
   const [artifactId, setArtifactId] = useState(null);
+  // Arquivo aberto no visualizador (Saída, Referência ou anexo), como um artefato.
+  const [viewFile, setViewFile] = useState(null);
+  useEffect(() => {
+    const onOpen = e => { setArtifactId(null); setViewFile(e.detail); };
+    window.addEventListener('cazia-open-file', onOpen);
+    return () => window.removeEventListener('cazia-open-file', onOpen);
+  }, []);
+  useEffect(() => { setViewFile(null); }, [activeId]);
   const [artifactEdits, setArtifactEdits] = useState({});
   const [filesVersion, setFilesVersion] = useState(0);
   const [theme, setTheme] = useState(() => storage('cazia-theme', 'light'));
@@ -301,9 +310,14 @@ export default function App() {
     });
   }
 
+  function changeMode(next) {
+    setMode(next);
+    if ((next === 'agent' || next === 'work') && activeId && window.innerWidth > 1100) setWorkspaceOpen(true);
+  }
+
   function toggleWeb() {
     setWebOn(on => {
-      store('casa-gpt-web', on ? '0' : '1');
+      store('cazia-web', on ? '0' : '1');
       notify(on ? 'Internet desligada: o modelo responde só com o que sabe.' : 'Internet ligada: o modelo pode pesquisar e ler páginas e PDFs para responder.');
       return !on;
     });
@@ -366,9 +380,26 @@ export default function App() {
       form.append('name', files[0].webkitRelativePath.split('/')[0] || 'pasta');
       notify(`Enviando a pasta (${files.length} arquivos)…`);
       const r = await api(`/chats/${id}/ref-upload`, { method: 'POST', body: form });
-      setRefData(r);
+      setRefData(current => ({ ...(current || {}), ...r }));
       if (window.innerWidth > 1100) setWorkspaceOpen(true);
       notify(`Pasta de referência: ${r.folder.name} (${r.files.length} arquivos). Digite @ para citar um arquivo.`);
+    } catch (error) { notify(error.message); }
+  }
+  // Arquivos soltos para a referência (aba Arquivos → Adicionar arquivos): citáveis com @.
+  async function uploadRefFiles(list) {
+    const files = Array.from(list || []);
+    if (!files.length) return;
+    try {
+      const id = await ensureChatId();
+      const form = new FormData();
+      files.forEach(f => form.append('files', f, f.name));
+      form.append('paths', JSON.stringify(files.map(f => f.name)));
+      form.append('name', refData?.folder?.name || 'Arquivos');
+      form.append('append', '1');
+      notify(`Enviando ${files.length} arquivo(s)…`);
+      const r = await api(`/chats/${id}/ref-upload`, { method: 'POST', body: form });
+      setRefData(current => ({ ...(current || {}), ...r }));
+      notify(`${files.length} arquivo(s) adicionados. Digite @ para citar.`);
     } catch (error) { notify(error.message); }
   }
   async function attachDriveLink(url) {
@@ -757,6 +788,7 @@ export default function App() {
           <div className="topbar-left">
             <button className="icon-button mobile-menu" onClick={() => setSidebarOpen(true)} aria-label="Abrir menu"><Menu size={19} /></button>
             <div className="mobile-brand"><span className="brand-mark small-mark"><img src="./favicon.svg" alt="" width="26" height="26" /></span></div>
+            <div className="topbar-mode"><ModeSwitch mode={mode} onChange={changeMode} allowAgent={user.agent} disabled={sending} /></div>
             <ModelPicker status={status} selected={selectedModel} onSelect={setSelectedModel} favorites={favorites} canTest={user.admin}
               onToggleFavorite={toggleFavorite} onRefresh={() => refreshStatus(true)} onOpenSettings={tab => openSettings(tab)} />
           </div>
@@ -834,7 +866,7 @@ export default function App() {
         <Composer
           draft={draft} setDraft={setDraft} attachments={attachments} setAttachments={setAttachments} addFiles={addFiles} dragging={dragging}
           autonomy={autonomy} onAutonomy={setAutonomy}
-          mode={mode} onHelp={topic => setHelpOpen(topic)} onMode={next => { setMode(next); if ((next === 'agent' || next === 'work') && activeId && window.innerWidth > 1100) setWorkspaceOpen(true); }}
+          mode={mode} onHelp={topic => setHelpOpen(topic)} onMode={changeMode}
           user={user} sending={sending} status={status} selectedModel={selectedModel} onSelectModel={setSelectedModel} favorites={favorites}
           onToggleFavorite={toggleFavorite} onRefresh={() => refreshStatus(true)} onOpenSettings={openSettings}
           currentModel={currentModel} currentEffort={currentEffort} onEffort={chooseEffort} webOn={webOn} onToggleWeb={toggleWeb} speakOn={speakOn} onToggleSpeak={toggleSpeak} voiceChat={voiceChat} onToggleVoiceChat={toggleVoiceChat} onVoiceSend={() => sendRef.current?.()} researchOn={researchOn} onToggleResearch={toggleResearch} codeOn={codeOn} onToggleCode={toggleCode} tokenEstimate={tokenEstimate} refData={refData} onDrivePick={attachFromDrive} onDriveLink={attachDriveLink} onRefUpload={uploadRefFolder} onRefLocal={pickRefLocal} onRefClear={clearRefFolder} isAdmin={Boolean(user?.admin)}
@@ -844,12 +876,13 @@ export default function App() {
           onSend={sendMessage} onStop={stop} textareaRef={textareaRef} />
       </main>
 
+      {viewFile && !artifactId && <FileViewer file={viewFile} onClose={() => setViewFile(null)} />}
       {artifactId && panelArtifacts.length > 0 && (
         <ArtifactPanel artifacts={panelArtifacts} activeId={artifactId} live={liveArtifact} sending={sending}
           onSelect={setArtifactId} onClose={() => setArtifactId(null)} onSaveEdit={saveArtifactEdit} notify={notify} />
       )}
       {workspaceOpen && activeId && (
-        <WorkspacePanel isAdmin={Boolean(user.admin)} chatId={activeId} version={filesVersion} refData={refData} onRefUpload={uploadRefFolder} onRefLocal={pickRefLocal} onRefClear={clearRefFolder} busy={sending && (mode === 'agent' || mode === 'work')} notify={notify} onClose={() => setWorkspaceOpen(false)} />
+        <WorkspacePanel isAdmin={Boolean(user.admin)} chatId={activeId} version={filesVersion} refData={refData} onRefUpload={uploadRefFolder} onRefFiles={uploadRefFiles} onRefLocal={pickRefLocal} onRefClear={clearRefFolder} busy={sending && (mode === 'agent' || mode === 'work')} notify={notify} onClose={() => setWorkspaceOpen(false)} />
       )}
       {settingsOpen && <SettingsModal initialTab={settingsTab} onUser={u => setUser(prev => ({ ...prev, ...u }))} onOpenPersonalize={() => setPersonalizeOpen(true)} status={status} models={status.models} user={user} notify={notify} onConnectorsChanged={refreshLibrary} onOpenChat={id => { setSettingsOpen(false); openChat(id); }} onClose={() => setSettingsOpen(false)} onSaved={() => refreshStatus(true)} />}
       {paletteOpen && (

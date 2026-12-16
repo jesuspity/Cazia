@@ -1,5 +1,18 @@
 # Histórico de versões
 
+## 5.14.0 — contas particulares, arquivos citados com @ corrigidos, visualizador de arquivos e nova barra de mensagem
+
+- **Minhas contas** (Configurações → Minhas contas, para todos os usuários): cada usuário conecta a própria conta do ChatGPT (login da assinatura) ou a própria chave de API (OpenAI, Anthropic, Gemini, OpenRouter, Groq, DeepSeek, Mistral… ou outra compatível com OpenAI, só https público). A chave é testada antes de salvar. Os modelos dessas contas aparecem só para o dono; o dono renomeia, desativa, troca a chave, entra ou sai do ChatGPT e remove. **Administradores veem e usam todas** as contas particulares e podem desativá-las ou removê-las. Até 10 contas por usuário.
+
+- **Correção: arquivos citados com @** (PDF, Word, Excel, PowerPoint) chegavam ao modelo como “[object Object]”. Agora vai o texto do arquivo. No Agente e no Trabalho, `read_file` também lê os arquivos da pasta de referência (antes dava “Arquivo não encontrado”), inclusive com o ChatGPT.
+- **Aba Arquivos → Referência**: botão “Adicionar arquivos” (arquivos soltos, citáveis com @) e a lista dos anexos da conversa.
+- **Registro de falhas**: ferramentas que falham (arquivo não encontrado, comando com erro…) entram em Configurações → Erros, no novo tipo “Ferramentas”.
+- **Abrir arquivos na Cazia, como artefato**, em todos os modos: PDF, imagens, planilhas com abas, Word e PowerPoint (texto), HTML isolado, Markdown, CSV e código. Vale para a Saída, a Referência, os anexos e os links de arquivos nas respostas.
+- **Modos no topo** (Chat, Trabalho, Programador, Agente), antes da escolha do modelo. No celular, só os ícones.
+- **Clipe único**: Anexar virou só o ícone do clipe, com um menu para arquivos do computador, Google Drive (seletor ou link) e pasta de referência (os botões “Drive” e “Pasta” saíram da barra).
+- **Barra de mensagem**: Internet, Pesquisa profunda, Executar código e Conectores foram para o menu “…” à esquerda (o que estiver ligado aparece como ícone). À direita, só ícones, nesta ordem: conversar por voz, falar, ditado e enviar. **A Internet vem ligada por padrão.**
+- **Custo dos modelos pela Artificial Analysis**: o seletor mostra o preço em US$ por milhão de tokens da Artificial Analysis (mistura 3:1), sem “grátis” nem “assinatura”; “US$ ?” quando ela não tem o preço. “Menor custo” ordena por esse preço.
+
 ## 5.13.0 — Google Drive por usuário e janela do @
 
 - **Google Drive** (botão “Drive” em todos os modos): “Escolher do Google Drive” abre o seletor oficial do Google com a conta de cada usuário (permissão drive.file: só os arquivos escolhidos; o acesso fica no navegador). Documentos, Planilhas e Apresentações do Google chegam como .docx, .xlsx e .pptx. Também dá para colar o link de um arquivo compartilhado. O administrador liga o seletor em Configurações → Geral → Google Drive.

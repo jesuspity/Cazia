@@ -70,7 +70,12 @@ export async function readRefFile(root, rel) {
   const name = path.basename(real);
   let text;
   if (TEXT_EXT.test(name) || !/\.[^.]+$/.test(name)) text = decodeText(buffer);
-  else if (DOC_EXT.test(name)) text = await extractDocumentText(buffer, name, '', { maxChars: REF_LIMITS.chars });
+  else if (DOC_EXT.test(name)) {
+    // extractDocumentText devolve { text, note, ocr }: usar só o texto (antes ia "[object Object]").
+    const out = await extractDocumentText(buffer, name, '', { maxChars: REF_LIMITS.chars });
+    if (!out?.text) return `[Não foi possível ler o texto: ${out?.note || 'documento sem texto'}]`;
+    text = `${out.ocr ? '[texto obtido por OCR]\n' : ''}${out.text}`;
+  }
   else return '[Arquivo binário (imagem, áudio ou outro formato): o conteúdo não pode ser lido como texto.]';
   text = String(text || '');
   return text.length > REF_LIMITS.chars ? `${text.slice(0, REF_LIMITS.chars)}\n[… arquivo cortado em ${REF_LIMITS.chars} caracteres …]` : text;
@@ -94,19 +99,22 @@ export function findMentions(text, files) {
 }
 
 /** Recebe a pasta enviada pelo navegador (arquivos + caminhos relativos). */
-export function saveUploadedFolder(chatId, files, paths, name) {
+export function saveUploadedFolder(chatId, files, paths, name, { append = false } = {}) {
   if (!files.length) throw fail('Nenhum arquivo recebido.');
-  if (files.length > REF_LIMITS.files) throw fail(`A pasta tem arquivos demais (limite: ${REF_LIMITS.files}).`);
-  const total = files.reduce((n, f) => n + f.size, 0);
-  if (total > REF_LIMITS.totalBytes) throw fail('A pasta passa de 200 MB.');
   const dir = uploadDir(chatId);
-  fs.rmSync(dir, { recursive: true, force: true });
+  // append: só acrescenta arquivos soltos à pasta que já existe (botão "Adicionar arquivos").
+  const existing = append && fs.existsSync(dir) ? listRefFiles(dir) : [];
+  if (files.length + existing.length > REF_LIMITS.files) throw fail(`Arquivos demais (limite: ${REF_LIMITS.files}).`);
+  const total = files.reduce((n, f) => n + f.size, 0) + existing.reduce((n, f) => n + f.size, 0);
+  if (total > REF_LIMITS.totalBytes) throw fail('A pasta passa de 200 MB.');
+  if (!append) fs.rmSync(dir, { recursive: true, force: true });
   fs.mkdirSync(dir, { recursive: true });
   let saved = 0;
   files.forEach((file, i) => {
     // Tira a primeira parte (o nome da própria pasta) e qualquer ".." do caminho.
     const parts = String(paths[i] || file.originalname).split(/[\\/]+/).filter(p => p && p !== '.' && p !== '..');
-    if (parts.length > 1) parts.shift();
+    if (append) parts.splice(0, parts.length - 1); // arquivos soltos: só o nome
+    else if (parts.length > 1) parts.shift();
     if (!parts.length || parts.some(p => p.startsWith('.') || SKIP.has(p))) return;
     const target = path.join(dir, ...parts);
     if (!target.startsWith(dir + path.sep)) return;

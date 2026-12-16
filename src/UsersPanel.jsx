@@ -13,7 +13,7 @@ export default function UsersPanel({ me, notify }) {
 
   const load = useCallback(() => api('/users').then(d => setUsers(d.users)).catch(e => notify(e.message)), [notify]);
   useEffect(() => { load(); }, [load]);
-  useEffect(() => { api('/settings').then(d => setProviders((d.providers || []).map(p => ({ id: p.id, name: p.name, enabled: p.enabled })))).catch(() => {}); }, []);
+  useEffect(() => { api('/settings').then(d => setProviders((d.providers || []).filter(p => !p.owner).map(p => ({ id: p.id, name: p.name, enabled: p.enabled })))).catch(() => {}); }, []);
 
   function toggleProvider(user, id, on) {
     const current = user.providers || providers.map(p => p.id);

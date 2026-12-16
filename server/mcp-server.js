@@ -9,7 +9,7 @@ import readline from 'node:readline';
 import { TOOL_DEFINITIONS, EXTRA_TOOL_DEFINITIONS, CODE_TOOL_DEFINITIONS, runTool } from './lib/agentTools.js';
 import { READ_ONLY_TOOLS, RISKY_TOOLS, normalizeAutonomy } from './lib/approvals.js';
 
-const [root, network = '1', commands = '1', autonomyArg = 'auto', gateUrl = '', scratchArg = '', toolsetArg = ''] = process.argv.slice(2);
+const [root, network = '1', commands = '1', autonomyArg = 'auto', gateUrl = '', scratchArg = '', toolsetArg = '', refArg = ''] = process.argv.slice(2);
 // toolset "code": só a ferramenta run_python (Executar código no Chat).
 const codeOnly = toolsetArg === 'code';
 const autonomy = normalizeAutonomy(autonomyArg);
@@ -40,7 +40,7 @@ if (!root || !fs.existsSync(root)) {
   process.stderr.write('Pasta de trabalho inválida.\n');
   process.exit(1);
 }
-const ctx = { root: fs.realpathSync(root), scratch: scratchArg && fs.existsSync(scratchArg) ? fs.realpathSync(scratchArg) : undefined, network: network === '1', allowCommands: commands === '1', actions: { load_skill: args => remote('load_skill', args), delegate: args => remote('delegate', args) } };
+const ctx = { root: fs.realpathSync(root), scratch: scratchArg && fs.existsSync(scratchArg) ? fs.realpathSync(scratchArg) : undefined, refRoot: refArg && fs.existsSync(refArg) ? fs.realpathSync(refArg) : undefined, network: network === '1', allowCommands: commands === '1', actions: { load_skill: args => remote('load_skill', args), delegate: args => remote('delegate', args) } };
 
 const send = message => process.stdout.write(`${JSON.stringify(message)}\n`);
 const reply = (id, result) => send({ jsonrpc: '2.0', id, result });

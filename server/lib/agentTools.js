@@ -7,6 +7,7 @@ import { runSandboxed, sandboxAvailable } from './sandbox.js';
 import { extractDocumentText, decodeText } from './attachments.js';
 import { READ_ONLY_TOOLS } from './approvals.js';
 import { WEB_TOOL_DEFINITIONS, assertPublicUrl, webSearch, readUrl } from './web.js';
+import { listRefFiles, readRefFile } from './refFolder.js';
 
 const MAX_READ_CHARS = 100_000;
 const MAX_WRITE_BYTES = 5 * 1024 * 1024;
@@ -137,6 +138,18 @@ const size = n => (n < 1024 ? `${n} B` : n < 1048576 ? `${(n / 1024).toFixed(1)}
  * Executa uma ferramenta. ctx = { root, network, allowCommands, signal, onOutput }.
  * Devolve { output (texto para o modelo), summary (texto curto para a tela), changed (arquivos alterados) }.
  */
+// Acha um arquivo da pasta de referência pelo caminho, pelo nome ou sem o nome da própria pasta.
+function refLookup(refRootDir, wanted) {
+  const files = listRefFiles(refRootDir);
+  const clean = String(wanted || '').replace(/^@/, '').replace(/^"|"$/g, '').replace(/^\.?\//, '').toLowerCase();
+  const exact = files.find(f => f.path.toLowerCase() === clean);
+  if (exact) return exact.path;
+  const tail = files.find(f => clean.endsWith(`/${f.path.toLowerCase()}`));
+  if (tail) return tail.path;
+  const base = clean.split('/').pop();
+  return files.find(f => f.path.split('/').pop().toLowerCase() === base)?.path || null;
+}
+
 export async function runTool(name, args = {}, ctx) {
   const { root } = ctx;
   const rel = p => relativePath(root, resolvePath(root, p));
@@ -175,6 +188,11 @@ export async function runTool(name, args = {}, ctx) {
     }
     case 'read_file': {
       const file = resolvePath(root, args.path);
+      // Arquivos da pasta de referência (citados com @) não estão na pasta de trabalho: lê de lá.
+      if (!fs.existsSync(file) && ctx.refRoot) {
+        const hit = refLookup(ctx.refRoot, args.path);
+        if (hit) return { output: await readRefFile(ctx.refRoot, hit), summary: `Leu ${hit} (pasta de referência)` };
+      }
       if (!fs.existsSync(file)) throw new Error(`Arquivo não encontrado: ${args.path}`);
       if (fs.statSync(file).isDirectory()) throw new Error(`${args.path} é uma pasta; use list_files.`);
       const buffer = fs.readFileSync(file);

@@ -4,8 +4,8 @@ import path from 'node:path';
 import fs from 'node:fs';
 import crypto from 'node:crypto';
 import { ROOT, UPLOADS_DIR, listChats, listTags, getChat, saveChat, createChat, deleteChat, newId, uploadPath, saveUpload } from './lib/storage.js';
-import { getSettings, saveSettings, publicSettings, resolveKey } from './lib/settings.js';
-import { listAllModels, listProviderModels, clearModelCache, streamChat } from './lib/providers.js';
+import { getSettings, saveSettings, publicSettings, resolveKey, PROVIDER_PRESETS } from './lib/settings.js';
+import { listAllModels, listProviderModels, clearModelCache, streamChat, isLocalProvider } from './lib/providers.js';
 import { withIntel, autoModels, rankModels, getAutoConfig, setAutoConfig, intelStatus, refreshIntel, STRATEGIES } from './lib/intelligence.js';
 import { normalizeEffort } from './lib/effort.js';
 import { WEB_PROMPT } from './lib/web.js';
@@ -22,8 +22,8 @@ import { findChrome, htmlToPdf } from './lib/pdf.js';
 import { INTERNAL_SECRET, listSchedules, createSchedule, updateSchedule, deleteSchedule, runNow, startScheduler } from './lib/schedules.js';
 import { listConnectors, createConnector, updateConnector, deleteConnector, testConnector, enabledConnectors, CONNECTOR_PRESETS } from './lib/connectors.js';
 import { listSkills, createSkill, updateSkill, deleteSkill, importSkills, listAssistants, getAssistant, createAssistant, updateAssistant, deleteAssistant, listTemplates, installTemplate, buildSkillContext } from './lib/skills.js';
-import { processUploads, toProviderMessage, MAX_FILES, MAX_FILE_SIZE } from './lib/attachments.js';
-import { loginStatus, startLogin, cancelLogin, getLoginState, forgetAccount } from './lib/chatgpt.js';
+import { processUploads, toProviderMessage, extractDocumentText, MAX_FILES, MAX_FILE_SIZE } from './lib/attachments.js';
+import { loginStatus, startLogin, cancelLogin, getLoginState, forgetAccount, codexInstalled } from './lib/chatgpt.js';
 import { extractCodeBlocks, collectProjectFiles } from '../src/codefiles.js';
 import { workspaceDir, removeWorkspace, resolvePath, listTree, zipWorkspace, relativePath } from './lib/workspace.js';
 import { sandboxAvailable, analysisPython } from './lib/sandbox.js';
@@ -387,7 +387,14 @@ const chatgptAccount = req => {
   return provider ? provider.id : id === 'chatgpt' ? 'chatgpt' : null;
 };
 const UNSAVED = 'Salve as configurações antes de entrar nesta conta do ChatGPT.';
-app.get('/api/chatgpt', requireAdmin, wrap(async (req, res) => {
+// Administradores entram em qualquer conta; cada usuário, só na sua conta particular.
+const chatgptAccess = (req, res, next) => {
+  if (req.user?.admin) return next();
+  const id = String(req.query.provider || req.body?.provider || '');
+  const provider = getSettings().providers.find(p => p.id === id && p.type === 'chatgpt');
+  return provider?.owner && provider.owner === req.user?.username ? next() : res.status(403).json({ error: 'Esta conta do ChatGPT não é sua.' });
+};
+app.get('/api/chatgpt', chatgptAccess, wrap(async (req, res) => {
   const account = chatgptAccount(req);
   if (!account) return res.json({ status: { installed: true, loggedIn: false, unsaved: true, method: '' }, login: { status: 'idle' } });
   const login = getLoginState({ account });
@@ -395,16 +402,23 @@ app.get('/api/chatgpt', requireAdmin, wrap(async (req, res) => {
   if (login.status === 'done') { clearModelCache(); cancelLogin({ account }); }
   res.json({ status: await loginStatus({ force: req.query.force === '1' || login.status === 'done', account }), login });
 }));
-app.post('/api/chatgpt/login', requireAdmin, wrap(async (req, res) => {
+app.post('/api/chatgpt/login', chatgptAccess, wrap(async (req, res) => {
   const account = chatgptAccount(req);
   if (!account) return res.status(400).json({ error: UNSAVED });
   clearModelCache();
   res.json({ login: startLogin({ method: req.body?.method === 'browser' ? 'browser' : 'device', account }) });
 }));
-app.post('/api/chatgpt/cancel', requireAdmin, (req, res) => {
+app.post('/api/chatgpt/cancel', chatgptAccess, (req, res) => {
   const account = chatgptAccount(req);
   res.json({ login: account ? cancelLogin({ account }) : { status: 'idle' } });
 });
+// Acesso a um provedor: contas particulares só para o dono e os administradores; as demais seguem a lista do usuário.
+function canUse(user, providerID) {
+  const provider = getSettings().providers.find(p => p.id === providerID);
+  if (provider?.owner) return Boolean(user && (user.admin || provider.owner === user.username));
+  return canUseProvider(user, providerID);
+}
+
 function parseModelKey(value) {
   const [providerID, ...rest] = String(value || '').split('::');
   return { providerID, modelID: rest.join('::') };
@@ -426,11 +440,11 @@ function makeTitle(text, files) {
 
 app.get('/api/status', wrap(async (req, res) => {
   const all = await listAllModels({ force: req.query.force === '1' });
-  const models = all.models.filter(m => canUseProvider(req.user, m.providerID));
-  const providers = all.providers.filter(p => canUseProvider(req.user, p.id));
+  const models = all.models.filter(m => canUse(req.user, m.providerID));
+  const providers = all.providers.filter(p => canUse(req.user, p.id));
   const settings = getSettings();
   const health = healthMap();
-  const defaultModel = canUseProvider(req.user, parseModelKey(settings.defaultModel).providerID) ? settings.defaultModel : '';
+  const defaultModel = canUse(req.user, parseModelKey(settings.defaultModel).providerID) ? settings.defaultModel : '';
   refreshIntel().catch(() => {});
   const rich = withIntel(models.map(m => (health[m.key] ? { ...m, health: health[m.key] } : m)), providers, settings);
   res.json({ version: VERSION, builtinOrigins: BUILTIN_ORIGINS, models: [...autoModels(), ...rich], providers, defaultModel, favorites: settings.favorites || [], intel: intelStatus(), autoConfig: getAutoConfig(req.user.username), codeAvailable: codeAvailable(), tokenSaver: getTokenSaver(req.user.username) });
@@ -443,7 +457,7 @@ app.get('/api/auto-model', (req, res) => res.json({ ...getAutoConfig(req.user.us
 app.put('/api/auto-model', (req, res) => res.json(setAutoConfig(req.user.username, req.body || {})));
 app.get('/api/auto-model/preview', wrap(async (req, res) => {
   const all = await listAllModels({});
-  const usable = withIntel(all.models.filter(m => canUseProvider(req.user, m.providerID)), all.providers, getSettings());
+  const usable = withIntel(all.models.filter(m => canUse(req.user, m.providerID)), all.providers, getSettings());
   const config = getAutoConfig(req.user.username);
   const health = healthMap();
   const pick = m => ({ key: m.key, name: m.name, providerName: m.providerName, intel: m.intel });
@@ -535,6 +549,84 @@ app.post('/api/providers/test', requireAdmin, wrap(async (req, res) => {
   clearModelCache();
   res.json({ ok: result.ok, error: result.error, count: result.models.length, ms: result.ms, sample: result.models.slice(0, 8).map(m => m.id) });
 }));
+
+// ---------- Minhas contas: provedores particulares de cada usuário ----------
+// Cada usuário conecta a própria conta do ChatGPT ou a própria chave de API. A conta fica com "owner" = usuário:
+// só ele (e os administradores, que veem e gerenciam todas) usam os modelos dela.
+const MY_LIMIT = 10;
+const myPresets = () => PROVIDER_PRESETS.filter(p => p.type !== 'chatgpt' && !p.noKey && !isLocalProvider(p)).map(p => ({ id: p.id, name: p.name, baseURL: p.baseURL, docs: p.docs || '', freeOnly: Boolean(p.freeOnly) }));
+const ownProvider = (req, id = req.params.id) => getSettings().providers.find(p => p.id === id && p.owner && (p.owner === req.user.username));
+const maskKey = key => (!key ? '' : key.length <= 10 ? '••••' : `${key.slice(0, 5)}…${key.slice(-4)}`);
+const myView = p => ({ id: p.id, name: p.name, type: p.type || 'api', baseURL: p.type === 'chatgpt' ? '' : p.baseURL, enabled: p.enabled, freeOnly: Boolean(p.freeOnly), hasKey: Boolean(p.apiKey), keyHint: maskKey(p.apiKey), owner: p.owner });
+function checkMyURL(value) {
+  let url;
+  try { url = new URL(String(value || '').trim()); } catch { throw Object.assign(new Error('Endereço da API inválido.'), { status: 400 }); }
+  // Usuários comuns não apontam o servidor para a rede local (só administradores ligam serviços locais).
+  if (url.protocol !== 'https:' || isLocalProvider({ baseURL: url.href })) throw Object.assign(new Error('Use um endereço https:// público da API (serviços locais só o administrador configura).'), { status: 400 });
+  return url.href.replace(/\/+$/, '');
+}
+const userSlug = name => String(name || '').toLowerCase().replace(/[^a-z0-9_-]/g, '').slice(0, 20) || 'u';
+function saveProviders(list) {
+  saveSettings({ providers: list });
+  clearModelCache();
+}
+app.get('/api/my-providers', (req, res) => {
+  const all = getSettings().providers;
+  res.json({
+    providers: all.filter(p => p.owner === req.user.username).map(myView),
+    // O administrador vê também as contas particulares de todos os usuários.
+    others: req.user.admin ? all.filter(p => p.owner && p.owner !== req.user.username).map(myView) : [],
+    presets: myPresets(), limit: MY_LIMIT, chatgptAvailable: codexInstalled()
+  });
+});
+app.post('/api/my-providers', wrap(async (req, res) => {
+  const body = req.body || {};
+  const all = getSettings().providers;
+  if (all.filter(p => p.owner === req.user.username).length >= MY_LIMIT) return res.status(400).json({ error: `Limite de ${MY_LIMIT} contas particulares.` });
+  const id = `u-${userSlug(req.user.username)}-${Math.random().toString(36).slice(2, 8)}`;
+  const who = req.user.name || req.user.username;
+  let provider;
+  if (body.kind === 'chatgpt') {
+    provider = { id, name: String(body.name || `ChatGPT de ${who}`).trim().slice(0, 60), baseURL: 'chatgpt://conta', type: 'chatgpt', apiKey: '', keyRef: '', enabled: true, owner: req.user.username };
+  } else {
+    const preset = myPresets().find(p => p.id === body.preset);
+    const baseURL = preset ? preset.baseURL : checkMyURL(body.baseURL);
+    const apiKey = String(body.apiKey || '').trim();
+    if (!apiKey) return res.status(400).json({ error: 'Cole a chave da API.' });
+    const full = PROVIDER_PRESETS.find(p => p.id === preset?.id);
+    provider = { id, name: String(body.name || `${preset?.name || 'API'} de ${who}`).trim().slice(0, 60), baseURL, apiKey, keyRef: '', enabled: true, freeOnly: Boolean(body.freeOnly ?? preset?.freeOnly), headers: full?.headers || {}, owner: req.user.username };
+    const test = await listProviderModels(provider, { force: true });
+    if (!test.ok) return res.status(400).json({ error: `A API não respondeu com essa chave: ${test.error || 'erro desconhecido'}` });
+  }
+  saveProviders([...all, provider]);
+  res.json({ provider: myView(getSettings().providers.find(p => p.id === id)) });
+}));
+app.put('/api/my-providers/:id', wrap(async (req, res) => {
+  const current = ownProvider(req) || (req.user.admin ? getSettings().providers.find(p => p.id === req.params.id && p.owner) : null);
+  if (!current) return res.status(404).json({ error: 'Conta não encontrada.' });
+  const body = req.body || {};
+  const next = { ...current };
+  if (body.name !== undefined) next.name = String(body.name).trim().slice(0, 60) || current.name;
+  if (body.enabled !== undefined) next.enabled = Boolean(body.enabled);
+  if (current.type !== 'chatgpt') {
+    if (body.freeOnly !== undefined) next.freeOnly = Boolean(body.freeOnly);
+    if (body.baseURL !== undefined && body.baseURL !== current.baseURL) next.baseURL = req.user.admin ? String(body.baseURL).trim().replace(/\/+$/, '') : checkMyURL(body.baseURL);
+    if (body.apiKey) next.apiKey = String(body.apiKey).trim();
+    if (body.apiKey || body.baseURL !== undefined) {
+      const test = await listProviderModels(next, { force: true });
+      if (!test.ok) return res.status(400).json({ error: `A API não respondeu: ${test.error || 'erro desconhecido'}` });
+    }
+  }
+  saveProviders(getSettings().providers.map(p => (p.id === current.id ? next : p)));
+  res.json({ provider: myView(getSettings().providers.find(p => p.id === current.id)) });
+}));
+app.delete('/api/my-providers/:id', (req, res) => {
+  const current = ownProvider(req) || (req.user.admin ? getSettings().providers.find(p => p.id === req.params.id && p.owner) : null);
+  if (!current) return res.status(404).json({ error: 'Conta não encontrada.' });
+  saveProviders(getSettings().providers.filter(p => p.id !== current.id));
+  if (current.type === 'chatgpt') forgetAccount(current.id);
+  res.json({ ok: true });
+});
 
 // ---------- Conversas ----------
 
@@ -668,7 +760,8 @@ app.get('/api/chats/:id/ref', (req, res) => {
   // Sugestões do @: também os arquivos da pasta do Agente/Trabalho e os anexos já enviados.
   const workspace = ['agent', 'work'].includes(chat.mode) && req.user.agent ? listRefFiles(agentRoot(chat).root, 1000) : [];
   const attached = [...new Set(chat.messages.flatMap(m => (m.files || []).map(f => f.name)))].slice(-100);
-  res.json({ folder: refInfo(chat), files: root ? listRefFiles(root) : [], workspace, attached });
+  const attachedFiles = chat.messages.flatMap(m => (m.files || []).filter(f => f.stored).map(f => ({ name: f.name, stored: f.stored, size: f.size || 0 }))).slice(-100);
+  res.json({ folder: refInfo(chat), files: root ? listRefFiles(root) : [], workspace, attached, attachedFiles });
 });
 // Abrir/baixar um arquivo da pasta de referência (só leitura).
 app.get('/api/chats/:id/ref/file', wrap(async (req, res) => {
@@ -689,9 +782,80 @@ app.get('/api/chats/:id/ref/file', wrap(async (req, res) => {
   if (req.query.download === '1') res.setHeader('Content-Disposition', `attachment; filename*=UTF-8''${encodeURIComponent(path.basename(real))}`);
   res.setHeader('X-Content-Type-Options', 'nosniff');
   const ext = path.extname(real).toLowerCase();
-  if (!['.png', '.jpg', '.jpeg', '.gif', '.webp'].includes(ext)) res.setHeader('Content-Type', 'application/octet-stream');
-  res.setHeader('Content-Security-Policy', "default-src 'none'; img-src 'self' data:; sandbox");
+  if (ext === '.pdf') res.setHeader('Content-Type', 'application/pdf');
+  else if (!['.png', '.jpg', '.jpeg', '.gif', '.webp'].includes(ext)) res.setHeader('Content-Type', 'application/octet-stream');
+  if (ext !== '.pdf') res.setHeader('Content-Security-Policy', "default-src 'none'; img-src 'self' data:; sandbox");
   res.sendFile(real);
+}));
+// Visualizador de arquivos ("abrir como artefato"): devolve o tipo e o conteúdo para mostrar na interface.
+// src = out (pasta de trabalho/saída), ref (pasta de referência) ou upload (anexo, path = nome guardado).
+const VIEW_IMAGE = /\.(png|jpe?g|gif|webp|bmp|ico)$/i;
+const VIEW_SHEET = /\.(xlsx|xlsm|xls|ods)$/i;
+const VIEW_DOC = /\.(docx?|odt|rtf|pptx?|odp)$/i;
+const VIEW_TEXT = /\.(txt|md|markdown|csv|tsv|json|jsonl|xml|ya?ml|toml|ini|cfg|log|html?|svg|css|scss|js|jsx|mjs|cjs|ts|tsx|py|rb|go|rs|java|kt|swift|c|h|cpp|hpp|cs|php|sh|zsh|bash|sql|r|tex|bib|srt|vtt|vue|svelte|dart|lua|pl)$/i;
+app.get('/api/chats/:id/view', wrap(async (req, res) => {
+  const chat = ownChat(req);
+  if (!chat) return res.status(404).json({ error: 'Conversa não encontrada.' });
+  const src = String(req.query.src || 'out');
+  const rel = String(req.query.path || '');
+  let file;
+  let name = path.basename(rel);
+  let rawUrl;
+  const enc = encodeURIComponent(rel);
+  if (src === 'upload') {
+    file = uploadPath(chat.id, rel);
+    const meta = chat.messages.flatMap(m => m.files || []).find(f => f.stored === rel);
+    name = meta?.name || name;
+    rawUrl = `/chats/${chat.id}/files/${enc}`;
+  } else if (src === 'ref') {
+    const root = refRoot(chat);
+    if (!root) return res.status(404).json({ error: 'Esta conversa não tem pasta de referência.' });
+    const target = path.resolve(root, rel);
+    try { file = fs.realpathSync(target); } catch { file = null; }
+    if (!file || !target.startsWith(root + path.sep) || !file.startsWith(root + path.sep)) return res.status(404).json({ error: 'Arquivo não encontrado.' });
+    rawUrl = `/chats/${chat.id}/ref/file?path=${enc}`;
+  } else {
+    const root = ownWorkspace(req, res, { read: true });
+    if (!root) return;
+    try { file = resolvePath(root, rel); } catch (error) { return res.status(400).json({ error: error.message }); }
+    rawUrl = `/chats/${chat.id}/workspace/file?path=${enc}`;
+  }
+  if (!file || !fs.existsSync(file) || !fs.statSync(file).isFile()) return res.status(404).json({ error: 'Arquivo não encontrado.' });
+  const size = fs.statSync(file).size;
+  const base = { name, size, rawUrl, downloadUrl: src === 'upload' ? rawUrl : `${rawUrl}&download=1` };
+  const MAX = 400_000;
+  if (VIEW_IMAGE.test(name)) return res.json({ ...base, kind: 'image' });
+  if (/\.pdf$/i.test(name)) return res.json({ ...base, kind: 'pdf' });
+  if (/\.(mp3|wav|ogg|m4a|aac|flac)$/i.test(name)) return res.json({ ...base, kind: 'audio' });
+  if (/\.(mp4|webm|mov)$/i.test(name)) return res.json({ ...base, kind: 'video' });
+  if (size > 25 * 1024 * 1024) return res.json({ ...base, kind: 'other', note: 'Arquivo grande demais para mostrar aqui.' });
+  const buffer = fs.readFileSync(file);
+  if (VIEW_SHEET.test(name)) {
+    try {
+      const XLSX = await import('xlsx');
+      const lib = XLSX.default?.read ? XLSX.default : XLSX;
+      const book = lib.read(buffer, { type: 'buffer' });
+      const sheets = book.SheetNames.slice(0, 20).map(sheetName => {
+        const rows = lib.utils.sheet_to_json(book.Sheets[sheetName], { header: 1, raw: false, defval: '' });
+        return { name: sheetName, rows: rows.slice(0, 1000).map(r => r.slice(0, 60).map(c => String(c ?? ''))), total: rows.length };
+      });
+      return res.json({ ...base, kind: 'sheet', sheets });
+    } catch (error) { return res.json({ ...base, kind: 'other', note: `Não consegui abrir a planilha (${error.message}).` }); }
+  }
+  if (VIEW_DOC.test(name)) {
+    let text = '';
+    if (src === 'upload') { try { text = fs.readFileSync(`${file}.txt`, 'utf8'); } catch { /* sem texto extraído */ } }
+    if (!text) { const out = await extractDocumentText(buffer, name, '', { maxChars: MAX }); text = out.text || ''; if (!text) return res.json({ ...base, kind: 'other', note: out.note || 'Documento sem texto.' }); }
+    return res.json({ ...base, kind: 'document', text: text.slice(0, MAX), truncated: text.length > MAX });
+  }
+  if (VIEW_TEXT.test(name) || !/\.[^.]+$/.test(name) || !buffer.subarray(0, 8000).includes(0)) {
+    if (buffer.subarray(0, 8000).includes(0)) return res.json({ ...base, kind: 'other' });
+    const text = buffer.subarray(0, MAX).toString('utf8');
+    const ext = (/\.([^.]+)$/.exec(name)?.[1] || '').toLowerCase();
+    const kind = ['html', 'htm'].includes(ext) ? 'html' : ext === 'svg' ? 'svg' : ['md', 'markdown'].includes(ext) ? 'markdown' : ['csv', 'tsv'].includes(ext) ? 'csv' : 'code';
+    return res.json({ ...base, kind, ext, text, truncated: size > MAX });
+  }
+  res.json({ ...base, kind: 'other' });
 }));
 app.put('/api/chats/:id/ref', (req, res) => {
   const chat = ownChat(req);
@@ -715,7 +879,10 @@ app.post('/api/chats/:id/ref-upload', (req, res) => {
       if (!chat) return res.status(404).json({ error: 'Conversa não encontrada.' });
       let paths = [];
       try { paths = JSON.parse(req.body?.paths || '[]'); } catch { /* sem caminhos */ }
-      chat.refFolder = saveUploadedFolder(chat.id, req.files || [], paths, req.body?.name);
+      const append = req.body?.append === '1';
+      if (append && chat.refFolder?.kind === 'local') throw Object.assign(new Error('A referência é uma pasta do computador: coloque os arquivos nela ou troque por uma pasta enviada.'), { status: 400 });
+      const saved = saveUploadedFolder(chat.id, req.files || [], paths, req.body?.name, { append: append && Boolean(chat.refFolder) });
+      chat.refFolder = append && chat.refFolder ? chat.refFolder : saved;
       saveChat(chat, { touch: false });
       const root = refRoot(chat);
       res.json({ folder: refInfo(chat), files: root ? listRefFiles(root) : [] });
@@ -862,7 +1029,7 @@ app.get('/api/chats/:id/workspace/file', (req, res) => {
     }
     // Arquivos do agente nunca rodam como página da Cazia (HTML/SVG viram texto ou download).
     res.setHeader('X-Content-Type-Options', 'nosniff');
-    res.setHeader('Content-Security-Policy', "default-src 'none'; img-src 'self' data:; style-src 'unsafe-inline'; sandbox");
+    if (path.extname(file).toLowerCase() !== '.pdf') res.setHeader('Content-Security-Policy', "default-src 'none'; img-src 'self' data:; style-src 'unsafe-inline'; sandbox");
     // A pasta fica dentro de ~/.casagpt; o caminho já foi validado por resolvePath.
     res.sendFile(file, { dotfiles: 'allow' });
   } catch (error) {
@@ -1059,7 +1226,7 @@ app.post('/api/chats/:id/messages', uploadFiles, wrap(async (req, res) => {
   let auto = null;
   if (providerID === 'auto') {
     const all = await listAllModels({});
-    const usable = withIntel(all.models.filter(m => canUseProvider(req.user, m.providerID)), all.providers, getSettings());
+    const usable = withIntel(all.models.filter(m => canUse(req.user, m.providerID)), all.providers, getSettings());
     const config = getAutoConfig(req.user.username);
     const strategy = STRATEGIES[modelID] ? modelID : config.strategy;
     const candidates = rankModels(usable, strategy, { order: config.order, health: healthMap() }).slice(0, 6);
@@ -1067,7 +1234,7 @@ app.post('/api/chats/:id/messages', uploadFiles, wrap(async (req, res) => {
     auto = { strategy, candidates, index: 0 };
     ({ providerID, modelID } = parseModelKey(candidates[0].key));
   }
-  if (!canUseProvider(req.user, providerID)) return res.status(403).json({ error: 'Seu usuário não tem acesso a este provedor. Escolha outro modelo.' });
+  if (!canUse(req.user, providerID)) return res.status(403).json({ error: 'Seu usuário não tem acesso a este provedor. Escolha outro modelo.' });
   let provider = findProvider(providerID);
   const regenerate = req.body?.regenerate === '1';
   const effort = normalizeEffort(req.body?.effort);
@@ -1138,7 +1305,7 @@ app.post('/api/chats/:id/messages', uploadFiles, wrap(async (req, res) => {
   if (agentMode) {
     const { files: tree } = listTree(root, '.', { depth: 3, limit: 300 });
     const lines = tree.map(f => (f.type === 'dir' ? `${f.path}/` : f.path));
-    workspaceNote = `${linked ? `ATENÇÃO: você está trabalhando numa PASTA REAL do usuário (“${path.basename(root)}”), não numa pasta temporária. São arquivos dele: leia antes de mudar, não apague nem reorganize nada sem ele pedir, e prefira editar a reescrever arquivos inteiros.\n` : ''}Conteúdo atual da pasta de trabalho${lines.length >= 300 ? ' (parcial)' : ''}:\n${lines.length ? lines.join('\n') : '(vazia)'}\nExecução de comandos: ${workMode ? 'não disponível no modo Trabalho' : !sandboxAvailable() ? 'indisponível neste sistema' : settings.agentCommands === false ? 'desativada' : 'ativada'}. Internet: ${settings.agentNetwork === false ? 'desativada' : 'ativada'}. Quando o usuário citar um arquivo com @nome, é um arquivo desta pasta: leia-o com read_file antes de responder. Autonomia: ${planMode ? 'Plano (somente leitura)' : autonomy === 'ask' ? 'pedir aprovação para ações arriscadas' : 'automática'}.`;
+    workspaceNote = `${linked ? `ATENÇÃO: você está trabalhando numa PASTA REAL do usuário (“${path.basename(root)}”), não numa pasta temporária. São arquivos dele: leia antes de mudar, não apague nem reorganize nada sem ele pedir, e prefira editar a reescrever arquivos inteiros.\n` : ''}Conteúdo atual da pasta de trabalho${lines.length >= 300 ? ' (parcial)' : ''}:\n${lines.length ? lines.join('\n') : '(vazia)'}\nExecução de comandos: ${workMode ? 'não disponível no modo Trabalho' : !sandboxAvailable() ? 'indisponível neste sistema' : settings.agentCommands === false ? 'desativada' : 'ativada'}. Internet: ${settings.agentNetwork === false ? 'desativada' : 'ativada'}. Quando o usuário citar um arquivo com @nome: se for da pasta de referência, o conteúdo já vem na mensagem dele (em <arquivo_referencia>), e read_file também lê arquivos da pasta de referência pelo caminho; se for desta pasta de trabalho, leia-o com read_file antes de responder. Autonomia: ${planMode ? 'Plano (somente leitura)' : autonomy === 'ask' ? 'pedir aprovação para ações arriscadas' : 'automática'}.`;
   }
   // Internet: o ChatGPT usa a busca da própria OpenAI; os demais, as ferramentas web_search e read_url da Cazia.
   let webTools = web && provider.type !== 'chatgpt' && (!agentMode || settings.agentNetwork !== false);
@@ -1270,7 +1437,7 @@ app.post('/api/chats/:id/messages', uploadFiles, wrap(async (req, res) => {
       const gate = createGate({ autonomy, chatId: chat.id, username: req.user.username, emit: onEvent, signal: controller.signal });
       const network = settings.agentNetwork !== false;
       const actions = makeActions({ owner: req.user.username, provider, model: modelID, root, scratch, network, webAllowed: network && web, signal: controller.signal, onEvent, effort });
-      const ctx = { root, scratch, network, allowCommands: !workMode && settings.agentCommands !== false, gate, actions };
+      const ctx = { root, scratch, refRoot: refRoot(chat) || undefined, network, allowCommands: !workMode && settings.agentCommands !== false, gate, actions };
       if (provider.type === 'chatgpt') {
         const channel = openChannel(gate, actions);
         try {
@@ -1344,7 +1511,7 @@ app.post('/api/chats/:id/messages', uploadFiles, wrap(async (req, res) => {
     // Sugere um modelo que respondeu bem recentemente (mesmo provedor primeiro).
     try {
       const health = healthMap();
-      const okKeys = Object.entries(health).filter(([k, h]) => h.status === 'ok' && k !== `${providerID}::${modelID}` && canUseProvider(req.user, k.split('::')[0])).sort((a, b) => b[1].at - a[1].at).map(([k]) => k);
+      const okKeys = Object.entries(health).filter(([k, h]) => h.status === 'ok' && k !== `${providerID}::${modelID}` && canUse(req.user, k.split('::')[0])).sort((a, b) => b[1].at - a[1].at).map(([k]) => k);
       const sameProvider = okKeys.find(k => k.startsWith(`${providerID}::`));
       const suggestion = sameProvider || okKeys.find(k => k.startsWith('chatgpt::')) || okKeys[0];
       if (suggestion && suggestion !== `${providerID}::${modelID}`) assistant.suggest = suggestion;
@@ -1354,6 +1521,10 @@ app.post('/api/chats/:id/messages', uploadFiles, wrap(async (req, res) => {
       provider: provider.name, model: modelID, mode: research ? 'pesquisa' : workMode ? 'trabalho' : agentMode ? 'agente' : web ? 'internet' : chat.mode || 'chat',
       chatId: chat.id, adjust: assistant.adjusted, attempts: recoveryLog, promptChars: JSON.stringify(messages).length
     });
+  }
+  // Ferramentas que falharam (arquivo não encontrado, comando com erro…) também vão para o registro de falhas.
+  for (const step of (assistant.steps || []).filter(st => st.status === 'error').slice(0, 10)) {
+    logError({ kind: 'ferramenta', user: req.user.username, message: `${step.name}: ${step.error || step.summary || 'falhou'}`, provider: provider.name, model: modelID, mode: workMode ? 'trabalho' : agentMode ? 'agente' : codeRun ? 'código' : web ? 'internet' : chat.mode || 'chat', chatId: chat.id });
   }
   if (!assistant.stopped && !/^\/imagem/i.test(text)) { try { recordHealth(`${providerID}::${modelID}`, assistant.error || ''); } catch { /* registro é só informativo */ } }
   assistant.steps?.forEach(step => { if (step.status === 'running') step.status = 'stopped'; });

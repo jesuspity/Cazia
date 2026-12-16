@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { AudioLines, AlertCircle, ArrowUp, Bot, Briefcase, Code2, SquareTerminal, FolderSearch, Cloud, HelpCircle, Globe, MessageSquare, Paperclip, Plug, Square, Telescope, Volume2, X } from 'lucide-react';
+import { AudioLines, AlertCircle, ArrowUp, Bot, Briefcase, Check, Code2, MoreHorizontal, SquareTerminal, FolderSearch, Cloud, HelpCircle, Globe, MessageSquare, Paperclip, Plug, Square, Telescope, Volume2, X } from 'lucide-react';
 import ModelPicker from './ModelPicker.jsx';
 import EffortPicker from './EffortPicker.jsx';
 import VoiceButton, { joinDictation } from './VoiceButton.jsx';
@@ -27,7 +27,7 @@ const PLACEHOLDERS = {
   plan: 'Descreva a tarefa: o Agente vai investigar e propor um plano antes de mexer em algo…'
 };
 
-function ModeSwitch({ mode, onChange, allowAgent, disabled }) {
+export function ModeSwitch({ mode, onChange, allowAgent, disabled }) {
   return (
     <div className="mode-switch" role="radiogroup" aria-label="Modo">
       {MODES.filter(m => !m.agentOnly || allowAgent).map(({ id, label, icon: Icon, title }) => (
@@ -96,9 +96,27 @@ export default function Composer({
     setTimeout(() => { const el = textareaRef.current; if (el) { el.focus(); el.setSelectionRange(pos, pos); setCaret(pos); } }, 0);
   };
   const syncCaret = e => setCaret(e.target.selectionStart ?? 0);
-  const [refMenu, setRefMenu] = useState(false);
+  const [moreMenu, setMoreMenu] = useState(false);
   const [driveMenu, setDriveMenu] = useState(false);
   const [driveUrl, setDriveUrl] = useState('');
+  // Menus do composer fecham com Esc ou com um clique fora deles.
+  useEffect(() => {
+    if (!moreMenu && !driveMenu) return undefined;
+    const close = () => { setMoreMenu(false); setDriveMenu(false); };
+    const onKey = e => { if (e.key === 'Escape') close(); };
+    const onDown = e => { if (!e.target.closest?.('.ref-menu-wrap')) close(); };
+    document.addEventListener('keydown', onKey);
+    document.addEventListener('mousedown', onDown);
+    return () => { document.removeEventListener('keydown', onKey); document.removeEventListener('mousedown', onDown); };
+  }, [moreMenu, driveMenu]);
+  // Menu "…": internet, pesquisa profunda, executar código e conectores.
+  const chatLike = mode !== 'agent' && mode !== 'work';
+  const extraOptions = [
+    { id: 'web', label: 'Internet', icon: Globe, on: webOn, toggle: onToggleWeb, hint: 'Pesquisa e lê páginas e PDFs quando precisa', title: 'O modelo pode pesquisar na internet e ler páginas para responder.' },
+    chatLike && { id: 'research', label: 'Pesquisa profunda', icon: Telescope, on: researchOn, toggle: onToggleResearch, hint: 'Relatório com fontes (alguns minutos)', title: 'Para a próxima mensagem: planeja, pesquisa e lê várias fontes e escreve um relatório com citações.' },
+    chatLike && status?.codeAvailable && { id: 'code', label: 'Executar código', icon: SquareTerminal, on: codeOn, toggle: onToggleCode, hint: 'Python para contas, planilhas e gráficos', title: 'O modelo roda Python num ambiente isolado.' },
+    connectorsAvailable && { id: 'connectors', label: 'Conectores', icon: Plug, on: connectorsOn, toggle: onToggleConnectors, hint: 'Notion e outros (só ChatGPT)', title: 'O ChatGPT pode usar os serviços conectados.' }
+  ].filter(Boolean);
 
   // Ajusta a altura do campo de texto ao conteúdo.
   useEffect(() => {
@@ -149,7 +167,7 @@ export default function Composer({
             ))}
             {!atMatches.length && <div className="mention-empty">{mentionable.length ? 'Nenhum documento com esse nome.' : 'Ainda não há documentos para citar nesta conversa.'}</div>}
             <div className="mention-actions">
-              {refModes && <button onMouseDown={e => { e.preventDefault(); isAdmin ? setRefMenu(true) : refInput.current?.click(); }}><FolderSearch size={13} /> {refData?.folder ? 'Trocar a pasta de referência' : 'Adicionar uma pasta de referência'}</button>}
+              {refModes && <button onMouseDown={e => { e.preventDefault(); isAdmin ? setDriveMenu(true) : refInput.current?.click(); }}><FolderSearch size={13} /> {refData?.folder ? 'Trocar a pasta de referência' : 'Adicionar uma pasta de referência'}</button>}
               <button onMouseDown={e => { e.preventDefault(); fileInputRef.current?.click(); }}><Paperclip size={13} /> Anexar arquivo</button>
             </div>
           </div>
@@ -191,77 +209,72 @@ export default function Composer({
           <div className="composer-tools">
             <input ref={fileInputRef} type="file" multiple hidden onChange={e => { addFiles(e.target.files); e.target.value = ''; }} />
             <input ref={refInput} type="file" hidden webkitdirectory="" directory="" multiple onChange={e => { onRefUpload?.(e.target.files); e.target.value = ''; }} />
-            <button className="composer-tool" onClick={() => fileInputRef.current?.click()} disabled={attachments.length >= MAX_FILES || sending} title={`Anexar até ${MAX_FILES} arquivos: ${ACCEPT_HINT}`}><Paperclip size={17} /><span>Anexar</span></button>
             <div className="ref-menu-wrap">
-              <button className="composer-tool" disabled={sending} onClick={() => setDriveMenu(o => !o)} title="Google Drive: escolher arquivos da sua conta ou colar um link compartilhado"><Cloud size={17} /><span>Drive</span></button>
-              {driveMenu && (
-                <div className="ref-menu drive-menu">
-                  <button onClick={() => { setDriveMenu(false); onDrivePick?.(); }}>Escolher do Google Drive…<small>Entre com a sua conta do Google e escolha arquivos</small></button>
-                  <form className="drive-link" onSubmit={e => { e.preventDefault(); if (driveUrl.trim()) { onDriveLink?.(driveUrl.trim()); setDriveUrl(''); setDriveMenu(false); } }}>
-                    <small>Ou cole o link de um arquivo compartilhado (“Qualquer pessoa com o link”):</small>
-                    <div><input className="text-input" value={driveUrl} onChange={e => setDriveUrl(e.target.value)} placeholder="https://drive.google.com/file/d/…" /><button className="secondary-button" disabled={!driveUrl.trim()}>Anexar</button></div>
-                  </form>
-                  <button className="drive-close" onClick={() => setDriveMenu(false)}>Fechar</button>
+              <button className={`composer-tool more-tool ${moreMenu ? 'open' : ''}`} disabled={sending} onClick={() => setMoreMenu(o => !o)} aria-haspopup="menu" aria-expanded={moreMenu} title="Mais opções: internet, pesquisa profunda, código e conectores"><MoreHorizontal size={18} /></button>
+              {moreMenu && (
+                <div className="ref-menu more-menu" role="menu" onMouseLeave={() => setMoreMenu(false)}>
+                  {extraOptions.map(o => (
+                    <button key={o.id} role="menuitemcheckbox" aria-checked={o.on} className={o.on ? 'on' : ''} onClick={() => { o.toggle(); if (o.id === 'research') setMoreMenu(false); }} title={o.title}>
+                      <span className="more-icon"><o.icon size={15} /></span><span className="more-text">{o.label}<small>{o.hint}</small></span>{o.on && <Check size={15} className="more-check" />}
+                    </button>
+                  ))}
                 </div>
               )}
             </div>
-            {refModes && (
-              <div className="ref-menu-wrap">
-                <button className={`composer-tool ${refData?.folder ? 'on' : ''}`} disabled={sending} onClick={() => (isAdmin ? setRefMenu(o => !o) : refInput.current?.click())}
-                  title="Pasta de referência: envie uma pasta e cite os arquivos dela com @nome na mensagem"><FolderSearch size={17} /><span>Pasta</span></button>
-                {refMenu && (
-                  <div className="ref-menu" onMouseLeave={() => setRefMenu(false)}>
-                    <button onClick={() => { setRefMenu(false); refInput.current?.click(); }}>Enviar uma pasta…<small>Copia os arquivos para esta conversa</small></button>
-                    <button onClick={() => { setRefMenu(false); onRefLocal?.(); }}>Pasta do computador…<small>Lê direto da pasta (Google Drive, Documentos)</small></button>
-                  </div>
-                )}
-              </div>
-            )}
-            <ModeSwitch mode={mode} onChange={onMode} allowAgent={user.agent} disabled={sending} />
+            {extraOptions.filter(o => o.on).map(o => (
+              <button key={o.id} className={`web-toggle on icon-only ${o.id}`} disabled={sending} onClick={o.toggle} title={`${o.label} ligado. Clique para desligar.`} aria-label={`Desligar ${o.label}`}><o.icon size={14} /></button>
+            ))}
+            {/* Anexar (só o clipe): arquivos do computador, Google Drive e pasta de referência num menu só. */}
+            <div className="ref-menu-wrap">
+              <button className={`composer-tool attach-tool ${driveMenu ? 'open' : ''} ${refData?.folder ? 'on' : ''}`} disabled={sending} onClick={() => setDriveMenu(o => !o)}
+                aria-haspopup="menu" aria-expanded={driveMenu} aria-label="Anexar" title="Anexar: arquivos, Google Drive ou uma pasta de referência"><Paperclip size={17} /></button>
+              {driveMenu && (
+                <div className="ref-menu attach-menu" role="menu">
+                  <button role="menuitem" disabled={attachments.length >= MAX_FILES} onClick={() => { setDriveMenu(false); fileInputRef.current?.click(); }} title={ACCEPT_HINT}>
+                    <span className="more-icon"><Paperclip size={15} /></span><span className="more-text">Arquivos do computador<small>Até {MAX_FILES} arquivos de 50 MB</small></span>
+                  </button>
+                  <button role="menuitem" onClick={() => { setDriveMenu(false); onDrivePick?.(); }}>
+                    <span className="more-icon"><Cloud size={15} /></span><span className="more-text">Google Drive…<small>Entre com a sua conta e escolha arquivos</small></span>
+                  </button>
+                  {refModes && (
+                    <button role="menuitem" onClick={() => { setDriveMenu(false); refInput.current?.click(); }}>
+                      <span className="more-icon"><FolderSearch size={15} /></span><span className="more-text">{refData?.folder ? 'Trocar a pasta de referência…' : 'Pasta de referência…'}<small>Envie uma pasta e cite os arquivos com @nome</small></span>
+                    </button>
+                  )}
+                  {refModes && isAdmin && (
+                    <button role="menuitem" onClick={() => { setDriveMenu(false); onRefLocal?.(); }}>
+                      <span className="more-icon"><FolderSearch size={15} /></span><span className="more-text">Pasta do computador…<small>Lê direto da pasta (Google Drive, Documentos)</small></span>
+                    </button>
+                  )}
+                  <form className="drive-link" onSubmit={e => { e.preventDefault(); if (driveUrl.trim()) { onDriveLink?.(driveUrl.trim()); setDriveUrl(''); setDriveMenu(false); } }}>
+                    <small>Ou cole o link de um arquivo do Drive compartilhado (“Qualquer pessoa com o link”):</small>
+                    <div><input className="text-input" value={driveUrl} onChange={e => setDriveUrl(e.target.value)} placeholder="https://drive.google.com/file/d/…" /><button className="secondary-button" disabled={!driveUrl.trim()}>Anexar</button></div>
+                  </form>
+                </div>
+              )}
+            </div>
             {(mode === 'agent' || mode === 'work') && <AutonomyPicker value={autonomy} onChange={onAutonomy} disabled={sending} />}
             <span className="composer-divider" />
             <ModelPicker variant="composer" status={status} selected={selectedModel} onSelect={onSelectModel} favorites={favorites} canTest={canTestModels}
               onToggleFavorite={onToggleFavorite} onRefresh={onRefresh} onOpenSettings={onOpenSettings} />
             <EffortPicker model={currentModel} value={currentEffort} onChange={onEffort} disabled={sending} />
-            <button className={`web-toggle ${webOn ? 'on' : ''}`} disabled={sending} aria-pressed={webOn} onClick={onToggleWeb}
-              title={webOn ? 'Internet ligada: o modelo pesquisa e lê páginas quando precisa. Clique para desligar.' : 'Ligar a internet: o modelo pode pesquisar e ler páginas e PDFs para responder.'}>
-              <Globe size={14} /><span>Internet</span>
-            </button>
-            {mode !== 'agent' && mode !== 'work' && status?.codeAvailable && (
-              <button className={`web-toggle ${codeOn ? 'on' : ''}`} disabled={sending} aria-pressed={codeOn} onClick={onToggleCode}
-                title={codeOn ? 'Executar código ligado: o modelo roda Python (contas exatas, planilhas, gráficos) num ambiente isolado. Clique para desligar.' : 'Executar código: o modelo pode rodar Python para calcular, analisar planilhas e CSV anexados e fazer gráficos.'}>
-                <SquareTerminal size={14} /><span>Código</span>
-              </button>
-            )}
-            {mode !== 'agent' && mode !== 'work' && (
-              <button className={`web-toggle research ${researchOn ? 'on' : ''}`} disabled={sending} aria-pressed={researchOn} onClick={onToggleResearch}
-                title={researchOn ? 'Pesquisa profunda ligada para a próxima mensagem: planeja, pesquisa, lê várias fontes e escreve um relatório com citações (leva alguns minutos). Clique para desligar.' : 'Pesquisa profunda: para a próxima mensagem, pesquisa na internet em várias etapas e entrega um relatório com fontes.'}>
-                <Telescope size={14} /><span>Pesquisa profunda</span>
-              </button>
-            )}
-            {speechSupported && (
-              <button className={`web-toggle ${speakOn ? 'on' : ''}`} aria-pressed={speakOn} onClick={onToggleSpeak}
-                title={speakOn ? 'Respostas faladas ligadas (voz do navegador). Clique para desligar.' : 'Ler as respostas em voz alta.'}>
-                <Volume2 size={14} /><span>Falar</span>
-              </button>
-            )}
-            {speechSupported && (
-              <button className={`web-toggle voice-chat ${voiceChat ? 'on' : ''}`} aria-pressed={voiceChat} onClick={onToggleVoiceChat}
-                title={voiceChat ? 'Conversa por voz ligada: fale, faça uma pausa para enviar; a resposta é lida e o microfone volta sozinho. Clique para desligar.' : 'Conversa por voz contínua: você fala, ele responde em voz alta e volta a ouvir.'}>
-                <AudioLines size={14} /><span>Conversa por voz</span>
-              </button>
-            )}
-            {connectorsAvailable && (
-              <button className={`web-toggle ${connectorsOn ? 'on' : ''}`} disabled={sending} aria-pressed={connectorsOn} onClick={onToggleConnectors}
-                title={connectorsOn ? 'Conectores ligados (só no ChatGPT): o modelo pode usar os serviços conectados, como o Notion. Clique para desligar.' : 'Ligar os conectores (Notion e outros serviços) para o ChatGPT usar nesta conversa.'}>
-                <Plug size={14} /><span>Conectores</span>
-              </button>
-            )}
           </div>
           <div className="composer-actions">
             {tokenEstimate > 0
               ? <span className="enter-hint token-estimate" title="Estimativa aproximada do que vai para o modelo: sua mensagem, anexos já lidos e o histórico enviado (Configurações → Economia de tokens).">≈ {tokenEstimate >= 1000 ? `${(tokenEstimate / 1000).toLocaleString('pt-BR', { maximumFractionDigits: 1 })} mil` : tokenEstimate} tokens</span>
               : <span className="enter-hint">Enter envia · Shift + Enter quebra linha</span>}
+            {speechSupported && (
+              <button className={`voice-icon ${voiceChat ? 'on' : ''}`} aria-pressed={voiceChat} onClick={onToggleVoiceChat} aria-label="Conversar por voz"
+                title={voiceChat ? 'Conversa por voz ligada: fale, faça uma pausa para enviar; a resposta é lida e o microfone volta sozinho. Clique para desligar.' : 'Conversar por voz: você fala, ele responde em voz alta e volta a ouvir.'}>
+                <AudioLines size={17} />
+              </button>
+            )}
+            {speechSupported && (
+              <button className={`voice-icon ${speakOn ? 'on' : ''}`} aria-pressed={speakOn} onClick={onToggleSpeak} aria-label="Falar as respostas"
+                title={speakOn ? 'Falar ligado: as respostas são lidas em voz alta. Clique para desligar.' : 'Falar: ler as respostas em voz alta.'}>
+                <Volume2 size={17} />
+              </button>
+            )}
             <VoiceButton ref={voiceRef} disabled={sending} notify={notify} onSilence={voiceChat ? onVoiceSend : undefined}
               onAppend={text => setDraft(current => joinDictation(current, text))} onInterim={setDictationInterim} />
             {sending

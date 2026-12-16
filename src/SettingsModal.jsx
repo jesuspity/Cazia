@@ -4,6 +4,7 @@ import {
   BarChart3, CalendarClock, Plug, Plus, Save, Settings2, SlidersHorizontal, Trash2, X, LogIn, Users, UserRound, Brain, ChevronLeft, Gauge, Leaf
 } from 'lucide-react';
 import TokenSaverPanel from './TokenSaverPanel.jsx';
+import MyAccountsPanel from './MyAccountsPanel.jsx';
 import GoogleDriveConfig from './GoogleDriveConfig.jsx';
 import ModelsPanel from './ModelsPanel.jsx';
 import { AccountPanel } from './AccountModal.jsx';
@@ -269,7 +270,8 @@ const SECTIONS = [
   { group: 'Você', items: [
     { id: 'account', label: 'Minha conta', icon: UserRound, hint: 'Foto de perfil e senha' },
     { id: 'personalize', label: 'Personalização e memória', icon: Brain, hint: 'O que a Cazia sabe sobre você' },
-    { id: 'tokens', label: 'Economia de tokens', icon: Leaf, hint: 'Gastar menos em cada mensagem' }
+    { id: 'tokens', label: 'Economia de tokens', icon: Leaf, hint: 'Gastar menos em cada mensagem' },
+    { id: 'accounts', label: 'Minhas contas', icon: KeyRound, hint: 'Sua conta do ChatGPT ou sua chave de API' }
   ] },
   { group: 'Sistema', admin: true, items: [
     { id: 'providers', label: 'Provedores', icon: KeyRound, hint: 'Provedores de IA e chaves' },
@@ -410,7 +412,7 @@ export default function SettingsModal({ onClose, onSaved, status, notify, models
           <button className="icon-button" onClick={close} aria-label="Fechar"><X size={18} /></button>
         </div>
         <div className="settings-body">
-          {tab === 'account' ? <AccountPanel user={user} notify={notify} onUser={onUser} /> : tab === 'tokens' ? <TokenSaverPanel notify={notify} onChanged={onSaved} /> : tab === 'models' ? <ModelsPanel user={user} models={models} status={status} notify={notify} onChanged={onSaved} /> : tab === 'users' ? <UsersPanel me={user} notify={notify} /> : tab === 'usage' ? <UsagePanel user={user} notify={notify} /> : tab === 'schedules' ? <SchedulesPanel models={models} notify={notify} onOpenChat={onOpenChat} /> : tab === 'connectors' ? <ConnectorsPanel notify={notify} onChanged={onConnectorsChanged} /> : tab === 'errors' ? <ErrorLogPanel notify={notify} /> : !settings ? <div className="settings-loading"><LoaderCircle size={18} className="spin" /> Carregando…</div> : tab === 'providers' ? (
+          {tab === 'account' ? <AccountPanel user={user} notify={notify} onUser={onUser} /> : tab === 'accounts' ? <MyAccountsPanel user={user} notify={notify} onChanged={onSaved} ChatGPTAccount={ChatGPTAccount} /> : tab === 'tokens' ? <TokenSaverPanel notify={notify} onChanged={onSaved} /> : tab === 'models' ? <ModelsPanel user={user} models={models} status={status} notify={notify} onChanged={onSaved} /> : tab === 'users' ? <UsersPanel me={user} notify={notify} /> : tab === 'usage' ? <UsagePanel user={user} notify={notify} /> : tab === 'schedules' ? <SchedulesPanel models={models} notify={notify} onOpenChat={onOpenChat} /> : tab === 'connectors' ? <ConnectorsPanel notify={notify} onChanged={onConnectorsChanged} /> : tab === 'errors' ? <ErrorLogPanel notify={notify} /> : !settings ? <div className="settings-loading"><LoaderCircle size={18} className="spin" /> Carregando…</div> : tab === 'providers' ? (
             <>
               <div className={`apis-file-banner ${settings.apisFileFound ? 'ok' : 'err'}`}>
                 {settings.apisFileFound ? <Check size={14} /> : <AlertCircle size={14} />}
@@ -418,7 +420,8 @@ export default function SettingsModal({ onClose, onSaved, status, notify, models
                 <button className="link-button" onClick={() => setTab('general')}>Alterar</button>
               </div>
               <div className="provider-list">
-                {settings.providers.map(provider => (
+                {settings.providers.some(p => p.owner) && <div className="settings-hint">As contas particulares dos usuários ({settings.providers.filter(p => p.owner).length}) ficam em <button className="link-button" onClick={() => setTab('accounts')}>Minhas contas</button>.</div>}
+                {settings.providers.filter(p => !p.owner).map(provider => (
                   <ProviderCard key={provider.id} provider={provider} statusInfo={statusById[provider.id]} keyRefs={settings.apisFileKeys}
                     preset={settings.presets.find(p => p.id === provider.id.replace(/-\d+$/, ''))}
                     onChange={next => patchProvider(provider.id, next)} onLoggedIn={onSaved}
@@ -501,7 +504,7 @@ export default function SettingsModal({ onClose, onSaved, status, notify, models
             </div>
           )}
         </div>
-        {!['account', 'tokens', 'models', 'users', 'connectors', 'usage', 'schedules', 'errors'].includes(tab) && <div className="settings-footer">
+        {!['account', 'accounts', 'tokens', 'models', 'users', 'connectors', 'usage', 'schedules', 'errors'].includes(tab) && <div className="settings-footer">
           <span className="muted">{dirty ? 'Alterações não salvas' : 'Tudo salvo'}</span>
           <button className="secondary-button" onClick={close}>Fechar</button>
           <button className="primary-button" onClick={save} disabled={saving || !dirty}>{saving ? <LoaderCircle size={14} className="spin" /> : <Save size={14} />} Salvar</button>

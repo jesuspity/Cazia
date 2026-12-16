@@ -7,6 +7,7 @@ import MarkdownMessage from './MarkdownMessage.jsx';
 import { effortLabel } from './EffortPicker.jsx';
 import { DownloadMenu, Reasoning, fileIcon, Avatar } from './common.jsx';
 import { fileUrl, formatTime } from './api.js';
+import { openFile } from './openFile.js';
 
 /** Menu "Refazer com outro modelo". */
 function RegenerateMenu({ models, favorites, currentKey, onPick }) {
@@ -147,7 +148,9 @@ export default function MessageItem({
               <div className="message-files">
                 {shown.files.map((file, i) => file.kind === 'image' && file.stored && activeId
                   ? <a key={i} href={fileUrl(`/chats/${activeId}/files/${file.stored}`)} target="_blank" rel="noreferrer" className="message-image"><img src={fileUrl(`/chats/${activeId}/files/${file.stored}`)} alt={file.name} /></a>
-                  : <span className="message-file" key={i} title={file.note || (file.ocr ? 'Texto reconhecido por OCR' : '')}>{fileIcon(file)}{file.name}{file.ocr && <span className="ocr-badge">OCR</span>}{file.note && <AlertCircle size={12} className="warn" />}</span>)}
+                  : file.stored && activeId
+                    ? <button className="message-file" key={i} onClick={() => openFile({ chatId: activeId, src: 'upload', path: file.stored, name: file.name })} title={file.note || (file.ocr ? 'Texto reconhecido por OCR' : `Abrir ${file.name}`)}>{fileIcon(file)}{file.name}{file.ocr && <span className="ocr-badge">OCR</span>}{file.note && <AlertCircle size={12} className="warn" />}</button>
+                    : <span className="message-file" key={i} title={file.note || (file.ocr ? 'Texto reconhecido por OCR' : '')}>{fileIcon(file)}{file.name}{file.ocr && <span className="ocr-badge">OCR</span>}{file.note && <AlertCircle size={12} className="warn" />}</span>)}
               </div>
             )}
             {shown.stopped && <div className="message-note">Resposta interrompida.</div>}

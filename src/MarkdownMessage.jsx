@@ -1,3 +1,4 @@
+import { openFile } from './openFile.js';
 import React from 'react';
 import ReactMarkdown, { defaultUrlTransform } from 'react-markdown';
 import remarkGfm from 'remark-gfm';
@@ -141,7 +142,9 @@ export default function MarkdownMessage({ content, chatId = null, streaming = fa
             // No modo Agente, links relativos apontam para arquivos da pasta de trabalho.
             const relative = chatId && href && !/^([a-z][a-z0-9+.-]*:|\/\/|#|\/)/i.test(href);
             const target = relative ? fileUrl(`/chats/${chatId}/workspace/file?path=${encodeURIComponent(safeDecode(href.replace(/^\.\//, '')))}&download=1`) : href;
-            return <a href={target} target="_blank" rel="noreferrer noopener" {...props}>{children}</a>;
+            // Arquivos gerados abrem no visualizador da Cazia (Ctrl/⌘ + clique baixa).
+            const open = relative ? e => { if (e.metaKey || e.ctrlKey) return; e.preventDefault(); openFile({ chatId, src: 'out', path: safeDecode(href.replace(/^\.\//, '')) }); } : undefined;
+            return <a href={target} target="_blank" rel="noreferrer noopener" onClick={open} {...props}>{children}</a>;
           },
           img({ src, alt, title }) {
             return <ImageView src={src} alt={alt} title={title} chatId={chatId} />;

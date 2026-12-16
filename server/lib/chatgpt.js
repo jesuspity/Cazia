@@ -315,7 +315,7 @@ export async function streamChatGPT({ model, messages, signal, onEvent, reasonin
     ...(oss ? ['--oss', '--local-provider', oss] : []),
     ...(agent ? [
       '-c', `mcp_servers.casa.command=${toml(process.execPath)}`,
-      '-c', `mcp_servers.casa.args=${toml([MCP_SERVER, agent.root, agent.network ? '1' : '0', agent.allowCommands ? '1' : '0', agent.autonomy || 'auto', agent.gateUrl || '', agent.scratch || '', agent.toolset || ''])}`,
+      '-c', `mcp_servers.casa.args=${toml([MCP_SERVER, agent.root, agent.network ? '1' : '0', agent.allowCommands ? '1' : '0', agent.autonomy || 'auto', agent.gateUrl || '', agent.scratch || '', agent.toolset || '', agent.refRoot || ''])}`,
       ...(agent.gateToken ? ['-c', `mcp_servers.casa.env.CAZIA_GATE_TOKEN=${toml(agent.gateToken)}`] : []),
       '-c', 'mcp_servers.casa.default_tools_approval_mode="approve"',
       '-c', 'mcp_servers.casa.startup_timeout_sec=30',

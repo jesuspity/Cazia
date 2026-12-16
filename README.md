@@ -103,6 +103,10 @@ O provedor **ChatGPT (sua conta)** usa o login da sua assinatura do ChatGPT (Plu
 - As ferramentas próprias do Codex (terminal, navegador, plugins) ficam **desligadas** e ele roda em modo somente leitura. Nos modos Chat e Programador o ChatGPT só responde texto. No **modo Agente** ele recebe as ferramentas da Cazia (as mesmas dos outros provedores, pela pasta de trabalho da conversa e pelo sandbox).
 - O uso conta nos limites da sua assinatura. A resposta chega inteira ao final (sem efeito de digitação).
 
+## Contas particulares (Minhas contas)
+
+Cada usuário pode conectar, em **Configurações → Minhas contas**, a própria conta do ChatGPT (login da assinatura, pela mesma ponte oficial) ou a própria chave de API de um serviço compatível com OpenAI (endereço https público; serviços locais só o administrador configura). A chave é testada antes de salvar e fica em `data/settings.json`, como as demais. Os modelos dessas contas só aparecem para o dono; os administradores veem, usam, desativam e removem todas. Limite: 10 contas por usuário.
+
 ## Arquivos que o programa lê
 
 Até **20 arquivos por mensagem, 50 MB cada** (clipe, arrastar e soltar, ou colar):
@@ -160,7 +164,7 @@ No seletor do campo de mensagem escolha **Chat**, **Trabalho**, **Programador** 
 | Baixar da internet | Baixa arquivos (http/https) para a pasta |
 
 - Ações aparecem ao vivo em cada resposta (**Ações (N)**, com o comando, a saída e os erros de cada passo).
-- O painel **Arquivos** (ícone de pasta no topo) mostra a pasta: pré-visualizar texto e imagens, baixar um arquivo, uma pasta ou **tudo em .zip**, apagar e enviar arquivos (botão ou arrastar). Anexos enviados no modo Agente também vão para a pasta.
+- O painel **Arquivos** (ícone de pasta no topo) mostra a pasta: abrir qualquer arquivo no visualizador (PDF, imagens, planilhas, Word, HTML, CSV, código — como um artefato), baixar um arquivo, uma pasta ou **tudo em .zip**, apagar e enviar arquivos (botão ou arrastar). Anexos enviados no modo Agente também vão para a pasta.
 - Funciona com modelos que aceitam ferramentas: Groq (GPT OSS 120B, Llama, Qwen…), Google Gemini, OpenRouter, FreeLLM API, Ollama (modelos com tools) e **ChatGPT pela sua conta**. Se o provedor pedir para esperar (limite por minuto), o agente espera e continua sozinho.
 - As pastas ficam em `~/.casagpt/workspaces/<conversa>` (fora do Google Drive) e são apagadas junto com a conversa.
 
@@ -205,7 +209,7 @@ Nas respostas do Programador com arquivos nomeados, **Aplicar na pasta** mostra 
 ## Modelo Automático e índice de inteligência
 
 - No topo do seletor, **Automático** escolhe o modelo: **Custo-benefício** (índice ÷ custo), **Maior inteligência**, **Econômico** (menor custo e, entre iguais, o mais inteligente) ou **Minha ordem**. Se o escolhido falhar antes de responder, tenta o próximo sozinho.
-- Cada modelo mostra a nota **IA nn** do Intelligence Index da [Artificial Analysis](https://artificialanalysis.ai/) (“≈” quando estimada pelo nome) e o custo (grátis, assinatura ou US$/milhão de tokens). Dá para ordenar por inteligência, custo-benefício ou menor custo.
+- Cada modelo mostra a nota **IA nn** do Intelligence Index da [Artificial Analysis](https://artificialanalysis.ai/) (“≈” quando estimada pelo nome) e o custo em US$ por milhão de tokens pelos preços da Artificial Analysis (mistura 3:1 entrada:saída; “US$ ?” sem preço), mesmo quando o provedor é grátis ou por assinatura. Dá para ordenar por inteligência, custo-benefício ou menor custo.
 - Para as notas reais: crie uma conta grátis na Artificial Analysis, gere a chave da API e cole em **Configurações → Automático e inteligência** (ou `artificial_analysis.api_key` no `apis.json`). Os dados ficam só neste computador.
 
 ## Esforço de raciocínio
@@ -226,7 +230,7 @@ Ao lado do modelo, na barra de mensagem, o botão **Esforço** escolhe quanto o 
 
 ## Acesso à internet
 
-O botão **Internet** (globo), ao lado do Esforço na barra de mensagem, deixa o modelo pesquisar e ler páginas para responder. A escolha fica salva no navegador.
+A **Internet** (no menu **…** à esquerda da barra de mensagem, junto com Pesquisa profunda, Executar código e Conectores) deixa o modelo pesquisar e ler páginas para responder. Vem ligada por padrão; quando ligada, aparece como um globo ao lado do “…”. A escolha fica salva no navegador.
 
 | Provedor | Como pesquisa |
 | --- | --- |
