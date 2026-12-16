@@ -1601,7 +1601,8 @@ app.listen(PORT, HOST, () => {
     console.log('Acesso de qualquer lugar: iniciando túnel Cloudflare…');
     startTunnel(PORT);
   }
-  if (FIXED_URL) { console.log(`Endereço fixo: ${FIXED_URL}`); publishSiteAddress(FIXED_URL); }
+  // Publica o endereço fixo no site só no programa de verdade (cópias de teste rodam com CASA_TUNNEL=0).
+  if (FIXED_URL) { console.log(`Endereço fixo: ${FIXED_URL}`); if (process.env.CASA_TUNNEL !== '0') publishSiteAddress(FIXED_URL); }
   const enabled = getSettings().providers.filter(p => p.enabled).map(p => p.name);
   console.log(`Site: https://jesuspity.github.io/Cazia/ (conecta neste programa)`);
   console.log(`Usuários: ${loadUsers().map(u => u.username).join(', ') || 'NENHUM'} — edite ${USERS_FILE}`);

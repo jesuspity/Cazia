@@ -44,7 +44,7 @@ fs.writeFileSync(process.env.CASA_USERS_FILE, JSON.stringify({ usuarios: [
   { usuario: 'bia', senha: 'bia-senha-1', nome: 'Bia' }
 ] }));
 
-const server = spawn(process.execPath, ['server/index.js'], { env: { ...process.env, PORT: String(PORT), CASA_TUNNEL: '0' }, stdio: 'ignore' });
+const server = spawn(process.execPath, ['server/index.js'], { env: { ...process.env, PORT: String(PORT), CASA_TUNNEL: '0', CASA_SITE_ADDRESS: '0' }, stdio: 'ignore' });
 for (let i = 0; i < 60; i++) {
   try { if ((await fetch(`${API}/ping`)).ok) break; } catch { /* aguardando */ }
   await new Promise(r => setTimeout(r, 250));
