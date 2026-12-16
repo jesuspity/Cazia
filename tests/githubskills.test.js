@@ -22,3 +22,12 @@ test('pasta de referência: acha as citações com @', async () => {
   assert.deepEqual(findMentions('email a@b.com e @inexistente', files), []);
   assert.deepEqual(findMentions('@App.jsx', files), ['src/App.jsx']);
 });
+
+test('links do Google Drive', async () => {
+  const { parseDriveLink } = await import('../server/lib/drive.js');
+  assert.deepEqual(parseDriveLink('https://drive.google.com/file/d/1AbCdEfGhIjKlMnOp/view?usp=sharing'), { id: '1AbCdEfGhIjKlMnOp', kind: 'file' });
+  assert.deepEqual(parseDriveLink('https://docs.google.com/spreadsheets/d/1AbCdEfGhIjKlMnOp/edit#gid=0'), { id: '1AbCdEfGhIjKlMnOp', kind: 'spreadsheets' });
+  assert.deepEqual(parseDriveLink('https://drive.google.com/open?id=1AbCdEfGhIjKlMnOp'), { id: '1AbCdEfGhIjKlMnOp', kind: 'file' });
+  assert.throws(() => parseDriveLink('https://drive.google.com/drive/folders/1AbCdEfGhIjKlMnOp'));
+  assert.throws(() => parseDriveLink('https://google.com.evil.io/file/d/1AbCdEfGhIjKlMnOp'));
+});

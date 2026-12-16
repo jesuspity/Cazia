@@ -28,6 +28,7 @@ import { extractCodeBlocks, collectProjectFiles } from '../src/codefiles.js';
 import { workspaceDir, removeWorkspace, resolvePath, listTree, zipWorkspace, relativePath } from './lib/workspace.js';
 import { sandboxAvailable, analysisPython } from './lib/sandbox.js';
 import { fetchGithubSkills } from './lib/githubSkills.js';
+import { downloadDriveLink } from './lib/drive.js';
 import { refRoot, refInfo, listRefFiles, readRefFile, findMentions, saveUploadedFolder, setLocalRef, clearRef, removeRefDir, REF_LIMITS } from './lib/refFolder.js';
 import { TOKEN_OPTIONS, getTokenSaver, setTokenSaver, SHORT_HISTORY, TOOL_OUTPUT_SHORT, CONCISE_PROMPT, SHORT_FORMAT_PROMPT, compactOld, relevantExcerpt } from './lib/tokenSaver.js';
 import { AGENT_PROMPT, PLAN_PROMPT, APPROVAL_NOTE, WORK_PROMPT, CODE_PROMPT } from './lib/agentTools.js';
@@ -636,14 +637,62 @@ app.delete('/api/chats/:id', (req, res) => {
   res.json({ ok: true });
 });
 
+// Google Drive: baixa um arquivo compartilhado por link e devolve ao navegador, que o anexa à mensagem.
+app.post('/api/drive/link', (req, res) => {
+  downloadDriveLink(req.body?.url).then(file => {
+    res.setHeader('Content-Type', 'application/octet-stream');
+    res.setHeader('X-File-Name', encodeURIComponent(file.name));
+    res.setHeader('X-File-Type', file.type);
+    res.end(file.buffer);
+  }).catch(error => res.status(error.status || 500).json({ error: error.message }));
+});
+// Configuração do seletor do Google Drive (cada usuário entra com a própria conta do Google, no navegador).
+app.get('/api/drive/config', (_req, res) => {
+  const g = getSettings().googleDrive || {};
+  res.json({ clientId: g.clientId || '', apiKey: g.apiKey || '', appId: g.appId || '', enabled: Boolean(g.clientId && g.apiKey) });
+});
+app.put('/api/drive/config', requireAdmin, (req, res) => {
+  const clean = v => String(v || '').trim().slice(0, 200);
+  const googleDrive = { clientId: clean(req.body?.clientId), apiKey: clean(req.body?.apiKey), appId: clean(req.body?.appId) };
+  if (googleDrive.clientId && !/\.apps\.googleusercontent\.com$/.test(googleDrive.clientId)) return res.status(400).json({ error: 'O ID do cliente termina em .apps.googleusercontent.com.' });
+  saveSettings({ googleDrive });
+  res.json({ ...googleDrive, enabled: Boolean(googleDrive.clientId && googleDrive.apiKey) });
+});
+
 // Pasta de referência (Trabalho, Programador, Agente): arquivos citados com @nome na mensagem.
 const refUpload = multer({ storage: multer.memoryStorage(), limits: { fileSize: REF_LIMITS.fileBytes, files: REF_LIMITS.files }, defParamCharset: 'utf8' });
 app.get('/api/chats/:id/ref', (req, res) => {
   const chat = ownChat(req);
   if (!chat) return res.status(404).json({ error: 'Conversa não encontrada.' });
   const root = refRoot(chat);
-  res.json({ folder: refInfo(chat), files: root ? listRefFiles(root) : [] });
+  // Sugestões do @: também os arquivos da pasta do Agente/Trabalho e os anexos já enviados.
+  const workspace = ['agent', 'work'].includes(chat.mode) && req.user.agent ? listRefFiles(agentRoot(chat).root, 1000) : [];
+  const attached = [...new Set(chat.messages.flatMap(m => (m.files || []).map(f => f.name)))].slice(-100);
+  res.json({ folder: refInfo(chat), files: root ? listRefFiles(root) : [], workspace, attached });
 });
+// Abrir/baixar um arquivo da pasta de referência (só leitura).
+app.get('/api/chats/:id/ref/file', wrap(async (req, res) => {
+  const chat = ownChat(req);
+  if (!chat) return res.status(404).json({ error: 'Conversa não encontrada.' });
+  const root = refRoot(chat);
+  if (!root) return res.status(404).json({ error: 'Esta conversa não tem pasta de referência.' });
+  const rel = String(req.query.path || '');
+  const target = path.resolve(root, rel);
+  let real;
+  try { real = fs.realpathSync(target); } catch { return res.status(404).json({ error: 'Arquivo não encontrado.' }); }
+  if (!target.startsWith(root + path.sep) || !real.startsWith(root + path.sep) || !fs.statSync(real).isFile()) return res.status(404).json({ error: 'Arquivo não encontrado.' });
+  if (req.query.preview === '1') {
+    const size = fs.statSync(real).size;
+    const text = await readRefFile(root, rel).catch(e => `[${e.message}]`);
+    return res.json({ path: rel, size, text: text.slice(0, 400_000), truncated: text.length > 400_000 });
+  }
+  if (req.query.download === '1') res.setHeader('Content-Disposition', `attachment; filename*=UTF-8''${encodeURIComponent(path.basename(real))}`);
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  const ext = path.extname(real).toLowerCase();
+  if (!['.png', '.jpg', '.jpeg', '.gif', '.webp'].includes(ext)) res.setHeader('Content-Type', 'application/octet-stream');
+  res.setHeader('Content-Security-Policy', "default-src 'none'; img-src 'self' data:; sandbox");
+  res.sendFile(real);
+}));
 app.put('/api/chats/:id/ref', (req, res) => {
   const chat = ownChat(req);
   if (!chat) return res.status(404).json({ error: 'Conversa não encontrada.' });
@@ -685,12 +734,12 @@ function ownWorkspace(req, res, { read = false } = {}) {
 }
 
 app.get('/api/chats/:id/workspace', (req, res) => {
-  const root = ownWorkspace(req, res);
+  const root = ownWorkspace(req, res, { read: true });
   if (!root) return;
   const tree = listTree(root, '.', { depth: 8, limit: 3000 });
   const chat = getChat(req.params.id);
   const { linked } = agentRoot(chat);
-  res.json({ ...tree, linked, folder: linked ? root : null, folderName: linked ? path.basename(root) : null, hasAgentsMd: fs.existsSync(path.join(root, AGENTS_FILE)), sandbox: sandboxAvailable(), commands: getSettings().agentCommands !== false, network: getSettings().agentNetwork !== false });
+  res.json({ ...tree, agentMode: ['agent', 'work'].includes(chat.mode), linked: linked && ['agent', 'work'].includes(chat.mode), folder: linked ? root : null, folderName: linked ? path.basename(root) : null, hasAgentsMd: fs.existsSync(path.join(root, AGENTS_FILE)), sandbox: sandboxAvailable(), commands: getSettings().agentCommands !== false, network: getSettings().agentNetwork !== false });
 });
 
 // Executar código no Chat: precisa do sandbox do macOS, do Python da Cazia e da opção ligada.
@@ -835,7 +884,7 @@ app.delete('/api/chats/:id/workspace/file', (req, res) => {
 });
 
 app.get('/api/chats/:id/workspace/zip', wrap(async (req, res) => {
-  const root = ownWorkspace(req, res);
+  const root = ownWorkspace(req, res, { read: true });
   if (!root) return;
   const chat = getChat(req.params.id);
   const body = await zipWorkspace(root, req.query.path || '.');
@@ -1089,7 +1138,7 @@ app.post('/api/chats/:id/messages', uploadFiles, wrap(async (req, res) => {
   if (agentMode) {
     const { files: tree } = listTree(root, '.', { depth: 3, limit: 300 });
     const lines = tree.map(f => (f.type === 'dir' ? `${f.path}/` : f.path));
-    workspaceNote = `${linked ? `ATENÇÃO: você está trabalhando numa PASTA REAL do usuário (“${path.basename(root)}”), não numa pasta temporária. São arquivos dele: leia antes de mudar, não apague nem reorganize nada sem ele pedir, e prefira editar a reescrever arquivos inteiros.\n` : ''}Conteúdo atual da pasta de trabalho${lines.length >= 300 ? ' (parcial)' : ''}:\n${lines.length ? lines.join('\n') : '(vazia)'}\nExecução de comandos: ${workMode ? 'não disponível no modo Trabalho' : !sandboxAvailable() ? 'indisponível neste sistema' : settings.agentCommands === false ? 'desativada' : 'ativada'}. Internet: ${settings.agentNetwork === false ? 'desativada' : 'ativada'}. Autonomia: ${planMode ? 'Plano (somente leitura)' : autonomy === 'ask' ? 'pedir aprovação para ações arriscadas' : 'automática'}.`;
+    workspaceNote = `${linked ? `ATENÇÃO: você está trabalhando numa PASTA REAL do usuário (“${path.basename(root)}”), não numa pasta temporária. São arquivos dele: leia antes de mudar, não apague nem reorganize nada sem ele pedir, e prefira editar a reescrever arquivos inteiros.\n` : ''}Conteúdo atual da pasta de trabalho${lines.length >= 300 ? ' (parcial)' : ''}:\n${lines.length ? lines.join('\n') : '(vazia)'}\nExecução de comandos: ${workMode ? 'não disponível no modo Trabalho' : !sandboxAvailable() ? 'indisponível neste sistema' : settings.agentCommands === false ? 'desativada' : 'ativada'}. Internet: ${settings.agentNetwork === false ? 'desativada' : 'ativada'}. Quando o usuário citar um arquivo com @nome, é um arquivo desta pasta: leia-o com read_file antes de responder. Autonomia: ${planMode ? 'Plano (somente leitura)' : autonomy === 'ask' ? 'pedir aprovação para ações arriscadas' : 'automática'}.`;
   }
   // Internet: o ChatGPT usa a busca da própria OpenAI; os demais, as ferramentas web_search e read_url da Cazia.
   let webTools = web && provider.type !== 'chatgpt' && (!agentMode || settings.agentNetwork !== false);

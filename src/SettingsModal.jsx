@@ -4,6 +4,7 @@ import {
   BarChart3, CalendarClock, Plug, Plus, Save, Settings2, SlidersHorizontal, Trash2, X, LogIn, Users, UserRound, Brain, ChevronLeft, Gauge, Leaf
 } from 'lucide-react';
 import TokenSaverPanel from './TokenSaverPanel.jsx';
+import GoogleDriveConfig from './GoogleDriveConfig.jsx';
 import ModelsPanel from './ModelsPanel.jsx';
 import { AccountPanel } from './AccountModal.jsx';
 import { api } from './api.js';
@@ -438,6 +439,7 @@ export default function SettingsModal({ onClose, onSaved, status, notify, models
               <RemoteAccess notify={notify} />
               <div className="agent-settings">
                 <div className="agent-settings-head"><strong>Modo Agente</strong><small>A IA trabalha numa pasta exclusiva de cada conversa (fica em <code>~/.casagpt/workspaces</code>). Liberado para administradores e para quem tiver <code>"agente": true</code> no users.json.</small></div>
+                <GoogleDriveConfig notify={notify} />
                 <label className="check-line"><input type="checkbox" checked={settings.chatCode !== false} onChange={e => patch({ chatCode: e.target.checked })} /><span><strong>Executar código no Chat</strong><small>Mostra o botão “Código” no Chat e no Programador: o modelo roda Python (numpy, pandas, matplotlib) no mesmo sandbox, sem internet, numa pasta só da conversa. Precisa do Python da Cazia (npm run setup:python).</small></span></label>
                 <label className="check-line"><input type="checkbox" checked={settings.agentCommands !== false} onChange={e => patch({ agentCommands: e.target.checked })} /><span><strong>Executar comandos e programas</strong><small>Python, Node, npm, git… dentro de um sandbox do macOS: só escreve na pasta da conversa, não lê suas outras pastas, não abre apps e não acessa serviços locais.</small></span></label>
                 <label className="check-line"><input type="checkbox" checked={settings.agentNetwork !== false} onChange={e => patch({ agentNetwork: e.target.checked })} /><span><strong>Acesso à internet</strong><small>Permite instalar pacotes (pip, npm) e baixar arquivos. Endereços da sua rede local continuam bloqueados.</small></span></label>

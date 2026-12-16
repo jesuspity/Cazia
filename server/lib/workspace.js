@@ -7,7 +7,7 @@ import os from 'node:os';
 import path from 'node:path';
 
 export const WORKSPACES_DIR = path.resolve(process.env.CASA_WORKSPACES_DIR || path.join(os.homedir(), '.casagpt', 'workspaces'));
-const HIDDEN = new Set(['.home', '.tmp', '.DS_Store']);
+const HIDDEN = new Set(['.home', '.tmp', '.DS_Store', '.cazia-code']);
 const HEAVY = new Set(['node_modules', '.git', '.venv', 'venv', '__pycache__', '.cache', '.next', 'dist', 'build', 'target', '.home', '.tmp']);
 
 export function workspaceDir(chatId, { create = true } = {}) {

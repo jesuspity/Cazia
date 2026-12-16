@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { AudioLines, AlertCircle, ArrowUp, Bot, Briefcase, Code2, SquareTerminal, FolderSearch, HelpCircle, Globe, MessageSquare, Paperclip, Plug, Square, Telescope, Volume2, X } from 'lucide-react';
+import { AudioLines, AlertCircle, ArrowUp, Bot, Briefcase, Code2, SquareTerminal, FolderSearch, Cloud, HelpCircle, Globe, MessageSquare, Paperclip, Plug, Square, Telescope, Volume2, X } from 'lucide-react';
 import ModelPicker from './ModelPicker.jsx';
 import EffortPicker from './EffortPicker.jsx';
 import VoiceButton, { joinDictation } from './VoiceButton.jsx';
@@ -58,7 +58,7 @@ function ModeHint({ mode, autonomy, onHelp }) {
 export default function Composer({
   draft, setDraft, attachments, setAttachments, addFiles, dragging, mode, onMode, user, sending, status,
   selectedModel, onSelectModel, favorites, onToggleFavorite, onRefresh, onOpenSettings, currentModel, currentEffort, onEffort,
-  autonomy, onAutonomy, webOn, onToggleWeb, researchOn, onToggleResearch, codeOn, onToggleCode, tokenEstimate = 0, refData = null, onRefUpload, onRefLocal, onRefClear, isAdmin = false, connectorsAvailable, canTestModels, connectorsOn, onToggleConnectors, skills = [], onHelp, dictationInterim, setDictationInterim, voiceRef, voiceChat, onVoiceSend, speakOn, onToggleSpeak, speaking, onToggleVoiceChat, notify, onSend, onStop, textareaRef
+  autonomy, onAutonomy, webOn, onToggleWeb, researchOn, onToggleResearch, codeOn, onToggleCode, tokenEstimate = 0, refData = null, onDrivePick, onDriveLink, onRefUpload, onRefLocal, onRefClear, isAdmin = false, connectorsAvailable, canTestModels, connectorsOn, onToggleConnectors, skills = [], onHelp, dictationInterim, setDictationInterim, voiceRef, voiceChat, onVoiceSend, speakOn, onToggleSpeak, speaking, onToggleVoiceChat, notify, onSend, onStop, textareaRef
 }) {
   const fileInputRef = useRef(null);
   // Menu de skills: aparece quando a mensagem é só "/" ou "/pedaço-do-nome".
@@ -74,11 +74,18 @@ export default function Composer({
   const [caret, setCaret] = useState(0);
   const [atIndex, setAtIndex] = useState(0);
   const refFiles = refData?.files || [];
-  const refModes = mode === 'agent' || mode === 'work' || mode === 'code';
-  const at = refFiles.length && refModes ? /(^|\s)@("?)([^\s"@]*)$/.exec(draft.slice(0, caret)) : null;
+  const refModes = true; // a pasta de referência vale para todos os modos, inclusive o Chat
+  // Tudo o que pode ser citado com @: pasta de referência, pasta do Agente e anexos da conversa.
+  const mentionable = [
+    ...(refModes ? refFiles.map(f => ({ ...f, group: 'Pasta de referência' })) : []),
+    ...((mode === 'agent' || mode === 'work') ? (refData?.workspace || []).map(f => ({ ...f, group: 'Pasta do Agente' })) : []),
+    ...[...new Set([...(refData?.attached || []), ...attachments.map(f => f.name)])].map(name => ({ path: name, size: 0, group: 'Anexos da conversa' }))
+  ].filter((f, i, all) => all.findIndex(x => x.path === f.path && x.group === f.group) === i);
+  const at = /(^|\s)@("?)([^\s"@]*)$/.exec(draft.slice(0, caret));
   const atQuery = at ? at[3].toLowerCase() : '';
-  const atMatches = at ? refFiles.filter(f => f.path.toLowerCase().includes(atQuery)).sort((a, b) => (a.path.split('/').pop().toLowerCase().startsWith(atQuery) ? 0 : 1) - (b.path.split('/').pop().toLowerCase().startsWith(atQuery) ? 0 : 1)).slice(0, 8) : [];
-  const atOpen = atMatches.length > 0 && !sending && !slashOpen;
+  const rank = f => (f.path.split('/').pop().toLowerCase().startsWith(atQuery) ? 0 : 1);
+  const atMatches = at ? mentionable.filter(f => f.path.toLowerCase().includes(atQuery)).sort((a, b) => rank(a) - rank(b)).slice(0, 12) : [];
+  const atOpen = Boolean(at) && !sending && !slashOpen;
   useEffect(() => { setAtIndex(0); }, [atQuery]);
   const pickRef = file => {
     const start = caret - at[2].length - at[3].length - 1;
@@ -90,6 +97,8 @@ export default function Composer({
   };
   const syncCaret = e => setCaret(e.target.selectionStart ?? 0);
   const [refMenu, setRefMenu] = useState(false);
+  const [driveMenu, setDriveMenu] = useState(false);
+  const [driveUrl, setDriveUrl] = useState('');
 
   // Ajusta a altura do campo de texto ao conteúdo.
   useEffect(() => {
@@ -127,13 +136,22 @@ export default function Composer({
           </div>
         )}
         {atOpen && (
-          <div className="slash-menu" role="listbox" aria-label="Arquivos da pasta de referência">
+          <div className="slash-menu mention-menu" role="listbox" aria-label="Documentos que podem ser citados">
+            <div className="mention-head">Citar um documento{atQuery ? <> · “{atQuery}”</> : null}</div>
             {atMatches.map((file, i) => (
-              <button key={file.path} role="option" aria-selected={i === atIndex} className={i === atIndex ? 'on' : ''}
-                onMouseDown={e => { e.preventDefault(); pickRef(file); }} onMouseEnter={() => setAtIndex(i)}>
-                <b>@{file.path.split('/').pop()}</b><small>{file.path.includes('/') ? file.path : prettySize(file.size)}</small>
-              </button>
+              <React.Fragment key={`${file.group}-${file.path}`}>
+                {(i === 0 || atMatches[i - 1].group !== file.group) && <div className="mention-group">{file.group}</div>}
+                <button role="option" aria-selected={i === atIndex} className={i === atIndex ? 'on' : ''}
+                  onMouseDown={e => { e.preventDefault(); pickRef(file); }} onMouseEnter={() => setAtIndex(i)}>
+                  <b>@{file.path.split('/').pop()}</b><small>{file.path.includes('/') ? file.path : file.size ? prettySize(file.size) : ''}</small>
+                </button>
+              </React.Fragment>
             ))}
+            {!atMatches.length && <div className="mention-empty">{mentionable.length ? 'Nenhum documento com esse nome.' : 'Ainda não há documentos para citar nesta conversa.'}</div>}
+            <div className="mention-actions">
+              {refModes && <button onMouseDown={e => { e.preventDefault(); isAdmin ? setRefMenu(true) : refInput.current?.click(); }}><FolderSearch size={13} /> {refData?.folder ? 'Trocar a pasta de referência' : 'Adicionar uma pasta de referência'}</button>}
+              <button onMouseDown={e => { e.preventDefault(); fileInputRef.current?.click(); }}><Paperclip size={13} /> Anexar arquivo</button>
+            </div>
           </div>
         )}
         {refModes && refData?.folder && (
@@ -150,12 +168,13 @@ export default function Composer({
           onChange={e => { setDraft(e.target.value); syncCaret(e); }}
           onSelect={syncCaret}
           onKeyDown={e => {
-            if (atOpen) {
+            if (atOpen && atMatches.length) {
               if (e.key === 'ArrowDown') { e.preventDefault(); setAtIndex(i => (i + 1) % atMatches.length); return; }
               if (e.key === 'ArrowUp') { e.preventDefault(); setAtIndex(i => (i - 1 + atMatches.length) % atMatches.length); return; }
               if (e.key === 'Enter' || e.key === 'Tab') { e.preventDefault(); pickRef(atMatches[atIndex]); return; }
               if (e.key === 'Escape') { e.preventDefault(); setCaret(0); return; }
             }
+            if (atOpen && !atMatches.length && e.key === 'Escape') { e.preventDefault(); setCaret(0); return; }
             if (slashOpen) {
               if (e.key === 'ArrowDown') { e.preventDefault(); setSlashIndex(i => (i + 1) % slashMatches.length); return; }
               if (e.key === 'ArrowUp') { e.preventDefault(); setSlashIndex(i => (i - 1 + slashMatches.length) % slashMatches.length); return; }
@@ -173,6 +192,19 @@ export default function Composer({
             <input ref={fileInputRef} type="file" multiple hidden onChange={e => { addFiles(e.target.files); e.target.value = ''; }} />
             <input ref={refInput} type="file" hidden webkitdirectory="" directory="" multiple onChange={e => { onRefUpload?.(e.target.files); e.target.value = ''; }} />
             <button className="composer-tool" onClick={() => fileInputRef.current?.click()} disabled={attachments.length >= MAX_FILES || sending} title={`Anexar até ${MAX_FILES} arquivos: ${ACCEPT_HINT}`}><Paperclip size={17} /><span>Anexar</span></button>
+            <div className="ref-menu-wrap">
+              <button className="composer-tool" disabled={sending} onClick={() => setDriveMenu(o => !o)} title="Google Drive: escolher arquivos da sua conta ou colar um link compartilhado"><Cloud size={17} /><span>Drive</span></button>
+              {driveMenu && (
+                <div className="ref-menu drive-menu">
+                  <button onClick={() => { setDriveMenu(false); onDrivePick?.(); }}>Escolher do Google Drive…<small>Entre com a sua conta do Google e escolha arquivos</small></button>
+                  <form className="drive-link" onSubmit={e => { e.preventDefault(); if (driveUrl.trim()) { onDriveLink?.(driveUrl.trim()); setDriveUrl(''); setDriveMenu(false); } }}>
+                    <small>Ou cole o link de um arquivo compartilhado (“Qualquer pessoa com o link”):</small>
+                    <div><input className="text-input" value={driveUrl} onChange={e => setDriveUrl(e.target.value)} placeholder="https://drive.google.com/file/d/…" /><button className="secondary-button" disabled={!driveUrl.trim()}>Anexar</button></div>
+                  </form>
+                  <button className="drive-close" onClick={() => setDriveMenu(false)}>Fechar</button>
+                </div>
+              )}
+            </div>
             {refModes && (
               <div className="ref-menu-wrap">
                 <button className={`composer-tool ${refData?.folder ? 'on' : ''}`} disabled={sending} onClick={() => (isAdmin ? setRefMenu(o => !o) : refInput.current?.click())}

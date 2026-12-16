@@ -1,5 +1,12 @@
 # Histórico de versões
 
+## 5.13.0 — Google Drive por usuário e janela do @
+
+- **Google Drive** (botão “Drive” em todos os modos): “Escolher do Google Drive” abre o seletor oficial do Google com a conta de cada usuário (permissão drive.file: só os arquivos escolhidos; o acesso fica no navegador). Documentos, Planilhas e Apresentações do Google chegam como .docx, .xlsx e .pptx. Também dá para colar o link de um arquivo compartilhado. O administrador liga o seletor em Configurações → Geral → Google Drive.
+- **@ abre uma janela de sugestões** com os documentos que podem ser citados: pasta de referência, pasta do Agente e anexos da conversa; sem nada para citar, oferece adicionar uma pasta ou anexar.
+- **Pasta de referência em todos os modos**, inclusive o Chat.
+- **Aba Arquivos em todos os modos**, com duas subabas: **Referência** (a pasta adicionada, só leitura, com prévia e download) e **Saída** (arquivos gerados pela IA: Agente, Trabalho, gráficos do botão Código). Abre sozinha ao adicionar uma pasta e vai para Saída quando surgem arquivos novos.
+
 ## 5.12.0 — código no Chat, skills do GitHub, economia de tokens e pasta de referência
 
 - **Executar código** no Chat e no Programador (botão “Código”): o modelo roda Python com numpy, pandas, matplotlib e openpyxl no sandbox do macOS, sem internet e sem acesso às suas pastas. Gráficos aparecem na resposta. Funciona também com o ChatGPT. Instalação do Python: `npm run setup:python`. Opção geral em Configurações → Geral.

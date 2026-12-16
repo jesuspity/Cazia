@@ -177,7 +177,8 @@ function buildTree(files) {
   return root;
 }
 
-function TreeNode({ node, depth, chatId, collapsed, toggle, onPreview, onDelete, selected, skipped }) {
+function TreeNode({ node, depth, chatId, collapsed, toggle, onPreview, onDelete, selected, skipped, fileHref }) {
+  const href = fileHref || (p => fileUrl(`/chats/${chatId}/workspace/file?path=${encodeURIComponent(p)}&download=1`));
   if (node.type === 'dir') {
     const heavy = skipped?.includes(node.path);
     const isCollapsed = heavy || collapsed[node.path];
@@ -189,12 +190,12 @@ function TreeNode({ node, depth, chatId, collapsed, toggle, onPreview, onDelete,
             {isCollapsed ? <Folder size={14} /> : <FolderOpen size={14} />}<span>{node.name}</span>{heavy && <small>não listada</small>}
           </button>
           <span className="ws-actions">
-            <a href={fileUrl(`/chats/${chatId}/workspace/zip?path=${encodeURIComponent(node.path)}`)} title="Baixar a pasta (.zip)"><FileArchive size={13} /></a>
-            <button onClick={() => onDelete(node.path, true)} title="Apagar pasta"><Trash2 size={13} /></button>
+            {!fileHref && <a href={fileUrl(`/chats/${chatId}/workspace/zip?path=${encodeURIComponent(node.path)}`)} title="Baixar a pasta (.zip)"><FileArchive size={13} /></a>}
+            {onDelete && <button onClick={() => onDelete(node.path, true)} title="Apagar pasta"><Trash2 size={13} /></button>}
           </span>
         </div>
         {!isCollapsed && node.children.map(child => (
-          <TreeNode key={child.path} node={child} depth={depth + 1} chatId={chatId} collapsed={collapsed} toggle={toggle} onPreview={onPreview} onDelete={onDelete} selected={selected} skipped={skipped} />
+          <TreeNode key={child.path} node={child} depth={depth + 1} chatId={chatId} collapsed={collapsed} toggle={toggle} onPreview={onPreview} onDelete={onDelete} selected={selected} skipped={skipped} fileHref={fileHref} />
         ))}
       </>
     );
@@ -205,15 +206,19 @@ function TreeNode({ node, depth, chatId, collapsed, toggle, onPreview, onDelete,
         <File size={14} /><span>{node.name}</span><small>{node.type === 'link' ? 'link' : prettySize(node.size || 0)}</small>
       </button>
       <span className="ws-actions">
-        <a href={fileUrl(`/chats/${chatId}/workspace/file?path=${encodeURIComponent(node.path)}&download=1`)} title="Baixar"><Download size={13} /></a>
-        <button onClick={() => onDelete(node.path, false)} title="Apagar"><Trash2 size={13} /></button>
+        <a href={href(node.path)} title="Baixar"><Download size={13} /></a>
+        {onDelete && <button onClick={() => onDelete(node.path, false)} title="Apagar"><Trash2 size={13} /></button>}
       </span>
     </div>
   );
 }
 
 /** Painel lateral com a pasta de trabalho da conversa. */
-export function WorkspacePanel({ chatId, version, onClose, notify, busy, isAdmin = false }) {
+export function WorkspacePanel({ chatId, version, onClose, notify, busy, isAdmin = false, refData = null, onRefUpload, onRefLocal, onRefClear }) {
+  const [tab, setTab] = useState(refData?.folder ? 'ref' : 'out');
+  const [refCollapsed, setRefCollapsed] = useState({});
+  const refInputRef = useRef(null);
+  const lastOut = useRef(-1);
   const [data, setData] = useState(null);
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
@@ -237,6 +242,19 @@ export function WorkspacePanel({ chatId, version, onClose, notify, busy, isAdmin
 
   useEffect(() => { setPreview(null); setData(null); }, [chatId]);
   useEffect(() => { load(); }, [load, version]);
+
+  const refFiles = refData?.files || [];
+  const refTree = buildTree(refFiles.map(f => ({ ...f, type: 'file' })));
+  const refHref = p => fileUrl(`/chats/${chatId}/ref/file?path=${encodeURIComponent(p)}&download=1`);
+  // Pasta de referência recém-adicionada: mostra a subaba Referência.
+  useEffect(() => { if (refData?.folder) setTab('ref'); }, [refData?.folder?.name]);
+  async function openRefPreview(node) {
+    if (IMAGE_EXT.test(node.name)) { setPreview({ path: node.path, image: true, ref: true }); return; }
+    try {
+      const result = await api(`/chats/${chatId}/ref/file?path=${encodeURIComponent(node.path)}&preview=1`);
+      setPreview({ path: node.path, text: result.text, truncated: result.truncated, ref: true });
+    } catch (e) { notify(e.message); }
+  }
 
   async function openPreview(node) {
     if (IMAGE_EXT.test(node.name)) { setPreview({ path: node.path, image: true }); return; }
@@ -271,28 +289,60 @@ export function WorkspacePanel({ chatId, version, onClose, notify, busy, isAdmin
   const files = data?.files || [];
   const tree = buildTree(files);
   const fileCount = files.filter(f => f.type === 'file').length;
+  const agentMode = data ? data.agentMode !== false : true;
+  // Arquivos novos gerados pela resposta: vai para a subaba Saída.
+  useEffect(() => {
+    if (!data) return;
+    if (lastOut.current >= 0 && fileCount > lastOut.current) setTab('out');
+    lastOut.current = fileCount;
+  }, [data, fileCount]);
+  const previewHref = p => (preview?.ref ? refHref(p) : fileUrl(`/chats/${chatId}/workspace/file?path=${encodeURIComponent(p)}&download=1`));
+  const previewSrc = p => fileUrl(preview?.ref ? `/chats/${chatId}/ref/file?path=${encodeURIComponent(p)}` : `/chats/${chatId}/workspace/file?path=${encodeURIComponent(p)}`);
 
   return (
     <aside className="workspace-panel" onDragOver={e => { e.preventDefault(); e.stopPropagation(); }} onDrop={e => { e.preventDefault(); e.stopPropagation(); upload(e.dataTransfer.files); }}>
       <div className="ws-head">
         <FolderOpen size={16} />
-        <div><strong>{data?.linked ? data.folderName : 'Arquivos'}</strong><small>{data?.linked ? 'Sua pasta · ' : ''}{data ? `${fileCount} arquivo(s)` : 'Pasta de trabalho'}{busy ? ' · agente trabalhando…' : ''}</small></div>
+        <div><strong>Arquivos</strong><small>{busy ? 'agente trabalhando…' : `${refFiles.length} de referência · ${fileCount} de saída`}</small></div>
         <button className="icon-button small" onClick={load} title="Atualizar"><RefreshCw size={14} className={loading ? 'spin' : ''} /></button>
         <button className="icon-button small" onClick={onClose} title="Fechar painel"><X size={15} /></button>
       </div>
+      <div className="view-tabs ws-tabs">
+        <button className={tab === 'ref' ? 'active' : ''} onClick={() => { setTab('ref'); setPreview(null); }}>Referência<em>{refFiles.length}</em></button>
+        <button className={tab === 'out' ? 'active' : ''} onClick={() => { setTab('out'); setPreview(null); }}>Saída<em>{fileCount}</em></button>
+      </div>
+      {tab === 'ref' && (
+        <>
+          <div className="ws-toolbar">
+            <input ref={refInputRef} type="file" hidden webkitdirectory="" directory="" multiple onChange={e => { onRefUpload?.(e.target.files); e.target.value = ''; }} />
+            <button onClick={() => refInputRef.current?.click()}><Upload size={13} /> {refData?.folder ? 'Trocar pasta' : 'Adicionar pasta'}</button>
+            {isAdmin && <button onClick={onRefLocal}><FolderOpen size={13} /> Pasta do computador</button>}
+            {refData?.folder && <button onClick={onRefClear}><Trash2 size={13} /> Remover</button>}
+          </div>
+          {refData?.folder && <div className="ws-linked" title={refData.folder.path || refData.folder.name}><Folder size={12} /> {refData.folder.path || refData.folder.name} · só leitura · cite com @</div>}
+          <div className="ws-tree">
+            {!refData?.folder && <div className="ws-empty">Nenhuma pasta de referência. Adicione uma pasta e cite os arquivos dela na mensagem com <strong>@nome</strong>.</div>}
+            {refTree.children.map(node => (
+              <TreeNode key={node.path} node={node} depth={0} chatId={chatId} collapsed={refCollapsed} selected={preview?.ref ? preview.path : ''} fileHref={refHref}
+                toggle={p => setRefCollapsed(c => ({ ...c, [p]: !c[p] }))} onPreview={openRefPreview} />
+            ))}
+          </div>
+        </>
+      )}
+      {tab === 'out' && <>
       <div className="ws-toolbar">
         <input ref={uploadRef} type="file" multiple hidden onChange={e => { upload(e.target.files); e.target.value = ''; }} />
-        <button onClick={() => uploadRef.current?.click()}><Upload size={13} /> Enviar</button>
+        {agentMode && <button onClick={() => uploadRef.current?.click()}><Upload size={13} /> Enviar</button>}
         {fileCount > 0 && <a href={fileUrl(`/chats/${chatId}/workspace/zip`)}><FileArchive size={13} /> Baixar tudo (.zip)</a>}
-        <button onClick={() => setDialog('agents')} className={data?.hasAgentsMd ? 'has' : ''} title="Instruções do projeto que o Agente lê em toda resposta"><FileText size={13} /> AGENTS.md</button>
+        {agentMode && <><button onClick={() => setDialog('agents')} className={data?.hasAgentsMd ? 'has' : ''} title="Instruções do projeto que o Agente lê em toda resposta"><FileText size={13} /> AGENTS.md</button>
         <button onClick={() => setDialog('mine')} title="Suas instruções para o Agente em todas as conversas"><Pencil size={13} /> Minhas instruções</button>
-        {isAdmin && <button onClick={() => setDialog('folder')} disabled={busy} title="Fazer o Agente trabalhar numa pasta do seu computador"><FolderOpen size={13} /> {data?.linked ? 'Trocar pasta' : 'Usar pasta do computador'}</button>}
+        {isAdmin && <button onClick={() => setDialog('folder')} disabled={busy} title="Fazer o Agente trabalhar numa pasta do seu computador"><FolderOpen size={13} /> {data?.linked ? 'Trocar pasta' : 'Usar pasta do computador'}</button>}</>}
       </div>
       {data?.linked && <div className="ws-linked" title={data.folder}><Folder size={12} /> {data.folder}</div>}
       {dialog === 'agents' && <AgentsMdEditor chatId={chatId} notify={notify} onClose={() => setDialog(null)} onSaved={load} />}
       {dialog === 'mine' && <AgentsMdEditor notify={notify} onClose={() => setDialog(null)} />}
       {dialog === 'folder' && <FolderPicker chatId={chatId} current={data?.folder} notify={notify} onClose={() => setDialog(null)} onChanged={() => { setPreview(null); load(); }} />}
-      {data && (
+      {data && agentMode && (
         <div className="ws-flags">
           <span className={data.sandbox && data.commands ? 'on' : 'off'}><Terminal size={11} /> Comandos {data.sandbox ? (data.commands ? 'ativados' : 'desativados') : 'indisponíveis'}</span>
           <span className={data.network ? 'on' : 'off'}><Globe size={11} /> Internet {data.network ? 'ativada' : 'desativada'}</span>
@@ -300,24 +350,26 @@ export function WorkspacePanel({ chatId, version, onClose, notify, busy, isAdmin
       )}
       <div className="ws-tree">
         {error && <div className="ws-empty err"><AlertCircle size={14} /> {error}</div>}
-        {!error && data && !files.length && (
+        {!error && data && !files.length && !agentMode && <div className="ws-empty">Os arquivos que a IA gerar nesta conversa (gráficos e arquivos do botão Código) aparecem aqui.</div>}
+        {!error && data && !files.length && agentMode && (
           <div className="ws-empty">A pasta está vazia. Dica: crie um <strong>AGENTS.md</strong> com as regras do projeto. No modo <strong>Agente</strong>, peça para criar arquivos, programas ou documentos, ou arraste arquivos para cá.</div>
         )}
         {tree.children.map(node => (
           <TreeNode key={node.path} node={node} depth={0} chatId={chatId} collapsed={collapsed} selected={preview?.path} skipped={data?.skipped}
-            toggle={p => setCollapsed(c => ({ ...c, [p]: !c[p] }))} onPreview={openPreview} onDelete={remove} />
+            toggle={p => setCollapsed(c => ({ ...c, [p]: !c[p] }))} onPreview={openPreview} onDelete={agentMode ? remove : undefined} />
         ))}
         {data?.skipped?.length > 0 && <div className="ws-note">Pastas pesadas (ambientes e dependências) não são listadas nem entram no .zip.</div>}
         {data?.truncated && <div className="ws-note">Lista parcial (muitos arquivos).</div>}
       </div>
+      </>}
       {preview && (
         <div className="ws-preview">
           <div className="ws-preview-head">
             <span title={preview.path}>{preview.path}</span>
-            <a href={fileUrl(`/chats/${chatId}/workspace/file?path=${encodeURIComponent(preview.path)}&download=1`)} title="Baixar"><Download size={13} /></a>
+            <a href={previewHref(preview.path)} title="Baixar"><Download size={13} /></a>
             <button onClick={() => setPreview(null)} title="Fechar"><X size={13} /></button>
           </div>
-          {preview.image && <div className="ws-preview-image"><img src={fileUrl(`/chats/${chatId}/workspace/file?path=${encodeURIComponent(preview.path)}`)} alt={preview.path} /></div>}
+          {preview.image && <div className="ws-preview-image"><img src={previewSrc(preview.path)} alt={preview.path} /></div>}
           {preview.text !== undefined && <pre className="ws-preview-text">{preview.text}{preview.truncated ? '\n\n[… arquivo grande; baixe para ver tudo]' : ''}</pre>}
           {preview.other && <div className="ws-empty">Pré-visualização indisponível para este tipo de arquivo ({prettySize(preview.size || 0)}). Use o botão de baixar.</div>}
         </div>

@@ -5,6 +5,7 @@ import {
 } from 'lucide-react';
 import { ToolSteps, WorkspacePanel, ApprovalCard } from './AgentUI.jsx';
 import { TodoList, FolderPicker } from './AgentExtras.jsx';
+import { fileFromDriveLink, pickFromDrive } from './drive.js';
 import MarkdownMessage from './MarkdownMessage.jsx';
 import ModelPicker from './ModelPicker.jsx';
 import { effortLabel } from './EffortPicker.jsx';
@@ -341,10 +342,10 @@ export default function App() {
     return Math.ceil((chars + draft.length + system) / 3.8) + attachments.length * 1500;
   }, [status?.tokenSaver, messages, draft, attachments.length]);
   // Pasta de referência da conversa (Trabalho, Programador, Agente).
+  useEffect(() => { setRefData(null); }, [activeId]);
   useEffect(() => {
-    setRefData(null);
-    if (activeId) api(`/chats/${activeId}/ref`).then(setRefData).catch(() => {});
-  }, [activeId]);
+    if (activeId && !sending) api(`/chats/${activeId}/ref`).then(setRefData).catch(() => {});
+  }, [activeId, sending]);
   async function ensureChatId() {
     if (activeId) return activeId;
     const { chat } = await api('/chats', { method: 'POST', json: { title: 'Nova conversa', projectId: activeMeta?.projectId || '', assistantId: activeMeta?.assistantId || '' } });
@@ -366,8 +367,21 @@ export default function App() {
       notify(`Enviando a pasta (${files.length} arquivos)…`);
       const r = await api(`/chats/${id}/ref-upload`, { method: 'POST', body: form });
       setRefData(r);
+      if (window.innerWidth > 1100) setWorkspaceOpen(true);
       notify(`Pasta de referência: ${r.folder.name} (${r.files.length} arquivos). Digite @ para citar um arquivo.`);
     } catch (error) { notify(error.message); }
+  }
+  async function attachDriveLink(url) {
+    try { notify('Baixando do Google Drive…'); const file = await fileFromDriveLink(url); addFiles([file]); notify(`Anexado: ${file.name}`); } catch (error) { notify(error.message); }
+  }
+  async function attachFromDrive() {
+    try {
+      const files = await pickFromDrive();
+      if (files.length) { addFiles(files); notify(`Anexado(s) do Drive: ${files.map(f => f.name).join(', ')}`); }
+    } catch (error) {
+      notify(error.message);
+      if (error.notConfigured && user?.admin) openSettings('general');
+    }
   }
   async function clearRefFolder() {
     if (!activeId) return;
@@ -757,8 +771,8 @@ export default function App() {
             {artifacts.length > 0 && (
               <button className={`icon-button ${artifactId ? 'active' : ''}`} onClick={() => setArtifactId(id => (id ? null : artifacts[artifacts.length - 1].id))} title="Artefatos desta conversa"><PanelRight size={17} /></button>
             )}
-            {activeId && user.agent && (mode === 'agent' || mode === 'work' || workspaceOpen) && (
-              <button className={`icon-button ws-toggle ${workspaceOpen ? 'active' : ''}`} onClick={() => setWorkspaceOpen(o => !o)} title="Arquivos da pasta de trabalho"><FolderOpen size={17} /></button>
+            {activeId && (
+              <button className={`icon-button ws-toggle ${workspaceOpen ? 'active' : ''}`} onClick={() => setWorkspaceOpen(o => !o)} title="Arquivos: pasta de referência e arquivos gerados"><FolderOpen size={17} /></button>
             )}
             {activeId && <DownloadMenu compact chatId={activeId} texts={messages.filter(m => m.role === 'assistant').map(m => m.text || '')} />}
             <button className="icon-button new-chat-top" onClick={newChat} title={`Nova conversa (${MOD} ⇧ O)`} aria-label="Nova conversa"><Plus size={18} /></button>
@@ -823,7 +837,7 @@ export default function App() {
           mode={mode} onHelp={topic => setHelpOpen(topic)} onMode={next => { setMode(next); if ((next === 'agent' || next === 'work') && activeId && window.innerWidth > 1100) setWorkspaceOpen(true); }}
           user={user} sending={sending} status={status} selectedModel={selectedModel} onSelectModel={setSelectedModel} favorites={favorites}
           onToggleFavorite={toggleFavorite} onRefresh={() => refreshStatus(true)} onOpenSettings={openSettings}
-          currentModel={currentModel} currentEffort={currentEffort} onEffort={chooseEffort} webOn={webOn} onToggleWeb={toggleWeb} speakOn={speakOn} onToggleSpeak={toggleSpeak} voiceChat={voiceChat} onToggleVoiceChat={toggleVoiceChat} onVoiceSend={() => sendRef.current?.()} researchOn={researchOn} onToggleResearch={toggleResearch} codeOn={codeOn} onToggleCode={toggleCode} tokenEstimate={tokenEstimate} refData={refData} onRefUpload={uploadRefFolder} onRefLocal={pickRefLocal} onRefClear={clearRefFolder} isAdmin={Boolean(user?.admin)}
+          currentModel={currentModel} currentEffort={currentEffort} onEffort={chooseEffort} webOn={webOn} onToggleWeb={toggleWeb} speakOn={speakOn} onToggleSpeak={toggleSpeak} voiceChat={voiceChat} onToggleVoiceChat={toggleVoiceChat} onVoiceSend={() => sendRef.current?.()} researchOn={researchOn} onToggleResearch={toggleResearch} codeOn={codeOn} onToggleCode={toggleCode} tokenEstimate={tokenEstimate} refData={refData} onDrivePick={attachFromDrive} onDriveLink={attachDriveLink} onRefUpload={uploadRefFolder} onRefLocal={pickRefLocal} onRefClear={clearRefFolder} isAdmin={Boolean(user?.admin)}
           connectorsAvailable={user.admin && connectorCount > 0} canTestModels={user.admin} connectorsOn={connectorsOn} onToggleConnectors={toggleConnectors}
           skills={[{ id: 'builtin-imagem', name: 'imagem', description: 'Gera uma imagem (configure o provedor em Configurações → Geral)' }, ...library.skills]}
           dictationInterim={dictationInterim} setDictationInterim={setDictationInterim} voiceRef={voiceRef} notify={notify}
@@ -834,15 +848,15 @@ export default function App() {
         <ArtifactPanel artifacts={panelArtifacts} activeId={artifactId} live={liveArtifact} sending={sending}
           onSelect={setArtifactId} onClose={() => setArtifactId(null)} onSaveEdit={saveArtifactEdit} notify={notify} />
       )}
-      {workspaceOpen && activeId && user.agent && (
-        <WorkspacePanel isAdmin={Boolean(user.admin)} chatId={activeId} version={filesVersion} busy={sending && (mode === 'agent' || mode === 'work')} notify={notify} onClose={() => setWorkspaceOpen(false)} />
+      {workspaceOpen && activeId && (
+        <WorkspacePanel isAdmin={Boolean(user.admin)} chatId={activeId} version={filesVersion} refData={refData} onRefUpload={uploadRefFolder} onRefLocal={pickRefLocal} onRefClear={clearRefFolder} busy={sending && (mode === 'agent' || mode === 'work')} notify={notify} onClose={() => setWorkspaceOpen(false)} />
       )}
       {settingsOpen && <SettingsModal initialTab={settingsTab} onUser={u => setUser(prev => ({ ...prev, ...u }))} onOpenPersonalize={() => setPersonalizeOpen(true)} status={status} models={status.models} user={user} notify={notify} onConnectorsChanged={refreshLibrary} onOpenChat={id => { setSettingsOpen(false); openChat(id); }} onClose={() => setSettingsOpen(false)} onSaved={() => refreshStatus(true)} />}
       {paletteOpen && (
         <Palette actions={paletteActions} projects={projects} models={status.models} chats={chats} onOpenChat={openChat}
           onOpenProject={openProject} onUseModel={m => { setSelectedModel(m.key); notify(`Modelo: ${m.name}`); }} onClose={() => setPaletteOpen(false)} />
       )}
-      {refPicker && <FolderPicker reference chatId={refPicker} current={refData?.folder?.path || ''} notify={notify} onClose={() => setRefPicker(null)} onChanged={r => setRefData(r)} />}
+      {refPicker && <FolderPicker reference chatId={refPicker} current={refData?.folder?.path || ''} notify={notify} onClose={() => setRefPicker(null)} onChanged={r => { setRefData(r); if (r?.folder && window.innerWidth > 1100) setWorkspaceOpen(true); }} />}
       {libraryOpen && (
         <LibraryModal models={status.models} admin={Boolean(user?.admin)} notify={notify} initialTab={libraryOpen} onClose={() => setLibraryOpen(null)} onChanged={refreshLibrary} onUseAssistant={startAssistantChat} />
       )}
