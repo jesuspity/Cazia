@@ -25,6 +25,10 @@ FreeLLM API · OpenRouter · Groq · Google AI Studio · Ollama · ...
 
 ## Acesso de qualquer lugar (celular, trabalho, viagem)
 
+**Endereço fixo:** este computador atende em **https://cazialocal.casaganza.com.br**, por um túnel nomeado da Cloudflare que roda como serviço à parte (não depende da chave abaixo). O programa aceita esse endereço e o publica no site do GitHub. Para trocar: `CASA_PUBLIC_URL=https://outro.endereco` e inclua o nome em `CASA_EXTRA_HOSTS`.
+
+O endereço provisório abaixo continua disponível como alternativa:
+
 1. Instale o `cloudflared` (uma vez): `brew install cloudflared` (macOS) ou `winget install Cloudflare.cloudflared` (Windows).
 2. **Troque as senhas padrão** no `users.json` — contas com senha padrão são recusadas de fora.
 3. Entre como admin → **Configurações → Geral → Acesso de qualquer lugar** → ligue.
@@ -209,7 +213,8 @@ Nas respostas do Programador com arquivos nomeados, **Aplicar na pasta** mostra 
 ## Modelo Automático e índice de inteligência
 
 - No topo do seletor, **Automático** escolhe o modelo: **Custo-benefício** (índice ÷ custo), **Maior inteligência**, **Econômico** (menor custo e, entre iguais, o mais inteligente) ou **Minha ordem**. Se o escolhido falhar antes de responder, tenta o próximo sozinho.
-- Cada modelo mostra a nota **IA nn** do Intelligence Index da [Artificial Analysis](https://artificialanalysis.ai/) (“≈” quando estimada pelo nome) e o custo em US$ por milhão de tokens pelos preços da Artificial Analysis (mistura 3:1 entrada:saída; “US$ ?” sem preço), mesmo quando o provedor é grátis ou por assinatura. Dá para ordenar por inteligência, custo-benefício ou menor custo.
+- Cada modelo mostra a nota **IA nn** do Intelligence Index da [Artificial Analysis](https://artificialanalysis.ai/) (“≈” quando estimada pelo nome) e o custo em US$ por milhão de tokens pelos preços da Artificial Analysis (mistura 3:1 entrada:saída; “US$ ?” sem preço). Modelos grátis aparecem como **R$ 0**. Dá para ordenar por inteligência, custo-benefício ou menor custo.
+- Em **Configurações → Automático e inteligência**, a coluna **Restante** mostra quanto ainda resta da cota de cada modelo: o uso da assinatura do ChatGPT (5 horas e semanal), os limites que o Groq e outros provedores mandam a cada resposta, a cota diária dos modelos grátis do OpenRouter e, quando o provedor não informa nada, os pedidos feitos hoje.
 - Para as notas reais: crie uma conta grátis na Artificial Analysis, gere a chave da API e cole em **Configurações → Automático e inteligência** (ou `artificial_analysis.api_key` no `apis.json`). Os dados ficam só neste computador.
 
 ## Esforço de raciocínio

@@ -261,7 +261,13 @@ function RemoteAccess({ notify }) {
           <button className="secondary-button" onClick={() => navigator.clipboard.writeText(state.url).then(() => notify('Endereço copiado.'))}><Copy size={13} /> Copiar</button>
         </div>
       )}
-      <small className="remote-note">O endereço muda quando o programa reinicia (ele também fica salvo em <code>data/endereco-publico.txt</code>). O computador precisa estar ligado, sem dormir, com o programa aberto. Contas com senha padrão não entram de fora.</small>
+      {state?.fixedUrl && (
+        <div className="remote-url fixed">
+          <span>Endereço fixo:</span> <a href={state.fixedUrl} target="_blank" rel="noreferrer">{state.fixedUrl}</a>
+          <button className="secondary-button" onClick={() => navigator.clipboard.writeText(state.fixedUrl).then(() => notify('Endereço copiado.'))}><Copy size={13} /> Copiar</button>
+        </div>
+      )}
+      <small className="remote-note">{state?.fixedUrl ? 'O endereço fixo vem do túnel nomeado da Cloudflare, que roda à parte e não depende desta chave; é ele que o site do GitHub mostra. ' : ''}O endereço provisório (trycloudflare) muda quando o programa reinicia (ele também fica salvo em <code>data/endereco-publico.txt</code>). O computador precisa estar ligado, sem dormir, com o programa aberto. Contas com senha padrão não entram de fora.</small>
     </div>
   );
 }

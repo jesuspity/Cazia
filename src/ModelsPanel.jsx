@@ -3,7 +3,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { ArrowDown, ArrowUp, ExternalLink, LoaderCircle, Plus, RefreshCw, Save, X } from 'lucide-react';
 import { api } from './api.js';
-import { IntelBadge, costLabel } from './ModelPicker.jsx';
+import { IntelBadge, QuotaCell, costLabel, costTitle } from './ModelPicker.jsx';
 
 const STRATEGY_TEXT = {
   value: ['Custo-benefício', 'Divide o índice de inteligência pelo custo por milhão de tokens. Modelos grátis contam com um custo mínimo, para a inteligência ainda pesar.'],
@@ -23,6 +23,8 @@ export default function ModelsPanel({ user, models, notify, onChanged }) {
   const [busy, setBusy] = useState(false);
   const [overrides, setOverrides] = useState({});
   const [filter, setFilter] = useState('');
+  const [quota, setQuota] = useState(null);
+  const loadQuota = () => api('/models/quota').then(setQuota).catch(() => setQuota({}));
 
   const loadPreview = () => api('/auto-model/preview').then(setPreview).catch(e => notify(e.message));
   useEffect(() => {
@@ -30,6 +32,7 @@ export default function ModelsPanel({ user, models, notify, onChanged }) {
     loadPreview();
     api('/models/intel').then(setIntel).catch(() => {});
     if (user.admin) api('/settings').then(s => setOverrides(s.modelIntel || {})).catch(() => {});
+    if (user.admin) loadQuota();
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   async function saveOrder(order) {
@@ -120,12 +123,13 @@ export default function ModelsPanel({ user, models, notify, onChanged }) {
           <p className="muted">Corrija a nota quando a ligação automática errar ou não achar o modelo (0 a 100; vazio = automático).</p>
           <input className="text-input" value={filter} onChange={e => setFilter(e.target.value)} placeholder="Filtrar modelos" />
           <div className="intel-table">
-            <div className="intel-row head"><span>Modelo · na Artificial Analysis</span><span>Nota</span><span>Custo</span><span>Corrigir</span></div>
+            <div className="intel-row head"><span>Modelo · na Artificial Analysis</span><span>Nota</span><span>Custo</span><span title="Quanto ainda resta da cota do modelo. Passe o mouse para ver os detalhes.">Restante <button className="icon-button quota-refresh" onClick={() => { setQuota(null); loadQuota(); }} title="Atualizar" aria-label="Atualizar restante"><RefreshCw size={11} /></button></span><span>Corrigir</span></div>
             {table.slice(0, 300).map(m => (
               <div className="intel-row" key={m.key}>
                 <span><strong>{m.name}</strong><small>{m.providerName} · {m.intel?.aaName ? `AA: ${m.intel.aaName}` : m.intel?.source === 'manual' ? 'nota manual' : 'não encontrado (estimado)'}</small></span>
                 <span><IntelBadge intel={m.intel} /></span>
-                <span>{costLabel(m.intel)}</span>
+                <span title={costTitle(m.intel)}>{costLabel(m.intel)}</span>
+                <QuotaCell quota={quota ? quota[m.key] || { percent: null, label: '—', detail: '' } : null} />
                 <span><input type="number" min="0" max="100" value={overrides[m.key]?.index ?? ''} onChange={e => setOverrides(o => ({ ...o, [m.key]: { ...(o[m.key] || {}), index: e.target.value === '' ? '' : Number(e.target.value) } }))} aria-label={`Nota de ${m.name}`} /></span>
               </div>
             ))}

@@ -9,7 +9,7 @@ export default function ConnectScreen({ onRetry, checking, error }) {
   // Endereço "de qualquer lugar" publicado junto com o site (public/acesso.json; veja npm run site:endereco).
   useEffect(() => {
     fetch('./acesso.json', { cache: 'no-store' }).then(r => (r.ok ? r.json() : null)).then(j => {
-      if (j?.url && /^https:\/\/[a-z0-9.-]+\.trycloudflare\.com\/?$/i.test(j.url)) setRemote(j.url.replace(/\/$/, ''));
+      if (j?.url && /^https:\/\/[a-z0-9.-]+\.(trycloudflare\.com|casaganza\.com\.br)\/?$/i.test(j.url)) setRemote(j.url.replace(/\/$/, ''));
     }).catch(() => {});
   }, []);
   const isSafari = /^((?!chrome|android|crios|fxios).)*safari/i.test(navigator.userAgent);

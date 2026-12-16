@@ -10,6 +10,10 @@ import { fileURLToPath } from 'node:url';
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 const FILE = path.join(ROOT, 'public', 'acesso.json');
 const TUNNEL_RE = /^https:\/\/[a-z0-9-]+\.trycloudflare\.com$/i;
+// Endereço fixo deste computador (túnel nomeado da Cloudflare). Quando existe, é ele que vai para o
+// site, e o endereço provisório do túnel rápido deixa de ser publicado. Trocar: CASA_PUBLIC_URL=… (vazio desliga).
+export const FIXED_URL = String(process.env.CASA_PUBLIC_URL ?? 'https://cazialocal.casaganza.com.br').trim().replace(/\/+$/, '');
+const FIXED_OK = /^https:\/\/[a-z0-9.-]+\.[a-z]{2,}$/i.test(FIXED_URL);
 let running = Promise.resolve();
 
 const git = (...args) => new Promise((resolve, reject) => {
@@ -19,7 +23,9 @@ const git = (...args) => new Promise((resolve, reject) => {
 });
 
 async function publish(url) {
-  if (process.env.CASA_SITE_ADDRESS === '0' || !TUNNEL_RE.test(url)) return;
+  if (process.env.CASA_SITE_ADDRESS === '0') return;
+  if (FIXED_OK) url = FIXED_URL;
+  else if (!TUNNEL_RE.test(url)) return;
   if (!fs.existsSync(path.join(ROOT, '.git'))) return;
   if ((await git('rev-parse', '--abbrev-ref', 'HEAD')) !== 'main') return;
   await git('remote', 'get-url', 'origin');

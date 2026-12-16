@@ -8,21 +8,34 @@ export const levelOf = m => (m.intel ? (m.intel.index >= 55 ? 'top' : m.intel.in
 // Custo mostrado = preço da Artificial Analysis (US$ por milhão de tokens, mistura 3:1 entrada:saída).
 export function costLabel(intel) {
   if (!intel) return '';
+  if (intel.billing === 'free') return 'R$ 0'; // modelo grátis (cota gratuita do provedor ou local)
   const p = intel.price;
   if (p === null || p === undefined) return 'US$ ?';
   if (p === 0) return 'US$ 0/M';
   return `US$ ${p < 0.1 ? p.toFixed(3) : p.toFixed(2)}/M`;
 }
-export const costTitle = intel => (intel?.price === null || intel?.price === undefined
+export const costTitle = intel => (intel?.billing === 'free' ? `Modelo grátis neste provedor${intel.price ? ` (preço de tabela na Artificial Analysis: US$ ${intel.price.toFixed(2)}/M)` : ''}.` : intel?.price === null || intel?.price === undefined
   ? 'Sem preço na Artificial Analysis para este modelo (o administrador pode informar em Configurações → Modelos).'
   : 'Preço por milhão de tokens segundo a Artificial Analysis (3 de entrada : 1 de saída).');
 const SOURCE = { aa: 'Índice de inteligência da Artificial Analysis', manual: 'Nota definida pelo administrador', estimate: 'Estimativa pelo nome do modelo (sem dado da Artificial Analysis)' };
+/** Barra com o quanto ainda resta do modelo (cota grátis, limite do provedor ou assinatura). */
+export function QuotaCell({ quota }) {
+  if (!quota) return <span className="quota-cell muted">…</span>;
+  const p = quota.percent;
+  const tone = p === null || p === undefined ? 'none' : p <= 10 ? 'low' : p <= 40 ? 'mid' : 'ok';
+  return (
+    <span className={`quota-cell ${tone}`} title={quota.detail}>
+      {p !== null && p !== undefined && <i className="quota-bar"><b style={{ width: `${p}%` }} /></i>}
+      <small>{quota.label}</small>
+    </span>
+  );
+}
 export function IntelBadge({ intel }) {
   if (!intel) return null;
   return <em className={`intel-badge ${intel.source}`} title={`${SOURCE[intel.source]}${intel.aaName ? ` · ${intel.aaName}` : ''}`}>{intel.source === 'estimate' ? '≈' : ''}IA {intel.index}</em>;
 }
 const SORTS = [['name', 'Nome'], ['smart', 'Inteligência'], ['value', 'Custo-benefício'], ['cheap', 'Menor custo']];
-const effCost = m => (m.intel?.price ?? 3); // preço da Artificial Analysis (o que aparece na lista)
+const effCost = m => (m.intel?.billing === 'free' ? 0 : m.intel?.price ?? 3); // preço da Artificial Analysis (o que aparece na lista)
 const sorters = {
   name: (a, b) => a.name.localeCompare(b.name),
   smart: (a, b) => (b.intel?.index || 0) - (a.intel?.index || 0),

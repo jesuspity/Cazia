@@ -2,7 +2,7 @@ import { spawn, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { DATA_DIR } from './storage.js';
-import { publishSiteAddress } from './siteAddress.js';
+import { publishSiteAddress, FIXED_URL } from './siteAddress.js';
 
 // Túnel Cloudflare ("quick tunnel"): cria um endereço https://….trycloudflare.com
 // que encaminha para o programa local, sem abrir portas no roteador e sem conta.
@@ -26,7 +26,7 @@ function findBinary() {
 }
 
 export function tunnelState() {
-  return { ...state, installed: Boolean(findBinaryCached()) };
+  return { ...state, installed: Boolean(findBinaryCached()), fixedUrl: FIXED_URL };
 }
 
 let binCache;

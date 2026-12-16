@@ -18,6 +18,7 @@ import Sidebar, { MOD } from './Sidebar.jsx';
 import MessageItem from './MessageItem.jsx';
 import Composer, { MAX_FILES, MAX_FILE_BYTES, ModeSwitch } from './Composer.jsx';
 import Palette from './Palette.jsx';
+import { SearchModal, ArtifactsModal } from './SideModals.jsx';
 import ProjectModal from './ProjectModal.jsx';
 import PersonalizeModal from './PersonalizeModal.jsx';
 import HelpModal from './HelpModal.jsx';
@@ -76,6 +77,8 @@ export default function App() {
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [paletteOpen, setPaletteOpen] = useState(false);
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [artifactsOpen, setArtifactsOpen] = useState(false);
   const [personalizeOpen, setPersonalizeOpen] = useState(false);
   const [helpOpen, setHelpOpen] = useState(false);
   const [applyFor, setApplyFor] = useState(null);
@@ -225,7 +228,7 @@ export default function App() {
     setChats([]); setProjects([]); setTags([]); setView(EMPTY_VIEW); setQuery('');
     setActiveId(null); setActiveMeta(null); setMessages([]); setDraft(''); setAttachments([]);
     setArtifactEdits({}); setArtifactId(null); stopSpeaking(); setVoiceChat(false);
-    setSettingsOpen(false); setPersonalizeOpen(false); setProjectModal(null); setPaletteOpen(false);
+    setSettingsOpen(false); setPersonalizeOpen(false); setProjectModal(null); setPaletteOpen(false); setSearchOpen(false); setArtifactsOpen(false);
   }
 
   // Sessão expirada ou senha trocada: volta para o login.
@@ -454,7 +457,15 @@ export default function App() {
     setTimeout(() => textareaRef.current?.focus(), 0);
   }
 
-  async function openChat(id) {
+  async function projectAction(kind, project) {
+    if (kind !== 'pin') return;
+    try {
+      await api(`/projects/${project.id}`, { method: 'PATCH', json: { pinned: !project.pinned } });
+      await refreshProjects();
+    } catch (error) { notify(error.message); }
+  }
+
+  async function openChat(id, { artifact } = {}) {
     if (sending) { notify('Aguarde a resposta atual terminar (ou interrompa).'); return; }
     setSidebarOpen(false);
     setEditing(null);
@@ -464,7 +475,8 @@ export default function App() {
       setActiveMeta({ title: chat.title, projectId: chat.projectId || '', assistantId: chat.assistantId || '' });
       setMessages(chat.messages || []);
       setArtifactEdits(chat.artifactEdits || {});
-      setArtifactId(null);
+      setArtifactId(artifact || null);
+      if (artifact) setViewFile(null);
       const chatMode = ['agent', 'work'].includes(chat.mode) && !user?.agent ? 'chat' : (chat.mode || 'chat');
       setMode(chatMode);
       setWorkspaceOpen(['agent', 'work'].includes(chatMode) && window.innerWidth > 1100);
@@ -756,6 +768,9 @@ export default function App() {
     { label: 'Nova conversa', shortcut: `${MOD} ⇧ O`, keywords: 'novo chat', run: newChat },
     { label: 'Ajuda: modos e ferramentas', shortcut: `${MOD} /`, keywords: 'ajuda manual agente plano desfazer', run: () => setHelpOpen(true) },
     { label: 'Novo projeto', keywords: 'criar projeto pasta', run: newProject },
+    { label: 'Procurar nas conversas', keywords: 'buscar pesquisar conversa', run: () => setSearchOpen(true) },
+    { label: 'Artefatos', keywords: 'artefato página documento gráfico planilha', run: () => setArtifactsOpen(true) },
+    { label: 'Agendamentos', keywords: 'agendar tarefa automática', run: () => openSettings('schedules') },
     { label: webOn ? 'Desligar a internet' : 'Ligar a internet', keywords: 'pesquisar web', run: toggleWeb },
     { label: theme === 'dark' ? 'Tema claro' : 'Tema escuro', keywords: 'aparencia cor', run: () => setTheme(t => (t === 'dark' ? 'light' : 'dark')) },
     { label: view.mode === 'archived' ? 'Mostrar conversas ativas' : 'Mostrar conversas arquivadas', keywords: 'arquivo', run: () => { setView(v => ({ ...v, mode: v.mode === 'archived' ? 'all' : 'archived' })); setSidebarOpen(true); } },
@@ -778,9 +793,12 @@ export default function App() {
         open={sidebarOpen} onClose={() => setSidebarOpen(false)} version={status.version} user={user} theme={theme}
         onToggleTheme={() => setTheme(theme === 'dark' ? 'light' : 'dark')} status={status} enabledProviders={enabledProviders}
         chats={chats} tags={tags} projects={projects} view={view} onView={setView} query={query} onQuery={setQuery} activeId={activeId}
-        onNewChat={newChat} onNewProjectChat={id => { newChat(id); setSidebarOpen?.(false); }} onOpenChat={openChat} onChatAction={chatAction} onNewProject={newProject} onEditProject={setProjectModal}
+        onNewChat={newChat} onNewProjectChat={id => { newChat(id); setSidebarOpen?.(false); }} onOpenChat={openChat} onChatAction={chatAction} onNewProject={newProject} onEditProject={setProjectModal} onProjectAction={projectAction}
+        onOpenSearch={() => { setSearchOpen(true); setSidebarOpen(false); }} onOpenArtifacts={() => { setArtifactsOpen(true); setSidebarOpen(false); }} onOpenSchedules={() => openSettings('schedules')}
         onOpenSettings={openSettings} onOpenPersonalize={() => { setPersonalizeOpen(true); setSidebarOpen(false); }} onOpenAccount={() => openSettings('account')} onSignOut={signOut} collapsed={sidebarCollapsed} onToggleCollapse={toggleSidebar} onOpenHelp={() => { setHelpOpen(true); setSidebarOpen(false); }} onOpenLibrary={() => setLibraryOpen('assistants')} library={library} />
 
+      {searchOpen && <SearchModal chats={chats} projects={projects} onOpenChat={openChat} onClose={() => setSearchOpen(false)} />}
+      {artifactsOpen && <ArtifactsModal onOpenArtifact={(chatId, id) => openChat(chatId, { artifact: id })} onClose={() => setArtifactsOpen(false)} />}
       {sidebarOpen && <button className="sidebar-scrim" onClick={() => setSidebarOpen(false)} aria-label="Fechar menu" />}
 
       <main className="main-panel">

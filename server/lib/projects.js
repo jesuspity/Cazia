@@ -9,6 +9,8 @@ const fail = (message, status = 400) => Object.assign(new Error(message), { stat
 const parse = (value, fallback) => { try { return JSON.parse(value); } catch { return fallback; } };
 
 // ---------- Projetos ----------
+// Projetos fixados ficam no topo da barra lateral (coluna criada na primeira vez).
+try { db.exec('ALTER TABLE projects ADD COLUMN pinned INTEGER NOT NULL DEFAULT 0'); } catch { /* já existe */ }
 const COLORS = new Set(['', 'violet', 'blue', 'green', 'amber', 'rose', 'teal']);
 const projectOut = row => ({
   id: row.id,
@@ -16,6 +18,7 @@ const projectOut = row => ({
   description: row.description,
   instructions: row.instructions,
   color: row.color,
+  pinned: Boolean(row.pinned),
   archived: Boolean(row.archived),
   files: parse(row.files, []).map(({ name, size, kind, stored, hasText, chars, ocr, note }) => ({ name, size, kind, stored, hasText, chars, ocr, note })),
   createdAt: row.created_at,
@@ -23,7 +26,7 @@ const projectOut = row => ({
 });
 
 export function listProjects(owner) {
-  const rows = db.prepare('SELECT * FROM projects WHERE owner = ? AND archived = 0 ORDER BY updated_at DESC').all(owner);
+  const rows = db.prepare('SELECT * FROM projects WHERE owner = ? AND archived = 0 ORDER BY pinned DESC, updated_at DESC').all(owner);
   const counts = new Map(db.prepare("SELECT project_id, COUNT(*) AS n FROM chats WHERE owner = ? AND archived = 0 AND project_id != '' GROUP BY project_id").all(owner).map(r => [r.project_id, r.n]));
   return rows.map(row => ({ ...projectOut(row), chatCount: counts.get(row.id) || 0 }));
 }
@@ -44,6 +47,7 @@ function clean(patch) {
   if (patch.instructions !== undefined) out.instructions = String(patch.instructions).slice(0, 20_000);
   if (patch.color !== undefined) out.color = COLORS.has(patch.color) ? patch.color : '';
   if (patch.archived !== undefined) out.archived = patch.archived ? 1 : 0;
+  if (patch.pinned !== undefined) out.pinned = patch.pinned ? 1 : 0;
   return out;
 }
 
@@ -61,7 +65,9 @@ export function updateProject(owner, id, patch) {
   const data = clean(patch);
   const keys = Object.keys(data);
   if (keys.length) {
-    db.prepare(`UPDATE projects SET ${keys.map(k => `${k} = :${k}`).join(', ')}, updated_at = :now WHERE id = :id AND owner = :owner`).run({ ...data, now: Date.now(), id, owner });
+    // Só fixar/desafixar não conta como alteração do projeto (não muda a ordem).
+    const touch = keys.some(k => k !== 'pinned') ? ', updated_at = :now' : '';
+    db.prepare(`UPDATE projects SET ${keys.map(k => `${k} = :${k}`).join(', ')}${touch} WHERE id = :id AND owner = :owner`).run({ ...data, ...(touch ? { now: Date.now() } : {}), id, owner });
   }
   return getProject(owner, id);
 }

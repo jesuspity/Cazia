@@ -423,6 +423,7 @@ export async function streamChatGPT({ model, messages, signal, onEvent, reasonin
   clearTimeout(timer);
   signal?.removeEventListener('abort', onAbort);
   fs.rmSync(tmp, { recursive: true, force: true });
+  limitsCache.delete(home); // o uso da assinatura mudou
 
   if (pending) onEvent({ type: 'text', delta: pending });
   if (signal?.aborted) return { steps };
@@ -433,4 +434,49 @@ export async function streamChatGPT({ model, messages, signal, onEvent, reasonin
     throw new Error(`ChatGPT: ${reason}`);
   }
   return { steps };
+}
+
+// ---------- Uso da assinatura ----------
+// Lê pelo app-server do Codex quanto da janela de 5 horas e da semanal já foi usado.
+const limitsCache = new Map();
+export function forgetRateLimits(account) { limitsCache.delete(accountHome(account)); }
+export function readRateLimits(account = 'chatgpt', { maxAge = 5 * 60 * 1000 } = {}) {
+  const home = accountHome(account);
+  const cached = limitsCache.get(home);
+  if (cached && Date.now() - cached.at < maxAge) return cached.promise;
+  const promise = new Promise(resolve => {
+    const script = codexScript();
+    if (!script || !fs.existsSync(authFile(home))) return resolve(null);
+    const isJs = script.endsWith('.js');
+    const child = spawn(isJs ? process.execPath : script, [...(isJs ? [script] : []), 'app-server'], {
+      cwd: WORK_DIR, env: codexEnv(ensureHome(home)), stdio: ['pipe', 'pipe', 'ignore']
+    });
+    let buffer = '';
+    let done = false;
+    const finish = value => { if (done) return; done = true; clearTimeout(timer); child.kill('SIGTERM'); resolve(value); };
+    const timer = setTimeout(() => finish(null), 20000);
+    const send = message => { try { child.stdin.write(`${JSON.stringify(message)}\n`); } catch { finish(null); } };
+    child.on('error', () => finish(null));
+    child.on('close', () => finish(null));
+    child.stdout.on('data', data => {
+      buffer += data;
+      const lines = buffer.split('\n');
+      buffer = lines.pop() || '';
+      for (const line of lines) {
+        let message;
+        try { message = JSON.parse(line); } catch { continue; }
+        if (message.id === 1) { send({ method: 'initialized' }); send({ id: 2, method: 'account/rateLimits/read' }); }
+        if (message.id === 2) finish(message.result ? cleanLimits(message.result) : null);
+      }
+    });
+    send({ id: 1, method: 'initialize', params: { clientInfo: { name: 'cazia', title: 'Cazia', version: '1' } } });
+  });
+  limitsCache.set(home, { at: Date.now(), promise });
+  promise.then(value => { if (!value) limitsCache.set(home, { at: Date.now() - maxAge + 60000, promise }); });
+  return promise;
+}
+function cleanLimits(result) {
+  const snap = result.rateLimitsByLimitId?.codex || result.rateLimits || {};
+  const win = w => (w && Number.isFinite(w.usedPercent) ? { used: w.usedPercent, minutes: w.windowDurationMins || null, resetsAt: w.resetsAt ? w.resetsAt * 1000 : null } : null);
+  return { plan: snap.planType || '', primary: win(snap.primary), secondary: win(snap.secondary), allowed: result.ordinaryUsageAllowed, reached: snap.rateLimitReachedType || null };
 }

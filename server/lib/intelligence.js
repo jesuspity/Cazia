@@ -120,7 +120,8 @@ export function billingOf(provider, model) {
   if (provider?.billing && provider.billing !== 'auto') return provider.billing;
   if (!provider) return 'paid';
   if (provider.type === 'chatgpt') return 'subscription';
-  if (/^(freellmapi|ollama|groq|google_ai_studio|google)/.test(provider.id) || /127\.0\.0\.1|localhost/.test(provider.baseURL || '')) return 'free';
+  if (model?.free) return 'free';
+  if (/^(freellmapi|freemodel|ollama|groq|google_ai_studio|google)/.test(provider.id) || /127\.0\.0\.1|localhost/.test(provider.baseURL || '')) return 'free';
   if (provider.id.startsWith('openrouter')) return model?.free || String(model?.id || '').endsWith(':free') ? 'free' : 'paid';
   return 'paid';
 }

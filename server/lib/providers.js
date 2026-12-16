@@ -1,6 +1,7 @@
 import { getSettings, resolveKey } from './settings.js';
 import { loginStatus, listModels as listChatGPTModels, streamChatGPT } from './chatgpt.js';
 import { applyEffort, effortLevels, isEffortError } from './effort.js';
+import { recordResponse } from './quota.js';
 
 const MODEL_CACHE_MS = 10 * 60 * 1000;
 const modelCache = new Map();
@@ -49,7 +50,7 @@ function normalizeModels(provider, payload) {
       providerID: provider.id,
       providerName: provider.name,
       key: `${provider.id}::${rest.id}`,
-      free: provider.id === 'openrouter' ? isFree(raw || {}) : undefined
+      free: provider.id === 'openrouter' || isFree(raw || {}) ? isFree(raw || {}) : undefined // preço zero na lista do provedor
     }))
     .sort((a, b) => a.name.localeCompare(b.name));
 }
@@ -139,9 +140,13 @@ function extractError(text) {
  * (modelo sem raciocínio ou nível não aceito), avisa com { type: 'effort' } e refaz no padrão.
  */
 async function postChat(provider, settings, body, { signal, effort, onEvent }) {
-  const send = payload => fetch(`${provider.baseURL}/chat/completions`, {
-    method: 'POST', headers: headersFor(provider, settings), body: JSON.stringify(payload), signal
-  });
+  const send = async payload => {
+    const response = await fetch(`${provider.baseURL}/chat/completions`, {
+      method: 'POST', headers: headersFor(provider, settings), body: JSON.stringify(payload), signal
+    });
+    recordResponse(provider, payload.model, response); // limite restante (cabeçalhos x-ratelimit) e pedidos de hoje
+    return response;
+  };
   const response = await send(applyEffort(provider, { ...body }, effort));
   if (response.ok || !effort) return { response };
   const errorText = await response.text().catch(() => '');

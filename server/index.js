@@ -6,11 +6,12 @@ import crypto from 'node:crypto';
 import { ROOT, UPLOADS_DIR, listChats, listTags, getChat, saveChat, createChat, deleteChat, newId, uploadPath, saveUpload } from './lib/storage.js';
 import { getSettings, saveSettings, publicSettings, resolveKey, PROVIDER_PRESETS } from './lib/settings.js';
 import { listAllModels, listProviderModels, clearModelCache, streamChat, isLocalProvider } from './lib/providers.js';
+import { quotaFor } from './lib/quota.js';
 import { withIntel, autoModels, rankModels, getAutoConfig, setAutoConfig, intelStatus, refreshIntel, STRATEGIES } from './lib/intelligence.js';
 import { normalizeEffort } from './lib/effort.js';
 import { WEB_PROMPT } from './lib/web.js';
 import { FORMAT_PROMPT } from './lib/formatPrompt.js';
-import { sanitizeEdits, userEditNotes } from '../src/artifacts.js';
+import { sanitizeEdits, userEditNotes, extractArtifacts, ARTIFACT_TYPES } from '../src/artifacts.js';
 import { runResearch } from './lib/research.js';
 import { generateImage, imageConfig } from './lib/images.js';
 import { usageReport } from './lib/usage.js';
@@ -41,6 +42,7 @@ import { streamChatGPT } from './lib/chatgpt.js';
 import { login, logout, authenticate, tokenFrom, loadUsers, USERS_FILE, listUsersAdmin, createUser, updateUser, deleteUser, changeOwnPassword, startSession, publicUser, canUseProvider, AVATAR_DIR, avatarFile } from './lib/auth.js';
 import { listProjects, getProject, createProject, updateProject, deleteProject, addProjectFiles, removeProjectFile, getPrefs, setPrefs, listMemories, addMemory, updateMemory, deleteMemory, buildUserContext } from './lib/projects.js';
 import { startTunnel, stopTunnel, tunnelState } from './lib/tunnel.js';
+import { publishSiteAddress, FIXED_URL } from './lib/siteAddress.js';
 
 const VERSION = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8')).version;
 const DIST = path.join(ROOT, 'dist');
@@ -74,8 +76,9 @@ function clientInfo(req) {
 }
 
 // Domínios próprios apontados para este programa (ex.: túnel nomeado da Cloudflare).
-// Padrão: cazia.casaganza.com.br. Para trocar: CASA_EXTRA_HOSTS="a.com,b.com" (vazio desliga).
-const EXTRA_HOSTS = new Set(String(process.env.CASA_EXTRA_HOSTS ?? 'cazia.casaganza.com.br').split(',').map(h => h.trim().toLowerCase()).filter(Boolean));
+// Padrão: cazialocal.casaganza.com.br (este computador) e cazia.casaganza.com.br.
+// Para trocar: CASA_EXTRA_HOSTS="a.com,b.com" (vazio desliga).
+const EXTRA_HOSTS = new Set(String(process.env.CASA_EXTRA_HOSTS ?? 'cazialocal.casaganza.com.br,cazia.casaganza.com.br').split(',').map(h => h.trim().toLowerCase()).filter(Boolean));
 
 function tunnelHost() {
   const { url } = tunnelState();
@@ -464,6 +467,14 @@ app.get('/api/auto-model/preview', wrap(async (req, res) => {
   res.json(Object.fromEntries(Object.keys(STRATEGIES).map(id => [id, rankModels(usable, id, { order: config.order, health }).slice(0, 6).map(pick)])));
 }));
 app.get('/api/models/intel', (_req, res) => res.json(intelStatus()));
+// Quanto ainda resta de cada modelo (limites do provedor, cota grátis do OpenRouter, uso da assinatura do ChatGPT).
+app.get('/api/models/quota', wrap(async (req, res) => {
+  const all = await listAllModels({});
+  const settings = getSettings();
+  const models = all.models.filter(m => canUse(req.user, m.providerID));
+  const providers = (settings.providers || []).filter(p => p.enabled !== false && canUse(req.user, p.id));
+  res.json(await quotaFor(models, providers, settings));
+}));
 app.post('/api/models/intel/refresh', requireAdmin, wrap(async (_req, res) => res.json(await refreshIntel({ force: true }))));
 app.put('/api/models/intel/key', requireAdmin, wrap(async (req, res) => {
   const apiKey = String(req.body?.apiKey ?? '').trim();
@@ -650,6 +661,26 @@ app.post('/api/chats', (req, res) => {
   if (assistantId && !getAssistant(req.user.username, assistantId)) return res.status(400).json({ error: 'Assistente não encontrado.' });
   const chat = createChat(String(req.body?.title || 'Nova conversa').slice(0, 100), req.user.username, { ...(projectId ? { projectId } : {}), ...(assistantId ? { assistantId } : {}) });
   res.json({ chat });
+});
+
+// Todos os artefatos criados nas conversas do usuário (barra lateral → Artefatos).
+app.get('/api/artifacts', (req, res) => {
+  const items = [];
+  for (const summary of listChats(req.user, { archived: 'all' })) {
+    const chat = getChat(summary.id);
+    if (!chat?.messages?.some(m => m.role === 'assistant' && /rtefato|rtifact/.test(m.text || ''))) continue;
+    for (const a of extractArtifacts(chat.messages, chat.artifactEdits || {})) {
+      const last = a.versions[a.versions.length - 1] || {};
+      items.push({
+        chatId: chat.id, chatTitle: chat.title || summary.title, projectId: summary.projectId || '', archived: summary.archived,
+        id: a.id, type: a.type, typeLabel: ARTIFACT_TYPES[a.type]?.label || a.type, title: a.title,
+        versions: a.versions.length, at: Math.max(...a.versions.map(v => v.at || 0), 0) || summary.updatedAt,
+        preview: String(last.content || '').replace(/\s+/g, ' ').slice(0, 140)
+      });
+    }
+  }
+  items.sort((a, b) => b.at - a.at);
+  res.json({ artifacts: items.slice(0, 500) });
 });
 
 app.get('/api/chats/:id', (req, res) => {
@@ -1570,6 +1601,7 @@ app.listen(PORT, HOST, () => {
     console.log('Acesso de qualquer lugar: iniciando túnel Cloudflare…');
     startTunnel(PORT);
   }
+  if (FIXED_URL) { console.log(`Endereço fixo: ${FIXED_URL}`); publishSiteAddress(FIXED_URL); }
   const enabled = getSettings().providers.filter(p => p.enabled).map(p => p.name);
   console.log(`Site: https://jesuspity.github.io/Cazia/ (conecta neste programa)`);
   console.log(`Usuários: ${loadUsers().map(u => u.username).join(', ') || 'NENHUM'} — edite ${USERS_FILE}`);

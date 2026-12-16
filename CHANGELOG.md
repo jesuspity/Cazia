@@ -1,5 +1,26 @@
 # Histórico de versões
 
+## 5.15.0 — barra lateral organizada, tema claro novo, endereço fixo, modelos grátis como R$ 0 e quanto resta de cada modelo
+
+- **Barra lateral reorganizada**, como no ChatGPT e no Claude:
+  - atalhos no topo: Nova conversa, **Procurar**, **Artefatos**, **Agendamentos** e Assistentes e skills;
+  - **Fixados**: projetos e conversas fixados, sempre no topo;
+  - **Projetos**: cada projeto é uma pasta que abre com as suas conversas; no “…” da pasta: Fixar/Desafixar, Nova conversa, Instruções e arquivos;
+  - **Recentes**: as conversas fora de projetos, por data (o ícone ao lado mostra as arquivadas);
+  - as seções recolhem com um clique, e o navegador lembra.
+- **Procurar**: janela que busca no título e no conteúdo de todas as conversas, inclusive as arquivadas (setas e Enter para abrir).
+- **Artefatos**: todos os artefatos criados nas conversas (páginas, documentos, planilhas, gráficos…), com filtro por nome e por tipo. Clicar abre a conversa com o artefato ao lado.
+- **Tema claro novo**: fundo quase branco (bege bem claro) e texto quase preto, com contraste alto em todo o programa.
+- **Endereço fixo deste computador: https://cazialocal.casaganza.com.br** (túnel nomeado da Cloudflare). O programa aceita esse endereço, mostra-o em Configurações → Geral → Acesso de qualquer lugar e o publica no site do GitHub no lugar do endereço provisório. Trocar: `CASA_PUBLIC_URL`.
+
+- **Modelos grátis aparecem como “R$ 0”** no seletor e em Configurações → Automático e inteligência (FreeLLM API, Google AI Studio, Groq, FreeModel, Ollama, modelos :free do OpenRouter e qualquer modelo com preço zero na lista do provedor). Os demais seguem com o preço da Artificial Analysis. A cobrança de cada provedor continua ajustável em Provedores → Cobrança.
+- **Coluna “Restante”** na tabela de notas (Automático e inteligência): barra com quanto ainda resta da cota de cada modelo, verde, amarela ou vermelha. Passe o mouse para ver os detalhes. As fontes são:
+  - **ChatGPT**: o uso da assinatura de cada conta (janela de 5 horas e semanal, com o horário em que renova), lido pelo Codex;
+  - **Groq, Cerebras, Mistral e outros** que mandam cabeçalhos `x-ratelimit-*`: pedidos por dia e tokens por minuto restantes, atualizados a cada resposta;
+  - **OpenRouter**: a cota diária dos modelos grátis (50 pedidos por dia, ou 1000 para quem já comprou créditos), contada pela Cazia, ou o crédito restante da chave;
+  - quando o provedor recusa por limite (erro 429), o modelo fica em 0% até liberar;
+  - quando o provedor não informa nada (Google, FreeLLM API…), aparece quantos pedidos foram feitos hoje.
+
 ## 5.14.0 — contas particulares, arquivos citados com @ corrigidos, visualizador de arquivos e nova barra de mensagem
 
 - **Minhas contas** (Configurações → Minhas contas, para todos os usuários): cada usuário conecta a própria conta do ChatGPT (login da assinatura) ou a própria chave de API (OpenAI, Anthropic, Gemini, OpenRouter, Groq, DeepSeek, Mistral… ou outra compatível com OpenAI, só https público). A chave é testada antes de salvar. Os modelos dessas contas aparecem só para o dono; o dono renomeia, desativa, troca a chave, entra ou sai do ChatGPT e remove. **Administradores veem e usam todas** as contas particulares e podem desativá-las ou removê-las. Até 10 contas por usuário.
