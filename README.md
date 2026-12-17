@@ -370,6 +370,7 @@ Quando você pede algo grande e autônomo (uma página ou aplicativo HTML, um re
 - Visual profissional: capa, rodapé com páginas no PDF, rodapé com número nos slides e diagramas nas cores do tema.
 - Painel com largura ajustável (arraste a borda) e prévia das páginas em computador, tablet e celular.
 - Páginas `.html` que a IA salva na pasta da conversa viram artefato e abrem sozinhas no fim da resposta.
+- Gráficos de barras com valor em cada barra, cores em escala, linha de referência tracejada e cartões de resumo (v6.0.1).
 
 ## Skills e assistentes (v4.1)
 

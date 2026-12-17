@@ -103,9 +103,10 @@ export const CODE_TOOL_DEFINITIONS = [
 export const CODE_TOOL_NAMES = new Set(CODE_TOOL_DEFINITIONS.map(t => t.name));
 
 export const CODE_PROMPT = `EXECUTAR CÓDIGO LIGADO: você tem as ferramentas run_python (Python 3 com numpy, pandas, matplotlib e openpyxl) e run_javascript (Node.js), num ambiente isolado e sem internet.
-- Prefira Python para contas, dados e gráficos; JavaScript quando o usuário pedir ou o assunto for JavaScript.
-- Use para contas que precisam ser exatas, estatística, análise de planilhas/CSV anexados e gráficos. Não invente números: calcule.
-- Gráficos: salve com plt.savefig("nome.png", dpi=150, bbox_inches="tight") e mostre na resposta com ![descrição](nome.png).
+- Prefira Python para contas e análise de dados; JavaScript quando o usuário pedir ou o assunto for JavaScript.
+- Use para contas que precisam ser exatas, estatística e análise de planilhas/CSV anexados. Não invente números: calcule.
+- Gráficos: se os dados são poucos e você já os sabe ou calculou (ex.: quadrados de 1 a 10, uma tabela pequena), NÃO use Python: escreva o bloco \`\`\`grafico, que é interativo. Use matplotlib só para gráficos de arquivos anexados, muitos dados ou tipos que o bloco não faz; salve com plt.savefig("nome.png", dpi=150, bbox_inches="tight") e mostre com ![descrição](nome.png).
+- Página interativa ou artefato pedido pelo usuário: entregue como artefato (bloco \`\`\`artefato), não como arquivo gerado por código.
 - Mostre o resultado final na resposta em texto e tabela; o código só se o usuário pedir ou se ajudar a entender.`;
 
 export const EXTRA_TOOL_DEFINITIONS = [

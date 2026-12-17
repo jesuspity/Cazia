@@ -1,5 +1,12 @@
 # Histórico de versões
 
+## 6.0.1 — Gráficos mais profissionais e respostas no padrão de qualidade
+
+- **Gráficos de barras** agora mostram o valor em cima de cada barra, pintam em escala (claro → escuro) quando há uma série só, têm cantos arredondados, subtítulo e, com `"resumo": true`, cartões com menor valor, maior valor e soma acima do gráfico. Série com `"tracejado": true` vira linha de referência para comparar.
+- **Gráfico interativo em vez de imagem**: com Executar código ligado, o modelo usava Python (imagem PNG) até para gráficos simples. Agora gráficos de dados conhecidos vão no bloco interativo da Cazia; Python fica para contas, planilhas e muitos dados.
+- **Artefato quando o usuário pede**: páginas interativas pedidas (simulador, calculadora, explorar coeficientes) saem como artefato, nunca como "abra o arquivo no navegador", e seguem um padrão de qualidade (fórmula ao vivo, valor de cada controle, referência tracejada, exemplos prontos e números de resumo).
+- **Respostas mais limpas**: depois de um gráfico ou artefato, de 1 a 3 frases sobre o que ele mostra, sem tabelas de "melhorias aplicadas" nem listas de arquivos.
+
 ## 6.0.0 — Notebook (estilo NotebookLM), artefatos com identidade profissional e pasta renovada
 
 - **Notebook** (novo item no menu à esquerda): junte PDFs (inclusive digitalizados), Word, Excel, PowerPoint, imagens, links e textos colados. Três painéis: **Fontes**, **Conversa** e **Estúdio** (abas no celular).

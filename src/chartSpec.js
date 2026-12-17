@@ -48,7 +48,8 @@ function normalizeSeries(raw) {
       name: text(first(s.nome, s.name, s.label, s.rotulo, s.titulo, `Série ${i + 1}`)),
       data: first(s.dados, s.data, s.valores, s.values, s.pontos, s.points) || [],
       type: TYPES[text(first(s.tipo, s.type)).toLowerCase()] || null,
-      color: first(s.cor, s.color)
+      color: first(s.cor, s.color),
+      dashed: Boolean(first(s.tracejado, s.dashed, s.referencia, s['referência']))
     };
   });
 }
@@ -84,7 +85,7 @@ export function parseChartSpec(code) {
       yLabel: text(o.scales?.y?.title?.text),
       labels: spec.data.labels || [],
       series: spec.data.datasets.slice(0, 20).map((d, i) => ({ name: text(first(d.label, `Série ${i + 1}`)), data: d.data || [], type: TYPES[text(d.type).toLowerCase()] || null, color: Array.isArray(d.backgroundColor) ? null : first(d.borderColor, d.backgroundColor) })),
-      functions: [], points: [], xRange: null, yRange: null, stacked: Boolean(o.scales?.x?.stacked || o.scales?.y?.stacked)
+      functions: [], points: [], xRange: null, yRange: null, stacked: Boolean(o.scales?.x?.stacked || o.scales?.y?.stacked), subtitle: text(o.plugins?.subtitle?.text), showValues: null, colorScale: null, summary: null
     });
   }
 
@@ -114,8 +115,45 @@ export function parseChartSpec(code) {
     points: normalizePoints(first(spec.pontos, spec.points, spec.destaques, spec.marcadores)),
     xRange: range(spec, 'x'),
     yRange: range(spec, 'y'),
-    stacked: Boolean(first(spec.empilhado, spec.stacked))
+    stacked: Boolean(first(spec.empilhado, spec.stacked)),
+    subtitle: text(first(spec.subtitulo, spec['subtítulo'], spec.subtitle, spec.descricao)),
+    showValues: flag(first(spec.valores_nas_barras, spec.mostrarValores, spec.mostrar_valores, spec.rotulosDeValor, spec.valueLabels, spec.showValues)),
+    colorScale: flag(first(spec.escala, spec.escalaDeCor, spec.gradiente, spec.colorScale)),
+    summary: first(spec.resumo, spec.destaques_numericos, spec.estatisticas, spec['estatísticas'], spec.summary, spec.stats)
   });
+}
+
+/** true/false explícitos; qualquer outro valor = automático (null). */
+function flag(v) {
+  if (v === true || v === 'sim' || v === 'true') return true;
+  if (v === false || v === 'nao' || v === 'não' || v === 'false') return false;
+  return null;
+}
+
+const fmt = v => (Number.isFinite(v) ? v.toLocaleString('pt-BR', { maximumFractionDigits: 2 }) : '—');
+
+/** Números de resumo acima do gráfico: lista dada pelo modelo ou, com "resumo": true, menor, maior e soma. */
+export function chartSummary(spec) {
+  const raw = spec.summary;
+  if (Array.isArray(raw)) {
+    return raw.slice(0, 6).map(item => (item && typeof item === 'object'
+      ? { label: text(first(item.rotulo, item['rótulo'], item.label, item.nome, item.titulo)), value: text(first(item.valor, item.value)) }
+      : null)).filter(item => item && item.label && item.value);
+  }
+  if (raw && typeof raw === 'object') return Object.entries(raw).slice(0, 6).map(([label, value]) => ({ label, value: text(value) }));
+  if (raw !== true) return [];
+  const s = spec.series.find(x => !x.dashed);
+  if (!s) return [];
+  const values = s.data.map(v => (typeof v === 'number' ? v : Array.isArray(v) ? Number(v[1]) : Number(v))).filter(Number.isFinite);
+  if (values.length < 2) return [];
+  const labelAt = v => spec.labels[s.data.findIndex(d => Number(Array.isArray(d) ? d[1] : d) === v)];
+  const min = Math.min(...values), max = Math.max(...values);
+  const at = v => (labelAt(v) ? `em ${labelAt(v)}` : '');
+  return [
+    { label: 'Menor valor', value: fmt(min), hint: at(min) },
+    { label: 'Maior valor', value: fmt(max), hint: at(max) },
+    { label: 'Soma', value: fmt(values.reduce((a, b) => a + b, 0)) }
+  ];
 }
 
 function finish(spec) {

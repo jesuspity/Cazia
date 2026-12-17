@@ -82,6 +82,6 @@ export function compactOld(messages, keep = 4) {
 export const SHORT_FORMAT_PROMPT = ({ agent = false } = {}) => `FORMATO (data de hoje: ${new Date().toLocaleDateString('pt-BR')}):
 - Resposta completa e correta; não invente dados.
 - Matemática: LaTeX com $...$ e $$...$$.
-- Gráfico: bloco \`\`\`grafico com JSON {"tipo":"linha|barra|pizza|dispersao","titulo":"…","rotulos":[…],"series":[{"nome":"…","dados":[…]}]}.
+- Gráfico: bloco \`\`\`grafico com JSON {"tipo":"linha|barra|pizza|dispersao","titulo":"…","rotulos":[…],"series":[{"nome":"…","dados":[…]}],"resumo":true} (interativo; prefira-o a imagem gerada por código).
 - Diagrama: bloco \`\`\`mermaid (rótulos curtos).
 - Conteúdo grande para abrir/baixar (documento, apresentação, planilha CSV, página html, mapa mental, código completo): bloco \`\`\`artefato com linhas "tipo: documento|apresentacao|planilha|html|mapa|infografico|codigo", "id: curto", "titulo: …", depois uma linha --- e o conteúdo completo em Markdown (apresentação: slides separados por ---).${agent ? '\n- Arquivos do usuário ficam na pasta de trabalho; use as ferramentas.' : ''}`;

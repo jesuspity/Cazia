@@ -4,7 +4,7 @@ import React, { useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import katex from 'katex';
 import { AlertCircle, BarChart3, Check, Code2, Copy, Download, ExternalLink, Image as ImageIcon, Shapes, Sigma, Workflow, X } from 'lucide-react';
-import { parseChartSpec, sampleFunctions, PALETTE } from './chartSpec.js';
+import { chartSummary, parseChartSpec, sampleFunctions, PALETTE } from './chartSpec.js';
 import { KATEX_OPTIONS } from './mathText.js';
 import { fileUrl } from './api.js';
 import { canvasMeasure, isMermaidMindmap, renderMindmap } from './mindmap.js';
@@ -120,6 +120,55 @@ const pointLabels = {
   }
 };
 
+// Valor escrito em cima (ou ao lado) de cada barra.
+const valueLabels = {
+  id: 'casaValueLabels',
+  afterDatasetsDraw(chart) {
+    const { ctx } = chart;
+    const horizontal = chart.options.indexAxis === 'y';
+    chart.data.datasets.forEach((ds, i) => {
+      if (!ds.valueLabels) return;
+      const meta = chart.getDatasetMeta(i);
+      if (meta.hidden) return;
+      ctx.save();
+      ctx.font = '600 11px system-ui, sans-serif';
+      ctx.fillStyle = ds.labelColor;
+      meta.data.forEach((el, j) => {
+        const v = ds.data[j];
+        const value = typeof v === 'number' ? v : v && typeof v === 'object' ? v.y : NaN;
+        if (!Number.isFinite(value)) return;
+        const label = value.toLocaleString('pt-BR', { maximumFractionDigits: 2 });
+        if (horizontal) {
+          ctx.textAlign = value < 0 ? 'right' : 'left';
+          ctx.textBaseline = 'middle';
+          ctx.fillText(label, el.x + (value < 0 ? -6 : 6), el.y);
+        } else {
+          ctx.textAlign = 'center';
+          ctx.textBaseline = value < 0 ? 'top' : 'bottom';
+          ctx.fillText(label, el.x, el.y + (value < 0 ? 5 : -5));
+        }
+      });
+      ctx.restore();
+    });
+  }
+};
+
+/** Mistura duas cores #rrggbb (t = 0 → a, t = 1 → b). */
+function mix(a, b, t) {
+  if (!/^#[0-9a-f]{6}$/i.test(a) || !/^#[0-9a-f]{6}$/i.test(b)) return a;
+  const ch = (c, k) => parseInt(c.slice(1 + k * 2, 3 + k * 2), 16);
+  return `#${[0, 1, 2].map(k => Math.round(ch(a, k) + (ch(b, k) - ch(a, k)) * t).toString(16).padStart(2, '0')).join('')}`;
+}
+
+/** Cor em escala: valores pequenos claros, grandes escuros (pelo valor absoluto). */
+function scaleColors(values, base) {
+  const abs = values.map(v => Math.abs(toNumber(v)));
+  const finite = abs.filter(Number.isFinite);
+  const lo = Math.min(...finite), hi = Math.max(...finite);
+  const light = mix(base, '#ffffff', 0.62), dark = mix(base, '#0b1530', 0.45);
+  return abs.map(v => (Number.isFinite(v) ? (hi > lo ? mix(light, dark, (v - lo) / (hi - lo)) : base) : base));
+}
+
 // Fundo sólido (para o PNG baixado não sair transparente).
 const background = {
   id: 'casaBackground',
@@ -145,9 +194,23 @@ function buildChartConfig(spec, sampled, colors) {
       borderWidth: 2.2, pointRadius: 0, pointHoverRadius: 3, tension: 0, spanGaps: false
     }));
   }
+  const barChart = spec.type === 'bar' || spec.type === 'hbar';
+  const mainSeries = spec.series.filter(s => !s.dashed);
+  const categories = Math.max(0, ...spec.series.map(s => s.data.length));
+  const showValues = barChart && (spec.showValues ?? (categories <= 24 && mainSeries.length <= 2));
+  const colorScale = barChart && !pieLike && (spec.colorScale ?? (mainSeries.length === 1 && !mainSeries[0].color && categories >= 3));
   spec.series.forEach((s, i) => {
     const idx = datasets.length + i;
     const c = color(idx, s.color);
+    if (s.dashed && !pieLike && spec.type !== 'radar') {
+      // Série de referência: linha tracejada para comparar (ex.: a curva original).
+      const ref = s.color || '#e0405a';
+      datasets.push({
+        type: 'line', label: s.name, borderColor: ref, backgroundColor: ref, borderDash: [6, 4], borderWidth: 2, pointRadius: 0, pointHoverRadius: 3, fill: false, tension: 0.25, order: -1,
+        data: numericX ? s.data.map(toXY).filter(p => p && Number.isFinite(p.x) && Number.isFinite(p.y)) : s.data.map(v => (v === null ? null : toNumber(v)))
+      });
+      return;
+    }
     const type = s.type === 'hbar' ? 'bar' : s.type === 'area' ? 'line' : s.type;
     if (pieLike) {
       datasets.push({ label: s.name, data: s.data.map(toNumber), backgroundColor: s.data.map((_, j) => withAlpha(PALETTE[j % PALETTE.length], spec.type === 'polarArea' ? 0.7 : 0.92)), borderColor: colors.panel, borderWidth: 2 });
@@ -155,12 +218,14 @@ function buildChartConfig(spec, sampled, colors) {
     }
     const data = numericX ? s.data.map(toXY).filter(p => p && Number.isFinite(p.x) && Number.isFinite(p.y)) : s.data.map(v => (v === null ? null : toNumber(v)));
     const area = spec.type === 'area' || s.type === 'area';
+    const isBar = (barChart && (!type || type === 'bar')) || type === 'bar';
     datasets.push({
       ...(type && type !== 'function' ? { type } : {}),
-      label: s.name, data, borderColor: c,
-      backgroundColor: spec.type === 'bar' || spec.type === 'hbar' || type === 'bar' ? withAlpha(c, 0.85) : area ? withAlpha(c, 0.22) : c,
+      label: s.name, data, borderColor: isBar && colorScale ? scaleColors(data, c) : c,
+      backgroundColor: isBar ? (colorScale ? scaleColors(data, c) : withAlpha(c, 0.88)) : area ? withAlpha(c, 0.22) : c,
+      ...(isBar ? { borderRadius: 6, borderSkipped: 'start', maxBarThickness: 64, borderWidth: 0, valueLabels: showValues, labelColor: colors.text } : {}),
       fill: area ? 'origin' : false,
-      borderWidth: spec.type === 'scatter' ? 0 : 2,
+      ...(isBar ? {} : { borderWidth: spec.type === 'scatter' ? 0 : 2 }),
       pointRadius: spec.type === 'scatter' ? 4 : data.length > 60 ? 0 : 3,
       tension: 0.25,
       ...(spec.type === 'scatter' ? { showLine: false } : {}),
@@ -176,21 +241,23 @@ function buildChartConfig(spec, sampled, colors) {
   }
 
   const baseType = sampled ? 'line' : pieLike || spec.type === 'radar' || spec.type === 'scatter' ? spec.type : spec.type === 'area' ? 'line' : spec.type === 'hbar' ? 'bar' : spec.type;
-  const grid = { color: ctx => (sampled && ctx.tick?.value === 0 ? colors.muted : colors.border) };
-  const axis = (title, range) => ({
+  const grid = { color: ctx => (ctx.tick?.value === 0 ? colors.muted : colors.border) };
+  const axis = (title, range, category = false) => ({
     ...(numericX ? { type: 'linear' } : {}),
     ...(range ? { min: range[0], max: range[1] } : {}),
     title: { display: Boolean(title), text: title, color: colors.muted },
     ticks: { color: colors.muted, maxRotation: 45 },
-    grid,
+    grid: category && barChart ? { display: false } : grid,
+    border: { display: false },
+    ...(!category && showValues ? { grace: '10%' } : {}),
     stacked: spec.stacked || undefined,
     beginAtZero: !sampled && !numericX
   });
   const scales = pieLike ? {} : spec.type === 'radar'
     ? { r: { grid: { color: colors.border }, angleLines: { color: colors.border }, pointLabels: { color: colors.text }, ticks: { color: colors.muted, backdropColor: 'transparent' } } }
     : spec.type === 'hbar'
-      ? { x: axis(spec.yLabel, spec.yRange), y: { ...axis(spec.xLabel, null), type: 'category' } }
-      : { x: axis(spec.xLabel, sampled ? sampled.xRange : spec.xRange), y: { ...axis(spec.yLabel, sampled ? sampled.yRange : spec.yRange), type: 'linear' } };
+      ? { x: axis(spec.yLabel, spec.yRange), y: { ...axis(spec.xLabel, null, true), type: 'category' } }
+      : { x: axis(spec.xLabel, sampled ? sampled.xRange : spec.xRange, !numericX), y: { ...axis(spec.yLabel, sampled ? sampled.yRange : spec.yRange), type: 'linear' } };
 
   return {
     type: baseType,
@@ -203,14 +270,15 @@ function buildChartConfig(spec, sampled, colors) {
       indexAxis: spec.type === 'hbar' ? 'y' : 'x',
       interaction: sampled ? { mode: 'nearest', intersect: false } : undefined,
       plugins: {
-        title: { display: Boolean(spec.title), text: spec.title, color: colors.text, font: { size: 14, weight: '600' }, padding: { bottom: 10 } },
+        title: { display: Boolean(spec.title), text: spec.title, color: colors.text, align: 'start', font: { size: 15, weight: '650' }, padding: { bottom: spec.subtitle ? 2 : 12 } },
+        subtitle: { display: Boolean(spec.subtitle), text: spec.subtitle, color: colors.muted, align: 'start', font: { size: 12 }, padding: { bottom: 14 } },
         legend: { display: datasets.length > 1 || pieLike, labels: { color: colors.text, boxWidth: 12, usePointStyle: true } },
         tooltip: { callbacks: sampled ? { label: item => `${item.dataset.label}: (${+item.parsed.x.toFixed(4)}; ${+item.parsed.y.toFixed(4)})` } : {} },
         casaBackground: { color: colors.panel }
       },
       scales
     },
-    plugins: [pointLabels, background]
+    plugins: [pointLabels, valueLabels, background]
   };
 }
 
@@ -233,7 +301,7 @@ export function ChartBlock({ code, closed }) {
         if (cancelled || !canvasRef.current) return;
         chartRef.current?.destroy();
         chartRef.current = new Chart(canvasRef.current, buildChartConfig(spec, sampled, themeColors()));
-        setState({ status: 'ok', title: spec.title, pie: ['pie', 'doughnut', 'polarArea'].includes(spec.type) });
+        setState({ status: 'ok', title: spec.title, pie: ['pie', 'doughnut', 'polarArea'].includes(spec.type), summary: chartSummary(spec) });
       } catch (error) {
         if (!cancelled) setState({ status: 'error', error: `Não foi possível desenhar o gráfico: ${error.message}` });
       }
@@ -251,6 +319,11 @@ export function ChartBlock({ code, closed }) {
 
   return (
     <VisualFrame icon={<BarChart3 size={13} />} label="Gráfico" code={code} status={closed ? state.status : 'pending'} error={state.error} onDownload={download} downloadLabel="Baixar PNG">
+      {state.status === 'ok' && state.summary?.length > 0 && (
+        <div className="chart-stats">
+          {state.summary.map((item, i) => <div key={i}><span>{item.label}</span><strong>{item.value}</strong>{item.hint && <small>{item.hint}</small>}</div>)}
+        </div>
+      )}
       <div className={`chart-wrap ${state.pie ? 'pie' : ''}`} hidden={state.status !== 'ok'}><canvas ref={canvasRef} role="img" aria-label={state.title || 'Gráfico'} /></div>
     </VisualFrame>
   );

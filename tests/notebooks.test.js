@@ -117,3 +117,12 @@ test('página HTML criada na pasta durante a resposta vira artefato', async () =
   assert.equal(list[0].id, arts[0].id);
   assert.match(list[0].versions[0].content, /canvas/);
 });
+
+test('instruções: gráficos conhecidos vão no bloco interativo e artefatos não viram arquivo', async () => {
+  const { FORMAT_PROMPT } = await import('../server/lib/formatPrompt.js');
+  const { CODE_PROMPT } = await import('../server/lib/agentTools.js');
+  assert.match(CODE_PROMPT, /NÃO use Python/);
+  assert.match(FORMAT_PROMPT(), /"resumo":true/);
+  assert.match(FORMAT_PROMPT(), /nunca diga para salvar ou abrir um arquivo no navegador/);
+  assert.match(FORMAT_PROMPT({ agent: true }), /abrem sozinhas como artefato/);
+});
