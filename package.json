@@ -1,6 +1,6 @@
 {
   "name": "cazia",
-  "version": "5.17.2",
+  "version": "5.17.3",
   "private": true,
   "description": "Cazia — chatbot local com vários provedores de IA (FreeLLM API, OpenRouter, Groq, Google AI Studio, Ollama e outros)",
   "type": "module",

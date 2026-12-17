@@ -48,7 +48,9 @@ export function parseAA(payload) {
     const priceIn = num(pr.price_1m_input_tokens ?? pr.input);
     const priceOut = num(pr.price_1m_output_tokens ?? pr.output);
     const blended = num(pr.price_1m_blended_3_to_1) ?? (priceIn !== null && priceOut !== null ? (3 * priceIn + priceOut) / 4 : null);
-    return { slug: String(m.slug || m.id || ''), name: String(m.name || m.slug || ''), creator: String(m.model_creator?.name || m.creator || ''), index, priceIn, priceOut, blended };
+    // Velocidade de saída (tokens por segundo, mediana medida pela Artificial Analysis).
+    const speed = num(m.median_output_tokens_per_second ?? m.output_speed ?? m.speed);
+    return { slug: String(m.slug || m.id || ''), name: String(m.name || m.slug || ''), creator: String(m.model_creator?.name || m.creator || ''), index, priceIn, priceOut, blended, speed: speed && speed > 0 ? Math.round(speed) : null };
   }).filter(m => m.slug && m.index !== null);
 }
 
@@ -148,7 +150,7 @@ export function describeModel(model, provider, settings = getSettings()) {
   // Preço de tabela (US$ por milhão de tokens, 3:1 entrada:saída) da Artificial Analysis, ou o informado
   // pelo administrador: é o que aparece na interface, mesmo quando o provedor é grátis ou por assinatura.
   const listPrice = price ? cost : (aa?.blended ?? null);
-  const intel = { index: Math.round(index), source, aaName: aa?.name || '', aaSlug: aa?.slug || '', billing, cost, price: listPrice };
+  const intel = { index: Math.round(index), source, aaName: aa?.name || '', aaSlug: aa?.slug || '', billing, cost, price: listPrice, speed: aa?.speed ?? null };
   intel.value = valueScore(intel, { subscriptionCost: subscriptionCost(settings) });
   return intel;
 }

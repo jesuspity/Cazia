@@ -94,3 +94,23 @@ test('cobrança: grátis reconhecidos pelo id e pelo endereço; a opção do pro
   assert.equal(intel.billing, 'free');
   assert.ok(intel.value > 100000, 'grátis tem custo-benefício alto');
 });
+
+test('seletor: ordenações nos dois sentidos, velocidade e tokens restantes', async () => {
+  const { makeSorter, speedOf, SORTS } = await import('../src/ranking.js');
+  const mk = (key, index, extra = {}) => ({ key, name: key, id: key, intel: { index, billing: 'paid', cost: extra.cost ?? null, source: 'aa', speed: extra.speed ?? null } });
+  const list = [mk('a', 70, { cost: 5, speed: 40 }), mk('b', 50, { cost: 0.5, speed: 200 }), mk('c', 30, { cost: 0.1 }), mk('d', 60)];
+  const order = (sort, ctx = {}) => [...list].sort(makeSorter(sort, ctx)).map(m => m.key);
+  assert.deepEqual(order('smart'), ['a', 'd', 'b', 'c']);
+  assert.deepEqual(order('smart_asc'), ['c', 'b', 'd', 'a']);
+  assert.deepEqual(order('cheap'), ['c', 'b', 'a', 'd'], 'sem preço por último');
+  assert.deepEqual(order('cost_desc'), ['a', 'b', 'c', 'd'], 'sem preço por último também no maior custo');
+  assert.deepEqual(order('value_asc').slice(0, 3), ['a', 'b', 'c']);
+  assert.equal(order('value_asc').at(-1), 'd');
+  assert.equal(speedOf(list[2]), 150, 'nota 30 = nível rápido, velocidade estimada');
+  assert.deepEqual(order('fast'), ['b', 'c', 'a', 'd'], 'd (nota 60) estimado em 40 tok/s, empata com a e desempata pelo nome');
+  assert.deepEqual(order('slow'), ['a', 'd', 'c', 'b']);
+  const quota = { a: { percent: 10 }, b: { percent: 90 }, c: { percent: 0 } };
+  assert.deepEqual(order('quota', { quota }), ['b', 'a', 'd', 'c'], 'sem informação antes de quem acabou (cota 0% vai para o fim)');
+  assert.deepEqual(order('name'), ['a', 'b', 'c', 'd']);
+  assert.equal(SORTS.length, 10);
+});

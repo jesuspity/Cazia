@@ -1,3 +1,4 @@
+import { tierOf } from './modelTiers.js';
 // Pontuação e ordem dos modelos: a mesma conta no servidor (modelo Automático) e na interface (seletor
 // e prévia em Configurações → Automático e inteligência). JavaScript puro, sem React.
 //
@@ -86,3 +87,42 @@ export function valueExplain(intel, opts = {}) {
   if (cost === FREE_COST) return `${shown} ÷ 0,0001 (grátis)`;
   return `${shown} ÷ ${fmt(cost, 4)} = ${fmt(index / cost, 0)}`;
 }
+
+// ---------- Ordenações do seletor de modelos ----------
+/** Nível pela nota (quando há índice) ou pelo nome do modelo. */
+export const levelOf = m => (m.intel ? (m.intel.index >= 55 ? 'top' : m.intel.index >= 38 ? 'balanced' : 'fast') : tierOf(m));
+export const SORTS = [
+  ['smart', 'Mais inteligente'], ['smart_asc', 'Menos inteligente'],
+  ['value', 'Maior custo-benefício'], ['value_asc', 'Menor custo-benefício'],
+  ['cheap', 'Menor custo'], ['cost_desc', 'Maior custo'],
+  ['fast', 'Mais rápido'], ['slow', 'Mais lento'],
+  ['quota', 'Mais tokens restantes'], ['name', 'Nome']
+];
+// Velocidade estimada pelo nível quando a Artificial Analysis não mediu (tokens por segundo).
+const SPEED_GUESS = { fast: 150, balanced: 80, top: 40 };
+export const speedOf = m => m.intel?.speed ?? SPEED_GUESS[levelOf(m)] ?? 80;
+// Ordena por um valor; modelos sem o valor vão para o fim e os instáveis ou sem cota sempre por último.
+const byValue = (get, dir, ctx) => (a, b) => {
+  const p = penaltyOf(a, ctx) - penaltyOf(b, ctx);
+  if (p) return p;
+  const x = get(a); const y = get(b);
+  if (x === null && y === null) return a.name.localeCompare(b.name);
+  if (x === null) return 1;
+  if (y === null) return -1;
+  return dir * (x - y) || a.name.localeCompare(b.name);
+};
+// "Mais inteligente", "Maior custo-benefício" e "Menor custo" usam a mesma conta do Automático (src/ranking.js).
+export const makeSorter = (sort, ctx) => {
+  const opts = ctx.opts || {};
+  const getters = {
+    smart_asc: [m => (m.intel ? effectiveIndex(m.intel) : null), 1],
+    value_asc: [m => (m.intel ? valueScore(m.intel, opts) : null), 1],
+    cost_desc: [m => (m.intel ? effectiveCost(m.intel, opts) : null), -1],
+    fast: [speedOf, -1],
+    slow: [speedOf, 1],
+    quota: [m => ctx.quota?.[m.key]?.percent ?? null, -1]
+  };
+  const inner = getters[sort] ? byValue(...getters[sort], ctx) : ['smart', 'value', 'cheap'].includes(sort) ? (a, b) => compareModels(a, b, sort, ctx) : null;
+  if (!inner) return (a, b) => a.name.localeCompare(b.name);
+  return (a, b) => (isBroken(a, ctx) - isBroken(b, ctx)) || inner(a, b);
+};

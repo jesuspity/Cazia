@@ -1,5 +1,12 @@
 # Histórico de versões
 
+## 5.17.3 — seletor de modelos mais limpo, com Ordenar e Filtro
+
+- **Seletor de modelos reorganizado**: abaixo da busca ficam só dois botões, **Ordenar** e **Filtro**. Os links do rodapé viraram uma linha só.
+- **Ordenar**: mais/menos inteligente, maior/menor custo-benefício, menor/maior custo, mais rápido/mais lento, mais tokens restantes e nome. Inteligência, custo-benefício e menor custo usam a mesma conta do Automático; modelos sem a informação vão para o fim e os instáveis ou sem cota ficam por último.
+- **Filtro**: nível (Qualquer, Máximo, Equilibrado, Rápido), onde roda (Todos, Local, Remoto), provedor e ocultar modelos com falha. O botão mostra quantos filtros estão ativos.
+- **Velocidade dos modelos**: lida da Artificial Analysis (tokens por segundo) na próxima atualização das notas; sem esse dado, é estimada pelo nível do modelo (marcada com ≈).
+
 ## 5.17.2 — Configurações no celular, cadastro com e-mail e Personalização dentro das Configurações
 
 - **Configurações no celular corrigidas**: os grupos da lista não cortam mais itens (Economia de tokens, Minhas contas, Usuários, Conectores, Erros, Sobre aparecem inteiros). Caminhos longos e a tabela de Uso não alargam mais a página.
