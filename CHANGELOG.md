@@ -6,6 +6,7 @@
 - **Padrões dos usuários** (Configurações → Sistema, só administrador): autonomia do Agente, tema, estratégia do Automático e economia de tokens para quem ainda não escolheu. Cada usuário muda o que quiser; em Economia de tokens há “Voltar ao padrão”.
 - **Várias contas no mesmo aparelho:** o menu da foto, no canto inferior esquerdo, lista as outras contas para trocar com um clique (sem digitar a senha) e tem “Adicionar outra conta”. Sair da conta passa para a próxima, ou volta ao login se não houver outra.
 - **Minha conta** mostra e permite editar nome e **e-mail**, mostra usuário e permissões, lista as contas do aparelho e tem “Adicionar outra conta” e “Sair desta conta”.
+- **Ordem e reservas padrão:** “Minha ordem” e os modelos de reserva também têm padrão do administrador (em Padrões dos usuários), usado por quem não montou a própria lista.
 - **Configurações mais compactas:** menu lateral mais estreito, só com os nomes, e menos espaço entre os blocos.
 
 ## 6.3.0 — Modelos de reserva e falhas
