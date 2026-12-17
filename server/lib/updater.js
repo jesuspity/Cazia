@@ -301,7 +301,7 @@ export function markBootOk(log = () => {}) {
   writeState(done);
   const message = `Atualizado de ${st.from} para ${st.to}.`;
   console.log(`✅ ${message}`);
-  log({ kind: 'atualizacao', message, hint: 'A versão nova subiu normalmente.' });
+  // Sucesso não é falha: o aviso aparece na tela de atualização, não no Registro de falhas.
   return done.notice;
 }
 /** Aviso de atualização recente para o administrador (some depois de 24 h ou ao dispensar). */

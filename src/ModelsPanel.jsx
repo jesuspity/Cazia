@@ -26,11 +26,13 @@ export default function ModelsPanel({ user, models, notify, onChanged }) {
   const [filter, setFilter] = useState('');
   const [quota, setQuota] = useState(null);
   const [subCost, setSubCost] = useState('');
+  const [backups, setBackups] = useState(null);
   const loadQuota = () => api('/models/quota').then(setQuota).catch(() => setQuota({}));
 
   const loadPreview = () => api('/auto-model/preview').then(setPreview).catch(e => notify(e.message));
   useEffect(() => {
     api('/auto-model').then(setConfig).catch(e => notify(e.message));
+    api('/backup-models').then(setBackups).catch(() => {});
     loadPreview();
     api('/models/intel').then(setIntel).catch(() => {});
     if (user.admin) api('/settings').then(s => { setOverrides(s.modelIntel || {}); setSubCost(String(s.rankingSubscriptionCost ?? DEFAULT_SUBSCRIPTION_COST)); }).catch(() => {});
@@ -40,6 +42,14 @@ export default function ModelsPanel({ user, models, notify, onChanged }) {
   async function saveOrder(order) {
     try { setConfig(await api('/auto-model', { method: 'PUT', json: { order } })); loadPreview(); } catch (e) { notify(e.message); }
   }
+  async function saveBackups(patch) {
+    try { setBackups(await api('/backup-models', { method: 'PUT', json: patch })); } catch (e) { notify(e.message); }
+  }
+  const setSlot = (list, i, key) => {
+    const next = [...list];
+    next[i] = key;
+    return next.filter(Boolean).filter((k, n, all) => all.indexOf(k) === n);
+  };
   const move = (i, d) => { const o = [...config.order]; const j = i + d; if (j < 0 || j >= o.length) return; [o[i], o[j]] = [o[j], o[i]]; saveOrder(o); };
 
   async function saveKey() {
@@ -110,6 +120,24 @@ export default function ModelsPanel({ user, models, notify, onChanged }) {
         )}
       </section>
 
+      <section className="settings-section">
+        <h3>Modelos de reserva</h3>
+        <p className="muted">Quando você escolhe um modelo fixo e ele não responde (limite de uso, sem saldo, fora do ar ou resposta vazia), a Cazia passa sozinha para a 1ª reserva, depois a 2ª e a 3ª. No modo Automático isso já acontece com a própria lista do Automático. A resposta mostra “Reserva →” e o modelo que atendeu.</p>
+        {!backups ? <LoaderCircle size={16} className="spin" /> : (
+          <>
+            <BackupSlots title="Minhas reservas" list={backups.mine} models={real} onChange={(i, key) => saveBackups({ mine: setSlot(backups.mine, i, key) })} />
+            <p className="muted">{backups.effective.source === 'user' ? 'Valendo: as suas reservas.' : backups.effective.source === 'admin' ? `Você não escolheu reservas, então vale o padrão do administrador: ${backups.effective.keys.map(k => byKey.get(k)?.name || k).join(' → ')}.` : 'Sem reservas: se o modelo falhar, a Cazia só mostra o erro.'}</p>
+            {user.admin && (
+              <>
+                <h4>Reserva padrão de todos os usuários</h4>
+                <p className="muted">Vale para quem não escolheu reservas próprias.</p>
+                <BackupSlots title="Padrão do administrador" list={backups.defaults} models={real} onChange={(i, key) => saveBackups({ defaults: setSlot(backups.defaults, i, key) })} />
+              </>
+            )}
+          </>
+        )}
+      </section>
+
       {user.admin && (
         <section className="settings-section">
           <h3>Índice de inteligência (Artificial Analysis)</h3>
@@ -155,6 +183,24 @@ export default function ModelsPanel({ user, models, notify, onChanged }) {
           <div className="modal-actions"><button className="primary-button" onClick={saveOverrides}><Save size={13} /> Salvar notas</button></div>
         </section>
       )}
+    </div>
+  );
+}
+
+// Três seletores em sequência (1ª, 2ª e 3ª reserva); a próxima só aparece depois de preencher a anterior.
+function BackupSlots({ title, list, models, onChange }) {
+  const slots = Math.min(3, list.length + 1);
+  return (
+    <div className="backup-slots" role="group" aria-label={title}>
+      {Array.from({ length: slots }, (_, i) => (
+        <label key={i} className="backup-slot">
+          <span>{i + 1}ª reserva</span>
+          <select value={list[i] || ''} onChange={e => onChange(i, e.target.value)}>
+            <option value="">{list[i] ? 'Remover' : 'Escolher um modelo…'}</option>
+            {models.filter(m => m.key === list[i] || !list.includes(m.key)).sort((a, b) => (b.intel?.index || 0) - (a.intel?.index || 0)).map(m => <option key={m.key} value={m.key}>{m.name} · {m.providerName} · IA {m.intel?.index ?? '?'} · {costLabel(m.intel)}</option>)}
+          </select>
+        </label>
+      ))}
     </div>
   );
 }

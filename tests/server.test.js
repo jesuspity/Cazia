@@ -25,6 +25,8 @@ const fake = http.createServer((req, res) => {
     if (req.url.endsWith('/models')) return res.end(JSON.stringify({ data: [{ id: 'fake-1' }, { id: 'fake-2' }] }));
     calls += 1;
     const payload = JSON.parse(body || '{}');
+    if (payload.model === 'fake-bad') { res.statusCode = 429; return res.end(JSON.stringify({ error: { message: 'Rate limit exceeded: free-models-per-day' } })); }
+    if (payload.model === 'fake-empty') return res.end(JSON.stringify({ model: payload.model, choices: [{ message: { content: '' } }] }));
     const system = payload.messages.find(m => m.role === 'system')?.content || '';
     const user = payload.messages.filter(m => m.role === 'user').at(-1)?.content || '';
     if (String(user).includes('FAZ-ARTEFATO')) return res.end(JSON.stringify({ model: payload.model, choices: [{ message: { content: 'Pronto.\n\n```artefato\ntipo: html\nid: pagina\ntitulo: Página teste\n---\n<!doctype html><p>versao-ia</p>\n```' } }] }));
@@ -232,6 +234,36 @@ test('conectores: só administradores configuram e segredos não vazam', async (
   assert.equal(made.status, 200);
   assert.ok(!JSON.stringify((await admin('GET', '/connectors')).body).includes('segredo-123'));
   assert.equal((await admin('DELETE', `/connectors/${made.body.connector.id}`)).status, 200);
+});
+
+test('modelo de reserva: passa para o próximo quando o escolhido atinge o limite ou volta vazio', async () => {
+  // Sem reservas, o erro aparece normalmente.
+  const { body: { chat: c0 } } = await ana('POST', '/chats', {});
+  const before = Date.now();
+  const failed = await send(tokens.ana, c0.id, { text: 'sem reserva', model: 'fake::fake-bad' });
+  assert.ok(failed.error);
+  assert.ok(Date.now() - before < 5000, 'limite do dia não deve esperar para tentar de novo');
+  // Reservas do usuário (até 3; repetidas e o Automático são ignorados).
+  const saved = (await ana('PUT', '/backup-models', { mine: ['fake::fake-2', 'fake::fake-2', 'auto::value', 'fake::fake-1', 'fake::x', 'fake::y'] })).body;
+  assert.deepEqual(saved.mine, ['fake::fake-2', 'fake::fake-1', 'fake::x']);
+  assert.equal(saved.effective.source, 'user');
+  const { body: { chat } } = await ana('POST', '/chats', {});
+  const msg = await send(tokens.ana, chat.id, { text: 'com reserva', model: 'fake::fake-bad' });
+  assert.ok(!msg.error, msg.error);
+  assert.equal(msg.model, 'fake-2');
+  assert.equal(msg.backup, true);
+  assert.equal(msg.autoTried.length, 1);
+  assert.match(msg.text, /com reserva/);
+  // Padrão do administrador vale para quem não escolheu reservas; usuário comum não o altera.
+  assert.equal((await bia('PUT', '/backup-models', { defaults: ['fake::fake-1'] })).status, 403);
+  assert.equal((await admin('PUT', '/backup-models', { defaults: ['fake::fake-2'] })).status, 200);
+  const info = (await bia('GET', '/backup-models')).body;
+  assert.equal(info.effective.source, 'admin');
+  const { body: { chat: c2 } } = await bia('POST', '/chats', {});
+  const empty = await send(tokens.bia, c2.id, { text: 'resposta vazia', model: 'fake::fake-empty' });
+  assert.ok(!empty.error, empty.error);
+  assert.equal(empty.model, 'fake-2');
+  assert.equal(empty.autoTried[0].error, 'O modelo não retornou conteúdo.');
 });
 
 test('só administradores gerenciam usuários; o admin cria e a pessoa entra', async () => {

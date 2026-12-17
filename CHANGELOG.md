@@ -1,5 +1,11 @@
 # Histórico de versões
 
+## 6.3.0 — Modelos de reserva e falhas
+
+- **Modelos de reserva:** se o modelo escolhido não responde (limite de uso, sem saldo, fora do ar ou resposta vazia), a Cazia passa sozinha para a 1ª, 2ª e 3ª reserva. Cada usuário define as suas em Configurações → Automático e inteligência; sem escolher, vale o **padrão do administrador** (definido na mesma tela). A resposta mostra “Reserva →”. No modo **Automático** a troca já existia e agora também cobre resposta vazia e pula provedores em que o usuário atingiu o limite.
+- **Troca imediata:** limite do dia e falta de saldo não esperam mais 10 s de tentativas antes de trocar de modelo.
+- **Registro de falhas:** atualizações bem-sucedidas deixam de aparecer como falha.
+
 ## 6.2.1 — Painel de uso no fuso certo
 
 - O **Painel dos usuários** agora mostra horas e dias no **fuso do seu navegador** (ex.: Brasília). Antes usava o relógio do servidor, que na VPS está em UTC (+3 h), então o consumo aparecia deslocado (um uso às 10h aparecia às 13h). O fuso usado aparece ao lado do título do gráfico.

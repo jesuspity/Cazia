@@ -1,6 +1,8 @@
 // Recuperação de falhas dos provedores: ajusta a conversa ao tamanho do modelo,
 // tenta de novo em falhas passageiras e explica o erro em português.
 
+import { NO_RETRY_RE } from './backups.js';
+
 const CHARS_PER_TOKEN = 3.2;
 const IMAGE_TOKENS = 900;
 const sleep = (ms, signal) => new Promise((resolve, reject) => {
@@ -137,7 +139,7 @@ export function errorHint(message) {
  * - erro passageiro: espera e tenta de novo (até 2 vezes);
  * Só tenta de novo se nada da resposta já tiver sido mostrado (`hasOutput()`).
  */
-export async function withRecovery({ messages, context = 0, liteSystem = '', attempt, hasOutput, onStatus, signal, waits = [2500, 7000] }) {
+export async function withRecovery({ messages, context = 0, liteSystem = '', attempt, hasOutput, onStatus, signal, waits = [2500, 7000], canFallback }) {
   const budget = promptBudget(context);
   let current = budget ? fitMessages(messages, budget, { liteSystem }) : { messages, steps: [] };
   if (current.steps.length) onStatus?.(`Conversa ajustada ao tamanho do modelo (${current.steps.join(', ')}).`);
@@ -164,7 +166,9 @@ export async function withRecovery({ messages, context = 0, liteSystem = '', att
       }
       // Falha que já demorou muito (o provedor esgotou o próprio tempo): não faz o usuário esperar de novo.
       const slow = Date.now() - began > 40000;
-      if (kind === 'transient' && transient < (slow ? 0 : waits.length)) {
+      // Com outro modelo de reserva à espera (ou limite do dia/sem saldo), não adianta esperar: passa logo para ele.
+      const skipWait = canFallback?.() || NO_RETRY_RE.test(message);
+      if (kind === 'transient' && transient < (slow || skipWait ? 0 : waits.length)) {
         const retryAfter = Number(error.retryAfter) || 0;
         const wait = Math.min(15000, retryAfter ? retryAfter * 1000 : waits[transient]);
         transient += 1;

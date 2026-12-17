@@ -8,6 +8,7 @@ import path from 'node:path';
 import { DATA_DIR, readJSON, writeJSON } from './storage.js';
 import { getSettings, resolveKey } from './settings.js';
 import { getMeta, setMeta } from './db.js';
+import { cleanBackups } from './backups.js';
 import { tierOf } from '../../src/modelTiers.js';
 import { sortModels, valueScore, DEFAULT_SUBSCRIPTION_COST } from '../../src/ranking.js';
 
@@ -164,13 +165,14 @@ export function withIntel(models, providers, settings = getSettings()) {
 
 // ---------- Modelo Automático ----------
 export function getAutoConfig(owner) {
-  try { return { strategy: 'value', order: [], ...JSON.parse(getMeta(`auto-model:${owner}`) || '{}') }; } catch { return { strategy: 'value', order: [] }; }
+  try { return { strategy: 'value', order: [], backups: [], ...JSON.parse(getMeta(`auto-model:${owner}`) || '{}') }; } catch { return { strategy: 'value', order: [], backups: [] }; }
 }
 export function setAutoConfig(owner, patch) {
   const current = getAutoConfig(owner);
   const next = {
     strategy: STRATEGIES[patch.strategy] ? patch.strategy : current.strategy,
-    order: Array.isArray(patch.order) ? [...new Set(patch.order.map(String).filter(k => /^[^:]+::.+/.test(k) && !k.startsWith('auto::')))].slice(0, 50) : current.order
+    order: Array.isArray(patch.order) ? [...new Set(patch.order.map(String).filter(k => /^[^:]+::.+/.test(k) && !k.startsWith('auto::')))].slice(0, 50) : current.order,
+    backups: Array.isArray(patch.backups) ? cleanBackups(patch.backups) : cleanBackups(current.backups)
   };
   setMeta(`auto-model:${owner}`, JSON.stringify(next));
   return next;

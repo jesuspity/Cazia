@@ -77,6 +77,7 @@ function defaultSettings() {
     historyLimit: 40,
     defaultModel: '',
     favorites: [],
+    defaultBackups: [],
     allowedOrigins: [],
     remoteAccess: false,
     agentCommands: true,

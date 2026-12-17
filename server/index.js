@@ -16,10 +16,11 @@ import { runResearch } from './lib/research.js';
 import { generateImage, imageConfig } from './lib/images.js';
 import { usageReport } from './lib/usage.js';
 import { adminUsageReport } from './lib/usageAdmin.js';
-import { checkLimit, recordUse, limitsReport, usageOf } from './lib/limits.js';
+import { checkLimit, limitProblem, recordUse, limitsReport, usageOf } from './lib/limits.js';
 import { getNewUserDefaults, setNewUserDefaults, accessRequestsEnabled, setAccessRequestsEnabled, allowAttempt, listInvites, createInvite, revokeInvite, checkInvite, acceptInvite, listAccessRequests, submitAccessRequest, approveAccessRequest, rejectAccessRequest } from './lib/signup.js';
 import { healthMap, recordHealth, startTest, testJob } from './lib/health.js';
 import { withRecovery, errorHint, failureKind } from './lib/recovery.js';
+import { cleanBackups, effectiveBackups, backupChain } from './lib/backups.js';
 import { logError, readErrors, summarizeErrors, clearErrors, ERROR_LOG } from './lib/errorlog.js';
 import { synthesize, ttsConfig, voiceCatalog } from './lib/tts.js';
 import { findChrome, htmlToPdf } from './lib/pdf.js';
@@ -532,6 +533,21 @@ app.get('/api/token-saver', (req, res) => res.json({ options: TOKEN_OPTIONS, con
 app.put('/api/token-saver', (req, res) => res.json({ options: TOKEN_OPTIONS, config: setTokenSaver(req.user.username, req.body || {}) }));
 app.get('/api/auto-model', (req, res) => res.json({ ...getAutoConfig(req.user.username), strategies: STRATEGIES }));
 app.put('/api/auto-model', (req, res) => res.json(setAutoConfig(req.user.username, req.body || {})));
+// Modelos de reserva (até 3, em sequência) para quando o modelo escolhido não responde. Sem reservas próprias, vale o padrão do administrador.
+const backupInfo = user => {
+  const mine = cleanBackups(getAutoConfig(user.username).backups);
+  const defaults = cleanBackups(getSettings().defaultBackups);
+  return { mine, defaults, effective: effectiveBackups({ mine, defaults }), max: 3 };
+};
+app.get('/api/backup-models', (req, res) => res.json(backupInfo(req.user)));
+app.put('/api/backup-models', (req, res) => {
+  if (req.body?.defaults !== undefined) {
+    if (!req.user.admin) return res.status(403).json({ error: 'Só o administrador define a reserva padrão.' });
+    saveSettings({ defaultBackups: cleanBackups(req.body.defaults) });
+  }
+  if (req.body?.mine !== undefined) setAutoConfig(req.user.username, { backups: cleanBackups(req.body.mine) });
+  res.json(backupInfo(req.user));
+});
 /**
  * Cota de cada modelo para o ranking (quem está sem cota vai para o fim). Usa o último resultado de até
  * 5 min e atualiza em segundo plano, sem atrasar a resposta. Sem dado recente, o ranking ignora a cota.
@@ -1432,6 +1448,22 @@ app.post('/api/chats/:id/messages', uploadFiles, wrap(async (req, res) => {
   }
   if (!canUse(req.user, providerID)) return res.status(403).json({ error: 'Seu usuário não tem acesso a este provedor. Escolha outro modelo.' });
   let provider = findProvider(providerID);
+  // Sequência de tentativas se o modelo não responder: no Automático, os melhores da estratégia; num modelo fixo,
+  // até 3 reservas (do usuário ou o padrão do administrador).
+  const usableNow = key => {
+    try {
+      const { providerID: pid } = parseModelKey(key);
+      return canUse(req.user, pid) && !limitProblem(req.user, findProvider(pid));
+    } catch { return false; }
+  };
+  const chain = auto
+    ? auto.candidates.map(c => ({ key: c.key, name: c.name, context: c.context }))
+    : backupChain(`${providerID}::${modelID}`, backupInfo(req.user).effective.keys, usableNow).map(key => ({ key }));
+  let chainIndex = 0;
+  const nextInChain = () => {
+    for (let i = chainIndex + 1; i < chain.length; i += 1) if (usableNow(chain[i].key)) return i;
+    return -1;
+  };
   const regenerate = req.body?.regenerate === '1';
   const effort = normalizeEffort(req.body?.effort);
   const web = req.body?.web === '1';
@@ -1604,6 +1636,7 @@ app.post('/api/chats/:id/messages', uploadFiles, wrap(async (req, res) => {
   const recover = (base, run) => withRecovery({
     messages: base, context: modelContext, liteSystem, signal: controller.signal,
     hasOutput: () => produced,
+    canFallback: () => nextInChain() >= 0,
     onStatus: status => { if (/conversa/i.test(status)) assistant.adjusted = status; send({ type: 'status', status }); },
     attempt: async msgs => { const out = await run(msgs); send({ type: 'status', status: '' }); return out; }
   });
@@ -1678,19 +1711,28 @@ app.post('/api/chats/:id/messages', uploadFiles, wrap(async (req, res) => {
   };
   try {
     for (;;) {
-      try { await runOnce(); break; } catch (error) {
-        const next = auto && !produced && !controller.signal.aborted ? auto.candidates[auto.index + 1] : null;
-        if (!next) throw error;
+      try {
+        await runOnce();
+        // Resposta vazia também conta como falha: com outro modelo na fila, tenta o próximo.
+        if (!assistant.text && !assistant.reasoning && !assistant.steps?.length && !controller.signal.aborted && nextInChain() >= 0) throw new Error('O modelo não retornou conteúdo.');
+        break;
+      } catch (error) {
+        const nextIndex = !produced && !controller.signal.aborted ? nextInChain() : -1;
+        if (nextIndex < 0) throw error;
+        const next = chain[nextIndex];
         try { recordHealth(`${providerID}::${modelID}`, error.message || 'falhou'); } catch { /* informativo */ }
         (assistant.autoTried ||= []).push({ model: modelID, providerName: provider.name, error: String(error.message || '').slice(0, 200) });
         const failed = modelID;
-        auto.index += 1;
+        chainIndex = nextIndex;
         ({ providerID, modelID } = parseModelKey(next.key));
         provider = findProvider(providerID);
         webTools = web && provider.type !== 'chatgpt' && (!agentMode || settings.agentNetwork !== false);
         modelContext = Number(next.context) || 0;
+        if (!modelContext) { try { modelContext = Number((await listProviderModels(provider)).models.find(m => m.id === modelID)?.context) || 0; } catch { /* sem listagem */ } }
         Object.assign(assistant, { model: modelID, providerID, providerName: provider.name });
-        send({ type: 'status', status: `${failed} não respondeu; tentando ${next.name} (${provider.name})…` });
+        if (!auto) assistant.backup = true;
+        assistant.text = ''; assistant.reasoning = '';
+        send({ type: 'status', status: `${failed} não respondeu; tentando ${next.name || modelID} (${provider.name})…` });
         send({ type: 'model-switch', model: modelID, providerID, providerName: provider.name });
       }
     }

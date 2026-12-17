@@ -61,6 +61,7 @@ function ModelTag({ message, info }) {
   if (message.role !== 'assistant' || !message.model) return null;
   return (
     <span className="model-tag" title={message.autoTried?.length ? `Tentou antes: ${message.autoTried.map(t => `${t.model} (${t.error || 'falhou'})`).join('; ')}` : undefined}>
+      {message.backup && !message.auto ? <b className="auto-tag" title="O modelo escolhido não respondeu; este é o modelo de reserva">Reserva{message.autoTried?.length ? ` (${message.autoTried.length}ª troca)` : ''} → </b> : null}
       {message.auto ? <b className="auto-tag">Automático · {AUTO_LABEL[message.auto] || message.auto}{message.autoTried?.length ? ` (${message.autoTried.length + 1}ª opção)` : ''} → </b> : null}
       {info?.name || message.model}{message.servedBy ? ` → ${message.servedBy}` : ''} · {message.providerName || message.providerID}
       {message.effort ? ` · esforço ${effortLabel(message.effort).toLowerCase()}` : ''}{message.web ? ' · internet' : ''}
