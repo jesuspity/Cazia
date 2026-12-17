@@ -164,7 +164,8 @@ test('pasta do usuário: só subpastas seguras da pasta pessoal', async () => {
   const cazia = fs.realpathSync(path.resolve((await import('node:url')).fileURLToPath(new URL('..', import.meta.url))));
   if (cazia.startsWith(home)) {
     assert.throws(() => ctxLib.validateFolder(cazia), /Cazia/);
-    assert.throws(() => ctxLib.validateFolder(path.dirname(cazia)), /Cazia/);
+    // Se a Cazia fica direto na pasta pessoal (como em ~/Cazia), a pasta de cima é a própria pasta pessoal.
+    assert.throws(() => ctxLib.validateFolder(path.dirname(cazia)), path.dirname(cazia) === home ? /pasta pessoal/ : /Cazia/);
   }
   // Uma conversa sem pasta (ou com pasta inválida) usa a pasta interna.
   const internal = ctxLib.agentRoot({ id: 'cX', folder: '/etc' });
