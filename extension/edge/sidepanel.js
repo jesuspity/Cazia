@@ -384,9 +384,9 @@ for (const b of document.querySelectorAll('#more-menu [data-mode]')) {
   b.addEventListener('click', async () => { state.config.mode = b.dataset.mode; await setConfig({ mode: state.config.mode }); renderMode(); toggleMenu(false); });
 }
 
-// Tema claro/escuro (como no programa); o padrão segue o do navegador.
+// Tema claro/escuro (como no programa); o padrão é o claro.
 function applyTheme(theme) {
-  const value = theme || (matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark');
+  const value = theme === 'dark' ? 'dark' : 'light';
   document.documentElement.dataset.theme = value;
   $('ico-sun').hidden = value !== 'dark';
   $('ico-moon').hidden = value === 'dark';

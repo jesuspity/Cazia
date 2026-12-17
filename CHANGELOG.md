@@ -2,7 +2,7 @@
 
 ## 6.5.4 — Extensão do Edge com a cara da Cazia, mouse visível e interruptores
 
-- **Visual igual ao programa:** mesmas cores e caixa de mensagem, com temas **claro e escuro** (botão no topo; começa no tema do navegador).
+- **Visual igual ao programa:** mesmas cores e caixa de mensagem, com temas **claro e escuro** (botão no topo; o claro é o padrão).
 - **Barra da mensagem:** seletor de modelo (e de esforço) junto da caixa de texto; botões redondos de enviar (seta) e parar (quadrado); **três pontinhos** com “Anexar arquivo” e o modo de autorização (Perguntar / Automático); **ditado por voz** em português.
 - **Mouse visível:** um cursor anima até o elemento antes de clicar, digitar ou passar o mouse. Novas formas de agir: `click` por coordenadas x,y e `hover` (passar o mouse para abrir menus).
 - **Correção:** interruptores e caixas de marcar com o campo escondido (como o liga/desliga de Provedores) não apareciam para a Cazia; agora aparecem com o nome do item ao lado e podem ser clicados.
