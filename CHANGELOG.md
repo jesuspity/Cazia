@@ -1,5 +1,9 @@
 # Histórico de versões
 
+## 6.2.1 — Painel de uso no fuso certo
+
+- O **Painel dos usuários** agora mostra horas e dias no **fuso do seu navegador** (ex.: Brasília). Antes usava o relógio do servidor, que na VPS está em UTC (+3 h), então o consumo aparecia deslocado (um uso às 10h aparecia às 13h). O fuso usado aparece ao lado do título do gráfico.
+
 ## 6.2.0 — Várias conversas ao mesmo tempo e painel de consumo dos usuários
 
 - **Várias conversas respondendo em segundo plano**: dá para enviar uma mensagem, abrir outra conversa e enviar nela também (até 4 ao mesmo tempo); a primeira continua respondendo e a resposta é guardada. Na lista da esquerda, a conversa que ainda está respondendo mostra um **ícone girando** e o texto “Respondendo…” (ou “Aguardando sua permissão…” no modo Agente); quando termina com outra conversa aberta, aparece um **ponto verde** e um aviso “Resposta pronta em …” até você abrir a conversa. Fechar ou recarregar a página com respostas em andamento pede confirmação.

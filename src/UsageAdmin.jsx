@@ -152,7 +152,7 @@ export default function UsageAdmin({ notify }) {
   const load = useCallback(async (quiet = false) => {
     if (!quiet) setLoading(true);
     try {
-      const q = new URLSearchParams({ from, to });
+      const q = new URLSearchParams({ from, to, tz: Intl.DateTimeFormat().resolvedOptions().timeZone || '' });
       if (bucket !== 'auto') q.set('bucket', bucket);
       if (focus) q.set('user', focus);
       setData(await api(`/usage/admin?${q}`));
@@ -221,7 +221,7 @@ export default function UsageAdmin({ notify }) {
 
       <section className="ua-panel">
         <header>
-          <strong>{m.label} por {hourly ? 'hora' : 'dia'}</strong>
+          <strong>{m.label} por {hourly ? 'hora' : 'dia'}<small className="muted" title="Horas e dias no fuso do seu navegador"> · fuso {data.range.tz}</small></strong>
           <div className="ua-chips" role="group" aria-label="Métrica">
             {Object.entries(METRICS).map(([k, v]) => <button key={k} className={metric === k ? 'on' : ''} onClick={() => setMetric(k)}>{v.label}</button>)}
           </div>

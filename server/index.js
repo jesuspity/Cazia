@@ -347,7 +347,7 @@ app.post('/api/export/pdf', async (req, res) => {
 
 // ---------- Uso e custo ----------
 app.get('/api/usage', userRoute(req => usageReport(req.user, { days: req.query.days, all: req.query.all === '1' })));
-app.get('/api/usage/admin', requireAdmin, userRoute(req => adminUsageReport({ from: req.query.from, to: req.query.to, bucket: req.query.bucket, user: String(req.query.user || '').slice(0, 80) })));
+app.get('/api/usage/admin', requireAdmin, userRoute(req => adminUsageReport({ from: req.query.from, to: req.query.to, bucket: req.query.bucket, tz: String(req.query.tz || ''), user: String(req.query.user || '').slice(0, 80) })));
 app.put('/api/usage/prices', requireAdmin, userRoute(req => {
   const prices = {};
   for (const [key, value] of Object.entries(req.body?.prices || {})) {

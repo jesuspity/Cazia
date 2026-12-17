@@ -43,3 +43,21 @@ test('uso admin: período longo usa dias e o limite de horas é respeitado', () 
   assert.equal(resolveRange({ from: '2026-12-10', to: '2026-12-17', bucket: 'hour' }, NOW).bucket, 'hour');
   assert.equal(resolveRange({}, NOW).days, 1);
 });
+
+test('uso admin: horas seguem o fuso pedido, não o do servidor', () => {
+  const utc13 = Date.UTC(2026, 11, 17, 13, 8);
+  const rows = [chat('ana', [msg(utc13, 100)])];
+  const now = Date.UTC(2026, 11, 17, 13, 30);
+  const sp = buildAdminUsage(rows, users, {}, { from: '2026-12-17', to: '2026-12-17', tz: 'America/Sao_Paulo' }, now);
+  assert.equal(sp.range.tz, 'America/Sao_Paulo');
+  assert.equal(sp.buckets.length, 24);
+  assert.equal(sp.buckets[10].tokens, 100); // 13h UTC = 10h em Brasília
+  assert.equal(sp.peak.key.endsWith('T10'), true);
+  const utc = buildAdminUsage(rows, users, {}, { from: '2026-12-17', to: '2026-12-17', tz: 'UTC' }, now);
+  assert.equal(utc.buckets[13].tokens, 100);
+  const bad = buildAdminUsage(rows, users, {}, { tz: 'Nao/Existe' }, now);
+  assert.ok(bad.range.tz);
+  // Mensagem de 02h UTC ainda é "ontem" em Brasília.
+  const late = buildAdminUsage([chat('ana', [msg(Date.UTC(2026, 11, 17, 2, 0), 50)])], users, {}, { from: '2026-12-16', to: '2026-12-16', tz: 'America/Sao_Paulo' }, now);
+  assert.equal(late.buckets[23].tokens, 50);
+});
