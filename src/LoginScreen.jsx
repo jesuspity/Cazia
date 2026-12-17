@@ -50,8 +50,8 @@ function accountProblem(form) {
   return '';
 }
 
-export default function LoginScreen({ onLogin, message }) {
-  const [username, setUsername] = useState(() => { try { return localStorage.getItem('casa-gpt-last-user') || ''; } catch { return ''; } });
+export default function LoginScreen({ onLogin, message, adding = false, onCancel }) {
+  const [username, setUsername] = useState(() => { if (adding) return ''; try { return localStorage.getItem('casa-gpt-last-user') || ''; } catch { return ''; } });
   const [password, setPassword] = useState('');
   const [show, setShow] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -187,7 +187,7 @@ export default function LoginScreen({ onLogin, message }) {
   return (
     <div className="connect-screen">
       <form className="login-card" onSubmit={submit}>
-        {header('Entrar', IS_HOSTED ? `Programa local em ${getServer()}` : 'Use seu usuário e senha para acessar.')}
+        {header(adding ? 'Adicionar outra conta' : 'Entrar', adding ? 'Entre com outro usuário; a conta atual continua salva para você trocar quando quiser.' : (IS_HOSTED ? `Programa local em ${getServer()}` : 'Use seu usuário e senha para acessar.'))}
         {errorBox}
         <label className="login-field">
           <User size={16} />
@@ -201,6 +201,7 @@ export default function LoginScreen({ onLogin, message }) {
         <button className="primary-button login-submit" type="submit" disabled={busy || !username.trim() || !password}>
           {busy ? <LoaderCircle size={15} className="spin" /> : <LogIn size={15} />} Entrar
         </button>
+        {onCancel && <button type="button" className="secondary-button login-submit" onClick={onCancel}>Cancelar e voltar</button>}
         <div className="login-divider"><span>Ainda não tem conta?</span></div>
         {requestsOn
           ? <button type="button" className="secondary-button login-submit" onClick={goRequest}><UserPlus size={15} /> Criar conta</button>

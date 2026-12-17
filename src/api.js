@@ -24,6 +24,28 @@ export function getToken() {
 export function setToken(token) {
   try { token ? localStorage.setItem(tokenKey(), token) : localStorage.removeItem(tokenKey()); } catch { /* ignore */ }
 }
+// Contas neste aparelho: dá para entrar com mais de um usuário e trocar sem digitar a senha de novo.
+const accountsKey = () => `casa-gpt-accounts:${getServer() || 'local'}`;
+export function getAccounts() {
+  try { const list = JSON.parse(localStorage.getItem(accountsKey()) || '[]'); return Array.isArray(list) ? list.filter(a => a?.username && a?.token) : []; } catch { return []; }
+}
+function saveAccounts(list) { try { localStorage.setItem(accountsKey(), JSON.stringify(list)); } catch { /* sem armazenamento */ } }
+/** Guarda (ou atualiza) a conta com a sessão dela. */
+export function rememberAccount(user, token) {
+  if (!user?.username || !token) return getAccounts();
+  const entry = { username: user.username, name: user.name || user.username, admin: Boolean(user.admin), avatar: user.avatar || 0, token };
+  const list = getAccounts();
+  const index = list.findIndex(a => a.username === user.username);
+  if (index >= 0) list[index] = entry; else list.push(entry);
+  saveAccounts(list);
+  return list;
+}
+export function forgetAccount(username) {
+  const list = getAccounts().filter(a => a.username !== username);
+  saveAccounts(list);
+  return list;
+}
+
 /** URL para <img>/<a> (não enviam cabeçalhos): leva o token na query. */
 export const fileUrl = path => `${apiUrl(path)}${path.includes('?') ? '&' : '?'}token=${encodeURIComponent(getToken())}`;
 

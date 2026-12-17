@@ -21,6 +21,7 @@ import { getNewUserDefaults, setNewUserDefaults, accessRequestsEnabled, setAcces
 import { healthMap, recordHealth, startTest, testJob } from './lib/health.js';
 import { withRecovery, errorHint, failureKind } from './lib/recovery.js';
 import { cleanBackups, effectiveBackups, backupChain } from './lib/backups.js';
+import { normalizeUserDefaults } from './lib/userDefaults.js';
 import { logError, readErrors, summarizeErrors, clearErrors, ERROR_LOG } from './lib/errorlog.js';
 import { synthesize, ttsConfig, voiceCatalog } from './lib/tts.js';
 import { findChrome, htmlToPdf } from './lib/pdf.js';
@@ -35,7 +36,7 @@ import { sandboxAvailable, sandboxKind, analysisPython } from './lib/sandbox.js'
 import { fetchGithubSkills } from './lib/githubSkills.js';
 import { downloadDriveLink } from './lib/drive.js';
 import { refRoot, refInfo, listRefFiles, readRefFile, findMentions, saveUploadedFolder, setLocalRef, clearRef, removeRefDir, REF_LIMITS } from './lib/refFolder.js';
-import { TOKEN_OPTIONS, getTokenSaver, setTokenSaver, SHORT_HISTORY, TOOL_OUTPUT_SHORT, CONCISE_PROMPT, SHORT_FORMAT_PROMPT, compactOld, relevantExcerpt } from './lib/tokenSaver.js';
+import { TOKEN_OPTIONS, getTokenSaver, setTokenSaver, tokenSaverOwn, SHORT_HISTORY, TOOL_OUTPUT_SHORT, CONCISE_PROMPT, SHORT_FORMAT_PROMPT, compactOld, relevantExcerpt } from './lib/tokenSaver.js';
 import { AGENT_PROMPT, PLAN_PROMPT, APPROVAL_NOTE, WORK_PROMPT, CODE_PROMPT, runCodeFile } from './lib/agentTools.js';
 import { createGate, resolveApproval, openChannel, askChannel, callChannel, normalizeAutonomy } from './lib/approvals.js';
 import { makeActions, skillCatalog, catalogPrompt } from './lib/subagent.js';
@@ -223,6 +224,15 @@ app.put('/api/me/avatar', (req, res) => {
   if (old) fs.rmSync(old, { force: true });
   fs.writeFileSync(path.join(AVATAR_DIR, `${req.user.username}.${match[1] === 'jpeg' ? 'jpg' : match[1]}`), buffer);
   res.json({ user: { ...req.user, avatar: Math.floor(Date.now()) } });
+});
+// Nome e e-mail da própria conta.
+app.put('/api/me/profile', (req, res) => {
+  try {
+    const patch = {};
+    if (req.body?.name !== undefined) patch.name = String(req.body.name);
+    if (req.body?.email !== undefined) patch.email = String(req.body.email);
+    res.json({ user: updateUser(req.user.username, patch, { actor: req.user.username }) });
+  } catch (error) { res.status(error.status || 400).json({ error: error.message }); }
 });
 app.delete('/api/me/avatar', (req, res) => {
   const old = avatarFile(req.user.username);
@@ -525,12 +535,22 @@ app.get('/api/status', wrap(async (req, res) => {
   const defaultModel = canUse(req.user, parseModelKey(settings.defaultModel).providerID) ? settings.defaultModel : '';
   refreshIntel().catch(() => {});
   const rich = withIntel(models.map(m => (health[m.key] ? { ...m, health: health[m.key] } : m)), providers, settings);
-  res.json({ version: VERSION, builtinOrigins: BUILTIN_ORIGINS, models: [...autoModels(), ...rich], providers, defaultModel, favorites: settings.favorites || [], intel: intelStatus(), autoConfig: getAutoConfig(req.user.username), rankingOpts: { subscriptionCost: subscriptionCost(settings) }, quotaHint: recentQuota(), codeAvailable: codeAvailable(req.user), codeSandbox: sandboxKind(), tokenSaver: getTokenSaver(req.user.username) });
+  res.json({ version: VERSION, builtinOrigins: BUILTIN_ORIGINS, models: [...autoModels(), ...rich], providers, defaultModel, favorites: settings.favorites || [], intel: intelStatus(), autoConfig: getAutoConfig(req.user.username), rankingOpts: { subscriptionCost: subscriptionCost(settings) }, quotaHint: recentQuota(), codeAvailable: codeAvailable(req.user), codeSandbox: sandboxKind(), tokenSaver: getTokenSaver(req.user.username), userDefaults: currentUserDefaults() });
 }));
 
 // Modelo Automático (preferências de cada usuário) e índice de inteligência.
-app.get('/api/token-saver', (req, res) => res.json({ options: TOKEN_OPTIONS, config: getTokenSaver(req.user.username) }));
-app.put('/api/token-saver', (req, res) => res.json({ options: TOKEN_OPTIONS, config: setTokenSaver(req.user.username, req.body || {}) }));
+app.get('/api/token-saver', (req, res) => res.json({ options: TOKEN_OPTIONS, config: getTokenSaver(req.user.username), own: tokenSaverOwn(req.user.username), defaults: currentUserDefaults().tokenSaver }));
+app.put('/api/token-saver', (req, res) => res.json({ options: TOKEN_OPTIONS, config: setTokenSaver(req.user.username, req.body || {}), own: tokenSaverOwn(req.user.username), defaults: currentUserDefaults().tokenSaver }));
+// Padrões do administrador para todos os usuários (cada um pode mudar o seu).
+function currentUserDefaults() {
+  return normalizeUserDefaults(getSettings().userDefaults, { tokenIds: TOKEN_OPTIONS.map(o => o.id), strategies: Object.keys(STRATEGIES) });
+}
+app.get('/api/user-defaults', (_req, res) => res.json({ defaults: currentUserDefaults() }));
+app.put('/api/user-defaults', requireAdmin, (req, res) => {
+  const merged = normalizeUserDefaults({ ...currentUserDefaults(), ...(req.body || {}), tokenSaver: { ...currentUserDefaults().tokenSaver, ...(req.body?.tokenSaver || {}) } }, { tokenIds: TOKEN_OPTIONS.map(o => o.id), strategies: Object.keys(STRATEGIES) });
+  saveSettings({ userDefaults: merged });
+  res.json({ defaults: merged });
+});
 app.get('/api/auto-model', (req, res) => res.json({ ...getAutoConfig(req.user.username), strategies: STRATEGIES }));
 app.put('/api/auto-model', (req, res) => res.json(setAutoConfig(req.user.username, req.body || {})));
 // Modelos de reserva (até 3, em sequência) para quando o modelo escolhido não responde. Sem reservas próprias, vale o padrão do administrador.

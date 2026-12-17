@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
   Archive, ArchiveRestore, Brain, CalendarClock, Check, ChevronDown, ChevronRight, Folder, FolderOpen, Download, FolderKanban, LogOut, MessageSquare, Moon, MoreHorizontal, Pencil, Pin, PinOff,
-  Loader2, PauseCircle, Plus, Search, Settings2, Shapes, Sun, Tag, Trash2, Wand2, X, PanelLeftClose, PanelLeftOpen, HelpCircle, UserRound, NotebookPen
+  Loader2, PauseCircle, Plus, Search, Settings2, Shapes, Sun, Tag, Trash2, Wand2, X, PanelLeftClose, PanelLeftOpen, HelpCircle, UserRound, NotebookPen, UserPlus, ArrowLeftRight
 } from 'lucide-react';
 import { fileUrl, groupChats, IS_HOSTED, getServer } from './api.js';
 import { Avatar } from './common.jsx';
@@ -12,7 +12,7 @@ export const MOD = isMac ? '⌘' : 'Ctrl';
 export default function Sidebar({
   open, onClose, version, user, theme, onToggleTheme, status, enabledProviders,
   chats, runStates = {}, unseenIds = new Set(), tags, projects, view, onView, query, onQuery, activeId,
-  onNewChat, onNewProjectChat, onOpenChat, onChatAction, onNewProject, onEditProject, onProjectAction, onOpenSettings, onOpenPersonalize, onOpenAccount, onSignOut, onOpenLibrary, library, onOpenNotebook, notebookActive,
+  onNewChat, onNewProjectChat, onOpenChat, onChatAction, onNewProject, onEditProject, onProjectAction, onOpenSettings, onOpenPersonalize, onOpenAccount, onSignOut, accounts = [], onSwitchAccount, onAddAccount, onOpenLibrary, library, onOpenNotebook, notebookActive,
   onOpenSearch, onOpenArtifacts, onOpenSchedules, updateAvailable = false, pendingRequests = 0,
   collapsed = false, onToggleCollapse, onOpenHelp
 }) {
@@ -169,12 +169,23 @@ export default function Sidebar({
   const userMenuEl = (
     <div className="user-menu" role="menu">
       <div className="user-menu-head"><Avatar user={user} size={38} /><span><strong>{user.name}</strong><small>{user.username}{user.admin ? ' · administrador' : ''}</small></span></div>
+      {(accounts.some(a => a.username !== user.username) || onAddAccount) && (
+        <div className="user-switch" role="group" aria-label="Trocar de conta">
+          <div className="user-switch-label"><ArrowLeftRight size={12} /> Trocar de conta</div>
+          {accounts.filter(a => a.username !== user.username).map(a => (
+            <button key={a.username} role="menuitem" className="user-switch-row" onClick={menuAction(() => onSwitchAccount?.(a.username))} title={`Entrar como ${a.name}`}>
+              <Avatar user={a} size={26} /><span><strong>{a.name}</strong><small>{a.username}{a.admin ? ' · admin' : ''}</small></span>
+            </button>
+          ))}
+          <button role="menuitem" className="user-switch-row add" onClick={menuAction(onAddAccount)}><span className="user-switch-plus"><UserPlus size={14} /></span><span><strong>Adicionar outra conta</strong></span></button>
+        </div>
+      )}
       <button className="user-menu-status" role="menuitem" onClick={menuAction(() => onOpenSettings(user.admin ? 'providers' : 'usage'))}>
         <span className={`presence-dot ${enabledProviders.length ? 'on' : 'off'}`} />
         <span>{status.loading ? 'Verificando provedores…' : enabledProviders.length ? `${enabledProviders.length} provedor(es) · ${status.models.length} modelos` : 'Nenhum provedor ativo'}</span>
       </button>
       <hr />
-      <button role="menuitem" onClick={menuAction(() => onOpenSettings('account'))}><UserRound size={15} /> Minha conta <small>foto e senha</small></button>
+      <button role="menuitem" onClick={menuAction(() => onOpenSettings('account'))}><UserRound size={15} /> Minha conta <small>dados e senha</small></button>
       <button role="menuitem" onClick={menuAction(onOpenPersonalize)}><Brain size={15} /> Personalização e memória</button>
       <button role="menuitem" onClick={menuAction(() => onOpenSettings())}><Settings2 size={15} /> Configurações</button>
       <button role="menuitem" onClick={menuAction(onOpenHelp)}><HelpCircle size={15} /> Ajuda</button>

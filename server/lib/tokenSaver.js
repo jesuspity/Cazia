@@ -1,6 +1,7 @@
 // Economia de tokens: técnicas que cada usuário liga em Configurações → Economia de tokens.
 // Tudo é feito aqui, sem chamar outro modelo (não gasta tokens para economizar tokens).
 import { getMeta, setMeta } from './db.js';
+import { getSettings } from './settings.js';
 
 export const TOKEN_OPTIONS = [
   { id: 'shortHistory', label: 'Histórico curto', text: 'Envia só as 8 últimas mensagens da conversa ao modelo (em vez de até 40).' },
@@ -14,16 +15,22 @@ export const TOKEN_OPTIONS = [
 const IDS = new Set(TOKEN_OPTIONS.map(o => o.id));
 const metaKey = owner => `token-saver:${owner}`;
 
-export function getTokenSaver(owner) {
-  let saved = {};
-  try { saved = JSON.parse(getMeta(metaKey(owner)) || '{}'); } catch { /* padrão */ }
-  return Object.fromEntries([...IDS].map(id => [id, saved[id] === true]));
+// O que o próprio usuário escolheu (só as opções que ele mexeu); o resto segue o padrão do administrador.
+function savedOf(owner) {
+  try { const saved = JSON.parse(getMeta(metaKey(owner)) || '{}'); return saved && typeof saved === 'object' ? saved : {}; } catch { return {}; }
 }
+export function getTokenSaver(owner) {
+  const saved = savedOf(owner);
+  const defaults = getSettings().userDefaults?.tokenSaver || {};
+  return Object.fromEntries([...IDS].map(id => [id, id in saved ? saved[id] === true : defaults[id] === true]));
+}
+/** Opções que o usuário mudou por conta própria. */
+export function tokenSaverOwn(owner) { const saved = savedOf(owner); return [...IDS].filter(id => id in saved); }
 export function setTokenSaver(owner, patch = {}) {
-  const next = { ...getTokenSaver(owner) };
-  for (const [id, value] of Object.entries(patch || {})) if (IDS.has(id)) next[id] = Boolean(value);
-  setMeta(metaKey(owner), JSON.stringify(next));
-  return next;
+  const saved = patch?.reset === true ? {} : savedOf(owner);
+  for (const [id, value] of Object.entries(patch || {})) if (IDS.has(id)) saved[id] = Boolean(value);
+  setMeta(metaKey(owner), JSON.stringify(saved));
+  return getTokenSaver(owner);
 }
 
 export const SHORT_HISTORY = 8;

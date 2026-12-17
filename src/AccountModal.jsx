@@ -1,8 +1,8 @@
 // Configurações → Minha conta: foto de perfil e troca de senha.
 import React, { useRef, useState } from 'react';
-import { Camera, KeyRound, LoaderCircle, Trash2 } from 'lucide-react';
+import { ArrowLeftRight, Camera, KeyRound, LoaderCircle, LogOut, Mail, Save, Trash2, UserPlus } from 'lucide-react';
 import { Avatar } from './common.jsx';
-import { api, setToken } from './api.js';
+import { api, setToken, rememberAccount } from './api.js';
 
 const AVATAR_SIZE = 320;
 
@@ -30,7 +30,10 @@ export async function squareImage(file) {
   }
 }
 
-export function AccountPanel({ user, notify, onUser }) {
+export function AccountPanel({ user, notify, onUser, accounts = [], onSwitchAccount, onAddAccount, onRemoveAccount, onSignOut }) {
+  const [name, setName] = useState(user.name || '');
+  const [email, setEmail] = useState(user.email || '');
+  const [profileBusy, setProfileBusy] = useState(false);
   const [current, setCurrent] = useState('');
   const [next, setNext] = useState('');
   const [again, setAgain] = useState('');
@@ -55,6 +58,19 @@ export function AccountPanel({ user, notify, onUser }) {
     try { const data = await api('/me/avatar', { method: 'DELETE' }); onUser?.(data.user); notify('Foto removida.'); } catch (e) { notify(e.message); }
   }
 
+  async function saveProfile(event) {
+    event.preventDefault();
+    setProfileBusy(true);
+    try {
+      const data = await api('/me/profile', { method: 'PUT', json: { name, email } });
+      onUser?.(data.user);
+      setName(data.user.name || ''); setEmail(data.user.email || '');
+      notify('Dados salvos.');
+    } catch (e) { notify(e.message); } finally { setProfileBusy(false); }
+  }
+  const profileDirty = name.trim() !== (user.name || '') || email.trim().toLowerCase() !== (user.email || '');
+  const others = accounts.filter(a => a.username !== user.username);
+
   async function submit(event) {
     event.preventDefault();
     setError('');
@@ -64,6 +80,7 @@ export function AccountPanel({ user, notify, onUser }) {
     try {
       const data = await api('/auth/password', { method: 'POST', json: { current, next } });
       setToken(data.token);
+      rememberAccount(user, data.token);
       setCurrent(''); setNext(''); setAgain('');
       notify('Senha alterada. As outras sessões foram encerradas.');
     } catch (e) { setError(e.message); } finally { setBusy(false); }
@@ -89,6 +106,44 @@ export function AccountPanel({ user, notify, onUser }) {
           </div>
           <input ref={fileRef} type="file" accept="image/*" hidden onChange={choosePhoto} />
         </div>
+      </section>
+
+      <section className="settings-section">
+        <h3><Mail size={15} /> Dados da conta</h3>
+        <form className="account-form" onSubmit={saveProfile}>
+          <div className="field-row">
+            <label className="field"><span>Nome</span><input className="text-input" value={name} maxLength={60} onChange={e => setName(e.target.value)} /></label>
+            <label className="field"><span>E-mail</span><input className="text-input" type="email" autoComplete="email" value={email} maxLength={120} placeholder="nome@exemplo.com" onChange={e => setEmail(e.target.value)} /></label>
+          </div>
+          <div className="account-facts">
+            <span><small>Usuário</small><strong>{user.username}</strong></span>
+            <span><small>Acesso</small><strong>{user.admin ? 'Administrador' : 'Usuário'}</strong></span>
+            <span><small>Agente</small><strong>{user.agent ? 'Liberado' : 'Não'}</strong></span>
+            <span><small>Trabalho</small><strong>{user.work ? 'Liberado' : 'Não'}</strong></span>
+          </div>
+          <div className="modal-actions"><button className="primary-button" disabled={profileBusy || !profileDirty || !name.trim()}>{profileBusy ? <LoaderCircle size={13} className="spin" /> : <Save size={13} />} Salvar dados</button></div>
+        </form>
+      </section>
+
+      <section className="settings-section">
+        <h3><ArrowLeftRight size={15} /> Contas neste aparelho</h3>
+        <p className="muted">Entre com mais de um usuário e troque entre eles sem digitar a senha de novo. Também dá para trocar pelo menu da sua foto, no canto inferior esquerdo.</p>
+        <div className="account-list">
+          <div className="account-row"><Avatar user={user} size={30} /><span><strong>{user.name}</strong><small>{user.username}{user.email ? ` · ${user.email}` : ''}</small></span><em className="tag-on">em uso</em></div>
+          {others.map(a => (
+            <div className="account-row" key={a.username}>
+              <Avatar user={a} size={30} />
+              <span><strong>{a.name}</strong><small>{a.username}{a.admin ? ' · admin' : ''}</small></span>
+              <button type="button" className="secondary-button" onClick={() => onSwitchAccount?.(a.username)}><ArrowLeftRight size={13} /> Entrar</button>
+              <button type="button" className="icon-button small" onClick={() => onRemoveAccount?.(a.username)} title="Remover esta conta do aparelho (encerra a sessão dela)" aria-label={`Remover ${a.name}`}><Trash2 size={14} /></button>
+            </div>
+          ))}
+        </div>
+        <div className="modal-actions account-actions">
+          <button type="button" className="secondary-button" onClick={onAddAccount}><UserPlus size={13} /> Adicionar outra conta</button>
+          <button type="button" className="secondary-button danger" onClick={onSignOut}><LogOut size={13} /> {others.length ? 'Sair desta conta' : 'Sair'}</button>
+        </div>
+        {others.length > 0 && <small className="muted">Ao sair desta conta, você passa para {others[0].name}.</small>}
       </section>
 
       <section className="settings-section">

@@ -9,6 +9,7 @@ import MyAccountsPanel from './MyAccountsPanel.jsx';
 import GoogleDriveConfig from './GoogleDriveConfig.jsx';
 import ModelsPanel from './ModelsPanel.jsx';
 import { AccountPanel } from './AccountModal.jsx';
+import DefaultsPanel from './DefaultsPanel.jsx';
 import { api } from './api.js';
 import UsersPanel from './UsersPanel.jsx';
 import PersonalizePanel from './PersonalizePanel.jsx';
@@ -287,7 +288,7 @@ function RemoteAccess({ notify }) {
 
 const SECTIONS = [
   { group: 'Você', items: [
-    { id: 'account', label: 'Minha conta', icon: UserRound, hint: 'Foto de perfil e senha' },
+    { id: 'account', label: 'Minha conta', icon: UserRound, hint: 'Dados, contas, foto e senha' },
     { id: 'personalize', label: 'Personalização e memória', icon: Brain, hint: 'O que a Cazia sabe sobre você' },
     { id: 'tokens', label: 'Economia de tokens', icon: Leaf, hint: 'Gastar menos em cada mensagem' },
     { id: 'accounts', label: 'Minhas contas', icon: KeyRound, hint: 'Sua conta do ChatGPT ou sua chave de API' }
@@ -296,6 +297,7 @@ const SECTIONS = [
     { id: 'providers', label: 'Provedores', icon: KeyRound, hint: 'Provedores de IA e chaves' },
     { id: 'general', label: 'Geral', icon: SlidersHorizontal, hint: 'Agente, voz, imagens, acesso e prompt' },
     { id: 'users', label: 'Usuários', icon: Users, hint: 'Contas, permissões e provedores' },
+    { id: 'defaults', label: 'Padrões dos usuários', icon: SlidersHorizontal, hint: 'Valores iniciais para todos' },
     { id: 'connectors', label: 'Conectores', icon: Plug, hint: 'Notion e outros (MCP)' }
   ] },
   { group: 'Modelos', items: [
@@ -328,7 +330,7 @@ function DeviceQr({ url }) {
   );
 }
 
-export default function SettingsModal({ onClose, onSaved, status, notify, models, user, onUser, initialTab, onConnectorsChanged, onOpenChat, onUpdateInfo, onPendingChange }) {
+export default function SettingsModal({ accounts, onSwitchAccount, onAddAccount, onRemoveAccount, onSignOut, onClose, onSaved, status, notify, models, user, onUser, initialTab, onConnectorsChanged, onOpenChat, onUpdateInfo, onPendingChange }) {
   const [tab, setTabState] = useState(initialTab || (user.admin ? 'providers' : 'account'));
   // No celular: primeiro a lista de seções, depois a seção escolhida (como nos Ajustes do iPhone).
   const [showNav, setShowNav] = useState(!initialTab);
@@ -447,7 +449,7 @@ export default function SettingsModal({ onClose, onSaved, status, notify, models
           <div><h2>{current?.label || 'Configurações'}</h2><small>{current?.hint || ''}</small></div>
         </div>
         <div className="settings-body">
-          {tab === 'account' ? <AccountPanel user={user} notify={notify} onUser={onUser} /> : tab === 'personalize' ? <PersonalizePanel notify={notify} /> : tab === 'accounts' ? <MyAccountsPanel user={user} notify={notify} onChanged={onSaved} ChatGPTAccount={ChatGPTAccount} /> : tab === 'tokens' ? <TokenSaverPanel notify={notify} onChanged={onSaved} /> : tab === 'models' ? <ModelsPanel user={user} models={models} status={status} notify={notify} onChanged={onSaved} /> : tab === 'users' ? <UsersPanel me={user} notify={notify} onPendingChange={onPendingChange} /> : tab === 'usage' ? <UsagePanel user={user} notify={notify} /> : tab === 'schedules' ? <SchedulesPanel models={models} notify={notify} onOpenChat={onOpenChat} /> : tab === 'connectors' ? <ConnectorsPanel notify={notify} onChanged={onConnectorsChanged} /> : tab === 'errors' ? <ErrorLogPanel notify={notify} /> : !settings ? <div className="settings-loading"><LoaderCircle size={18} className="spin" /> Carregando…</div> : tab === 'providers' ? (
+          {tab === 'account' ? <AccountPanel user={user} notify={notify} onUser={onUser} accounts={accounts} onSwitchAccount={onSwitchAccount} onAddAccount={onAddAccount} onRemoveAccount={onRemoveAccount} onSignOut={onSignOut} /> : tab === 'personalize' ? <PersonalizePanel notify={notify} /> : tab === 'accounts' ? <MyAccountsPanel user={user} notify={notify} onChanged={onSaved} ChatGPTAccount={ChatGPTAccount} /> : tab === 'tokens' ? <TokenSaverPanel notify={notify} onChanged={onSaved} /> : tab === 'models' ? <ModelsPanel user={user} models={models} status={status} notify={notify} onChanged={onSaved} /> : tab === 'defaults' ? <DefaultsPanel notify={notify} onChanged={onSaved} /> : tab === 'users' ? <UsersPanel me={user} notify={notify} onPendingChange={onPendingChange} /> : tab === 'usage' ? <UsagePanel user={user} notify={notify} /> : tab === 'schedules' ? <SchedulesPanel models={models} notify={notify} onOpenChat={onOpenChat} /> : tab === 'connectors' ? <ConnectorsPanel notify={notify} onChanged={onConnectorsChanged} /> : tab === 'errors' ? <ErrorLogPanel notify={notify} /> : !settings ? <div className="settings-loading"><LoaderCircle size={18} className="spin" /> Carregando…</div> : tab === 'providers' ? (
             <>
               <div className={`apis-file-banner ${settings.apisFileFound ? 'ok' : 'err'}`}>
                 {settings.apisFileFound ? <Check size={14} /> : <AlertCircle size={14} />}

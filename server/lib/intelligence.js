@@ -164,18 +164,28 @@ export function withIntel(models, providers, settings = getSettings()) {
 }
 
 // ---------- Modelo Automático ----------
+function rawAuto(owner) {
+  try { const raw = JSON.parse(getMeta(`auto-model:${owner}`) || '{}'); return raw && typeof raw === 'object' ? raw : {}; } catch { return {}; }
+}
+/** Configuração do Automático do usuário; a estratégia que ele não escolheu segue o padrão do administrador. */
 export function getAutoConfig(owner) {
-  try { return { strategy: 'value', order: [], backups: [], ...JSON.parse(getMeta(`auto-model:${owner}`) || '{}') }; } catch { return { strategy: 'value', order: [], backups: [] }; }
+  const raw = rawAuto(owner);
+  const fallback = getSettings().userDefaults?.autoStrategy;
+  return {
+    strategy: STRATEGIES[raw.strategy] ? raw.strategy : (STRATEGIES[fallback] ? fallback : 'value'),
+    order: Array.isArray(raw.order) ? raw.order : [],
+    backups: cleanBackups(raw.backups),
+    ownStrategy: Boolean(STRATEGIES[raw.strategy])
+  };
 }
 export function setAutoConfig(owner, patch) {
-  const current = getAutoConfig(owner);
-  const next = {
-    strategy: STRATEGIES[patch.strategy] ? patch.strategy : current.strategy,
-    order: Array.isArray(patch.order) ? [...new Set(patch.order.map(String).filter(k => /^[^:]+::.+/.test(k) && !k.startsWith('auto::')))].slice(0, 50) : current.order,
-    backups: Array.isArray(patch.backups) ? cleanBackups(patch.backups) : cleanBackups(current.backups)
-  };
+  const next = { ...rawAuto(owner) };
+  if (STRATEGIES[patch.strategy]) next.strategy = patch.strategy;
+  if (patch.strategy === '') delete next.strategy;
+  if (Array.isArray(patch.order)) next.order = [...new Set(patch.order.map(String).filter(k => /^[^:]+::.+/.test(k) && !k.startsWith('auto::')))].slice(0, 50);
+  if (Array.isArray(patch.backups)) next.backups = cleanBackups(patch.backups);
   setMeta(`auto-model:${owner}`, JSON.stringify(next));
-  return next;
+  return getAutoConfig(owner);
 }
 
 /**

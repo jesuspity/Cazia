@@ -1,5 +1,13 @@
 # Histórico de versões
 
+## 6.4.0 — Várias contas, padrões do administrador e configurações compactas
+
+- **Autonomia do Agente começa em Automático** para todos. Quem escolher outra continua com a sua escolha.
+- **Padrões dos usuários** (Configurações → Sistema, só administrador): autonomia do Agente, tema, estratégia do Automático e economia de tokens para quem ainda não escolheu. Cada usuário muda o que quiser; em Economia de tokens há “Voltar ao padrão”.
+- **Várias contas no mesmo aparelho:** o menu da foto, no canto inferior esquerdo, lista as outras contas para trocar com um clique (sem digitar a senha) e tem “Adicionar outra conta”. Sair da conta passa para a próxima, ou volta ao login se não houver outra.
+- **Minha conta** mostra e permite editar nome e **e-mail**, mostra usuário e permissões, lista as contas do aparelho e tem “Adicionar outra conta” e “Sair desta conta”.
+- **Configurações mais compactas:** menu lateral mais estreito, só com os nomes, e menos espaço entre os blocos.
+
 ## 6.3.0 — Modelos de reserva e falhas
 
 - **Modelos de reserva:** se o modelo escolhido não responde (limite de uso, sem saldo, fora do ar ou resposta vazia), a Cazia passa sozinha para a 1ª, 2ª e 3ª reserva. Cada usuário define as suas em Configurações → Automático e inteligência; sem escolher, vale o **padrão do administrador** (definido na mesma tela). A resposta mostra “Reserva →”. No modo **Automático** a troca já existia e agora também cobre resposta vazia e pula provedores em que o usuário atingiu o limite.

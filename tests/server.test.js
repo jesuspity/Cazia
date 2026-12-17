@@ -266,6 +266,33 @@ test('modelo de reserva: passa para o próximo quando o escolhido atinge o limit
   assert.equal(empty.autoTried[0].error, 'O modelo não retornou conteúdo.');
 });
 
+test('padrões do administrador valem para todos e cada usuário pode mudar o seu', async () => {
+  assert.equal((await ana('PUT', '/user-defaults', { autonomy: 'plan' })).status, 403);
+  const saved = (await admin('PUT', '/user-defaults', { autonomy: 'ask', theme: 'dark', tokenSaver: { concise: true, nada: true } })).body.defaults;
+  assert.equal(saved.autonomy, 'ask');
+  assert.equal(saved.tokenSaver.concise, true);
+  assert.equal('nada' in saved.tokenSaver, false);
+  // Quem nunca mexeu recebe o padrão; o status também o informa à interface.
+  assert.equal((await bia('GET', '/token-saver')).body.config.concise, true);
+  assert.equal((await bia('GET', '/status')).body.userDefaults.theme, 'dark');
+  // A escolha própria vale sobre o padrão e "voltar ao padrão" a descarta.
+  assert.equal((await bia('PUT', '/token-saver', { concise: false })).body.config.concise, false);
+  assert.deepEqual((await bia('GET', '/token-saver')).body.own, ['concise']);
+  assert.equal((await ana('GET', '/token-saver')).body.config.concise, true);
+  assert.equal((await bia('PUT', '/token-saver', { reset: true })).body.config.concise, true);
+  await admin('PUT', '/user-defaults', { autonomy: 'auto', theme: 'light', tokenSaver: { concise: false } });
+});
+
+test('minha conta: o usuário muda nome e e-mail, e o e-mail não pode repetir', async () => {
+  const ok = await ana('PUT', '/me/profile', { name: 'Ana Souza', email: 'Ana@Exemplo.com' });
+  assert.equal(ok.status, 200);
+  assert.equal(ok.body.user.name, 'Ana Souza');
+  assert.equal(ok.body.user.email, 'ana@exemplo.com');
+  assert.equal((await bia('PUT', '/me/profile', { email: 'ana@exemplo.com' })).status, 409);
+  assert.equal((await bia('PUT', '/me/profile', { email: 'isto-nao-e-email' })).status, 400);
+  assert.equal((await ana('GET', '/auth/me')).body.user.email, 'ana@exemplo.com');
+});
+
 test('só administradores gerenciam usuários; o admin cria e a pessoa entra', async () => {
   assert.equal((await ana('GET', '/users')).status, 403);
   assert.equal((await ana('POST', '/users', { username: 'x1', password: '123456' })).status, 403);

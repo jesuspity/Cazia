@@ -31,7 +31,7 @@ import { ArtifactContext } from './ArtifactContext.js';
 import { extractArtifacts, scanArtifacts } from './artifacts.js';
 import { TagsDialog, MoveDialog } from './ChatPropsModal.jsx';
 import { DownloadMenu, Reasoning, storage, store } from './common.jsx';
-import { api, getServer, setToken, IS_HOSTED, OfflineError, AuthError, streamPost } from './api.js';
+import { api, apiUrl, getServer, getToken, setToken, getAccounts, rememberAccount, forgetAccount, IS_HOSTED, OfflineError, AuthError, streamPost } from './api.js';
 
 const EMPTY_VIEW = { mode: 'all', projectId: '', tag: '' };
 
@@ -65,8 +65,9 @@ export default function App() {
   const [unseen, setUnseen] = useState(() => new Set()); // respostas que terminaram com a conversa fechada
   const streaming = runs[activeId] || null;
   const [mode, setMode] = useState('chat');
-  const [autonomy, setAutonomyState] = useState(() => { try { return localStorage.getItem('casa-gpt-autonomy') || 'ask'; } catch { return 'ask'; } });
-  const setAutonomy = value => { setAutonomyState(value); try { localStorage.setItem('casa-gpt-autonomy', value); } catch { /* sem armazenamento */ } };
+  // Autonomia do Agente: a escolha da própria pessoa vale; sem escolha, o padrão do administrador (Automático).
+  const [autonomy, setAutonomyState] = useState(() => storage('casa-gpt-autonomy-v2', '') || 'auto');
+  const setAutonomy = value => { setAutonomyState(value); store('casa-gpt-autonomy-v2', value); };
   const [workspaceOpen, setWorkspaceOpen] = useState(false);
   const [artifactId, setArtifactId] = useState(null);
   // Arquivo aberto no visualizador (Saída, Referência ou anexo), como um artefato.
@@ -79,7 +80,8 @@ export default function App() {
   useEffect(() => { setViewFile(null); }, [activeId]);
   const [artifactEdits, setArtifactEdits] = useState({});
   const [filesVersion, setFilesVersion] = useState(0);
-  const [theme, setTheme] = useState(() => storage('cazia-theme', 'light'));
+  const [theme, setThemeState] = useState(() => storage('cazia-theme-own', '') || 'light');
+  const setTheme = value => setThemeState(prev => { const next = typeof value === 'function' ? value(prev) : value; store('cazia-theme-own', next); return next; });
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [paletteOpen, setPaletteOpen] = useState(false);
@@ -125,6 +127,10 @@ export default function App() {
   const [offline, setOffline] = useState(null);
   const [user, setUser] = useState(null);
   const [needLogin, setNeedLogin] = useState(false);
+  const [accounts, setAccounts] = useState(() => getAccounts());
+  const [addingAccount, setAddingAccount] = useState(false);
+  const userRef = useRef(null);
+  const switchingRef = useRef('');
   const [loginMessage, setLoginMessage] = useState('');
 
   // Artefatos da conversa (versões da IA + edições do usuário) e o que está sendo escrito agora.
@@ -176,8 +182,14 @@ export default function App() {
 
   useEffect(() => {
     document.documentElement.dataset.theme = theme;
-    store('cazia-theme', theme);
   }, [theme]);
+
+  useEffect(() => {
+    const defaults = status.userDefaults;
+    if (!defaults) return;
+    if (!storage('casa-gpt-autonomy-v2', '')) setAutonomyState(defaults.autonomy);
+    if (!storage('cazia-theme-own', '')) setThemeState(defaults.theme);
+  }, [status.userDefaults]);
 
   useEffect(() => { if (selectedModel) store('casa-gpt-model', selectedModel); }, [selectedModel]);
 
@@ -267,18 +279,56 @@ export default function App() {
 
   // Sessão expirada ou senha trocada: volta para o login.
   useEffect(() => {
-    const onLogout = () => { resetView(); setUser(null); setNeedLogin(true); setLoginMessage('Sua sessão terminou. Entre novamente.'); };
+    const onLogout = () => { const gone = userRef.current?.username || switchingRef.current; if (gone) setAccounts(forgetAccount(gone)); switchingRef.current = ''; setAddingAccount(false); resetView(); setUser(null); setNeedLogin(true); setLoginMessage('Sua sessão terminou. Entre novamente.'); };
     window.addEventListener('casa-gpt-logout', onLogout);
     return () => window.removeEventListener('casa-gpt-logout', onLogout);
   }, []);
 
+  // Guarda a sessão de cada conta que entrou neste aparelho, para trocar de usuário sem digitar a senha.
+  userRef.current = user;
+  useEffect(() => { if (user) setAccounts(rememberAccount(user, getToken())); }, [user?.username, user?.name, user?.admin, user?.avatar]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const confirmInterrupt = () => !runCount || window.confirm('Há respostas em andamento. Trocar de conta vai interrompê-las. Continuar?');
+  async function enterAccount(account) {
+    resetView();
+    setSettingsOpen(false);
+    setToken(account.token);
+    switchingRef.current = account.username;
+    setUser(null);
+    await connect();
+    switchingRef.current = '';
+  }
+  async function switchAccount(username) {
+    const target = getAccounts().find(a => a.username === username);
+    if (!target || target.username === user?.username || !confirmInterrupt()) return;
+    await enterAccount(target);
+  }
+  function addAccount() {
+    if (!confirmInterrupt()) return;
+    setSettingsOpen(false);
+    setAddingAccount(true);
+    setNeedLogin(true);
+  }
+  async function removeAccount(username) {
+    const target = getAccounts().find(a => a.username === username);
+    if (!target) return;
+    try { await fetch(apiUrl('/auth/logout'), { method: 'POST', headers: { Authorization: `Bearer ${target.token}` } }); } catch { /* sem conexão: só esquece */ }
+    setAccounts(forgetAccount(username));
+  }
+  // Sair da conta atual: se houver outra conta neste aparelho, passa para ela; senão volta ao login.
   async function signOut() {
+    if (!confirmInterrupt()) return;
+    const current = user?.username;
     try { await api('/auth/logout', { method: 'POST' }); } catch { /* ignore */ }
+    const rest = current ? forgetAccount(current) : getAccounts();
+    setAccounts(rest);
+    if (rest.length) return enterAccount(rest[0]);
     setToken('');
     resetView();
     setUser(null);
     setLoginMessage('');
     setNeedLogin(true);
+    return undefined;
   }
 
   function openSettings(tab = '') {
@@ -743,7 +793,7 @@ export default function App() {
 
   // "Executar plano": sai do modo Plano e pede ao Agente para seguir o plano aprovado.
   function runPlan() {
-    const next = autonomy === 'plan' ? 'ask' : autonomy;
+    const next = autonomy === 'plan' ? 'auto' : autonomy;
     setAutonomy(next);
     sendMessage('Aprovado. Execute o plano acima, passo a passo, e teste no final.', { includeComposer: false, autonomyOverride: next });
   }
@@ -836,7 +886,8 @@ export default function App() {
   if (offline) return <ConnectScreen error={offline} checking={status.loading} onRetry={connect} />;
   if (needLogin || !user) {
     if (!needLogin) return <div className="connect-screen"><div className="thinking-label"><span className="thinking-pulse" /> Conectando…</div></div>;
-    return <LoginScreen message={loginMessage} onLogin={me => { setLoginMessage(''); setUser(me); setNeedLogin(false); connect(); }} />;
+    return <LoginScreen message={loginMessage} adding={addingAccount} onCancel={addingAccount ? () => { setAddingAccount(false); setNeedLogin(false); } : undefined}
+      onLogin={me => { setLoginMessage(''); if (addingAccount) { resetView(); setAddingAccount(false); } setUser(me); setNeedLogin(false); connect(); }} />;
   }
 
   const paletteActions = [
@@ -870,7 +921,7 @@ export default function App() {
         chats={chats} runStates={runStates} unseenIds={unseen} tags={tags} projects={projects} view={view} onView={setView} query={query} onQuery={setQuery} activeId={activeId}
         onNewChat={newChat} onNewProjectChat={id => { newChat(id); setSidebarOpen?.(false); }} onOpenChat={openChat} onChatAction={chatAction} onNewProject={newProject} onEditProject={setProjectModal} onProjectAction={projectAction}
         onOpenSearch={() => { setSearchOpen(true); setSidebarOpen(false); }} onOpenArtifacts={() => { setArtifactsOpen(true); setSidebarOpen(false); }} onOpenSchedules={() => openSettings('schedules')} updateAvailable={Boolean(updateInfo?.available)} pendingRequests={pendingRequests}
-        onOpenSettings={openSettings} onOpenPersonalize={() => { openSettings('personalize'); setSidebarOpen(false); }} onOpenAccount={() => openSettings('account')} onSignOut={signOut} collapsed={sidebarCollapsed} onToggleCollapse={toggleSidebar} onOpenHelp={() => { setHelpOpen(true); setSidebarOpen(false); }} onOpenLibrary={() => setLibraryOpen('assistants')} library={library}
+        onOpenSettings={openSettings} onOpenPersonalize={() => { openSettings('personalize'); setSidebarOpen(false); }} onOpenAccount={() => openSettings('account')} onSignOut={signOut} accounts={accounts} onSwitchAccount={switchAccount} onAddAccount={addAccount} collapsed={sidebarCollapsed} onToggleCollapse={toggleSidebar} onOpenHelp={() => { setHelpOpen(true); setSidebarOpen(false); }} onOpenLibrary={() => setLibraryOpen('assistants')} library={library}
         onOpenNotebook={() => { setNotebookOpen(true); setArtifactId(null); setSidebarOpen(false); }} notebookActive={notebookOpen} />
 
       {searchOpen && <SearchModal chats={chats} projects={projects} onOpenChat={openChat} onClose={() => setSearchOpen(false)} />}
@@ -983,7 +1034,7 @@ export default function App() {
       {!notebookOpen && workspaceOpen && activeId && (
         <WorkspacePanel isAdmin={Boolean(user.admin)} chatId={activeId} version={filesVersion} refData={refData} onRefUpload={uploadRefFolder} onRefFiles={uploadRefFiles} onRefLocal={pickRefLocal} onRefClear={clearRefFolder} busy={sending && (mode === 'agent' || mode === 'work')} notify={notify} onClose={() => setWorkspaceOpen(false)} />
       )}
-      {settingsOpen && <SettingsModal initialTab={settingsTab} onUser={u => setUser(prev => ({ ...prev, ...u }))} status={status} models={status.models} user={user} notify={notify} onConnectorsChanged={refreshLibrary} onOpenChat={id => { setSettingsOpen(false); openChat(id); }} onClose={() => setSettingsOpen(false)} onSaved={() => refreshStatus(true)} onUpdateInfo={setUpdateInfo} onPendingChange={setPendingRequests} />}
+      {settingsOpen && <SettingsModal accounts={accounts} onSwitchAccount={switchAccount} onAddAccount={addAccount} onRemoveAccount={removeAccount} onSignOut={signOut} initialTab={settingsTab} onUser={u => setUser(prev => ({ ...prev, ...u }))} status={status} models={status.models} user={user} notify={notify} onConnectorsChanged={refreshLibrary} onOpenChat={id => { setSettingsOpen(false); openChat(id); }} onClose={() => setSettingsOpen(false)} onSaved={() => refreshStatus(true)} onUpdateInfo={setUpdateInfo} onPendingChange={setPendingRequests} />}
       {paletteOpen && (
         <Palette actions={paletteActions} projects={projects} models={status.models} chats={chats} onOpenChat={openChat}
           onOpenProject={openProject} onUseModel={m => { setSelectedModel(m.key); notify(`Modelo: ${m.name}`); }} onClose={() => setPaletteOpen(false)} />

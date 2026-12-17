@@ -78,6 +78,7 @@ function defaultSettings() {
     defaultModel: '',
     favorites: [],
     defaultBackups: [],
+    userDefaults: {},
     allowedOrigins: [],
     remoteAccess: false,
     agentCommands: true,
