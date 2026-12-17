@@ -2021,7 +2021,7 @@ app.get('/api/browser/models', wrap(async (req, res) => {
   const all = await listAllModels({});
   const usable = withIntel(all.models.filter(m => browserAllowed(req.user, m.providerID)), all.providers, getSettings());
   const models = rankModels(usable, getAutoConfig(req.user.username).strategy, { order: getAutoConfig(req.user.username).order, health: healthMap(), quota: recentQuota() });
-  res.json({ models: models.map(m => ({ key: m.key, name: m.name, providerName: m.providerName, vision: Boolean(m.vision), index: m.intel?.index ?? null })), defaultModel: models[0]?.key || '' });
+  res.json({ models: models.map(m => ({ key: m.key, name: m.name, providerName: m.providerName, vision: Boolean(m.vision), index: m.intel?.index ?? null, effort: m.effort?.levels?.length ? { levels: m.effort.levels, default: m.effort.default || '' } : null })), defaultModel: models[0]?.key || '' });
 }));
 app.post('/api/browser/step', wrap(async (req, res) => {
   if (!req.user.agent) return res.status(403).json({ error: 'Seu usuário não tem o modo Agente liberado (peça ao administrador em Configurações → Usuários).' });

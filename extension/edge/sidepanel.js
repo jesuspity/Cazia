@@ -18,6 +18,7 @@ const TOOL_LABEL = {
 };
 
 // ---------- Utilidades ----------
+const EFFORT_LABEL = { none: 'Sem raciocínio', minimal: 'Mínimo', low: 'Baixo', medium: 'Médio', high: 'Alto', xhigh: 'Muito alto', max: 'Máximo', ultra: 'Ultra' };
 const esc = text => String(text).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 
 /** Markdown mínimo e seguro: tudo é escapado antes; só links http(s) viram links. */
@@ -142,7 +143,7 @@ async function runTurn(first) {
     let text = '';
     let result;
     try {
-      result = await step(state.config, { messages: prepareMessages(), model: state.config.model, first: first && n === 0 }, {
+      result = await step(state.config, { messages: prepareMessages(), model: state.config.model, effort: currentEffort(), first: first && n === 0 }, {
         signal: state.abort.signal,
         onText: delta => { text += delta; live.innerHTML = markdown(text); scrollDown(); },
         onStatus: status => notice(status)
@@ -288,7 +289,22 @@ async function loadModels() {
     bubble('error', error.message, true);
   }
 }
+/** Esforço escolhido para o modelo atual (só vale se o modelo aceitar o nível). */
+function currentEffort() {
+  const levels = state.models.find(m => m.key === state.config.model)?.effort?.levels;
+  const saved = state.config.efforts?.[state.config.model];
+  return levels?.includes(saved) ? saved : '';
+}
+function renderEffort() {
+  const select = $('effort');
+  const info = state.models.find(m => m.key === state.config.model)?.effort;
+  select.hidden = !info?.levels?.length;
+  if (select.hidden) return;
+  select.innerHTML = `<option value="">${info.default ? `Esforço: padrão (${EFFORT_LABEL[info.default] || info.default})` : 'Esforço: padrão do modelo'}</option>` + info.levels.map(l => `<option value="${l}">Esforço: ${EFFORT_LABEL[l] || l}</option>`).join('');
+  select.value = currentEffort();
+}
 function updateVision() {
+  renderEffort();
   const picked = state.models.find(m => m.key === state.config.model);
   state.vision = picked ? picked.vision : state.models.some(m => m.vision);
 }
@@ -342,6 +358,10 @@ $('file').addEventListener('change', event => {
   renderChips();
 });
 $('model').addEventListener('change', async event => { state.config.model = event.target.value; await setConfig({ model: state.config.model }); updateVision(); });
+$('effort').addEventListener('change', async event => {
+  state.config.efforts = { ...state.config.efforts, [state.config.model]: event.target.value };
+  await setConfig({ efforts: state.config.efforts });
+});
 $('mode').addEventListener('change', async event => { state.config.mode = event.target.value; await setConfig({ mode: state.config.mode }); });
 $('btn-settings').addEventListener('click', () => { if (views.settings.hidden) { renderSettings(); show('settings'); } else show(state.cameFrom); });
 $('btn-back').addEventListener('click', () => show(state.cameFrom === 'settings' ? 'chat' : state.cameFrom));

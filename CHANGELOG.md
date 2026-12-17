@@ -1,5 +1,9 @@
 # Histórico de versões
 
+## 6.5.3 — Esforço de raciocínio na extensão do Edge
+
+- Seletor de **Esforço** ao lado do modelo no painel da extensão (só aparece nos modelos que aceitam; fica salvo por modelo). `GET /api/browser/models` devolve os níveis.
+
 ## 6.5.2 — Correção: ChatGPT na extensão não usava as ferramentas
 
 - O prompt-base do ChatGPT mandava “responder só com texto”, o que anulava as ferramentas do navegador (a resposta era “não consigo ver o site”). Agora a extensão usa um prompt próprio.

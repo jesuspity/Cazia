@@ -1,5 +1,5 @@
 // Conversa com o programa Cazia (login, lista de modelos e um passo do agente por vez).
-const DEFAULTS = { server: 'http://127.0.0.1:3210', token: '', user: null, model: '', mode: 'ask', maxSteps: 25, sites: [] };
+const DEFAULTS = { server: 'http://127.0.0.1:3210', token: '', user: null, model: '', efforts: {}, mode: 'ask', maxSteps: 25, sites: [] };
 
 export async function getConfig() {
   const stored = await chrome.storage.local.get(Object.keys(DEFAULTS));
@@ -53,8 +53,8 @@ export async function listModels(config) {
 }
 
 /** Um passo do agente: manda a conversa e recebe o texto (em tempo real) e as chamadas de ferramenta. */
-export async function step(config, { messages, model, first = false }, { signal, onText, onStatus } = {}) {
-  const response = await request(config, '/browser/step', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ messages, model, first }), signal });
+export async function step(config, { messages, model, effort = '', first = false }, { signal, onText, onStatus } = {}) {
+  const response = await request(config, '/browser/step', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ messages, model, effort, first }), signal });
   if (!response.ok) {
     const data = await response.json().catch(() => ({}));
     throw new Error(data.error || `Erro ${response.status}`);
