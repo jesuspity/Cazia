@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
   Archive, ArchiveRestore, Brain, CalendarClock, Check, ChevronDown, ChevronRight, Folder, FolderOpen, Download, FolderKanban, LogOut, MessageSquare, Moon, MoreHorizontal, Pencil, Pin, PinOff,
-  Plus, Search, Settings2, Shapes, Sun, Tag, Trash2, Wand2, X, PanelLeftClose, PanelLeftOpen, HelpCircle, UserRound
+  Plus, Search, Settings2, Shapes, Sun, Tag, Trash2, Wand2, X, PanelLeftClose, PanelLeftOpen, HelpCircle, UserRound, NotebookPen
 } from 'lucide-react';
 import { fileUrl, groupChats, IS_HOSTED, getServer } from './api.js';
 import { Avatar } from './common.jsx';
@@ -12,7 +12,7 @@ export const MOD = isMac ? '⌘' : 'Ctrl';
 export default function Sidebar({
   open, onClose, version, user, theme, onToggleTheme, status, enabledProviders,
   chats, tags, projects, view, onView, query, onQuery, activeId,
-  onNewChat, onNewProjectChat, onOpenChat, onChatAction, onNewProject, onEditProject, onProjectAction, onOpenSettings, onOpenPersonalize, onOpenAccount, onSignOut, onOpenLibrary, library,
+  onNewChat, onNewProjectChat, onOpenChat, onChatAction, onNewProject, onEditProject, onProjectAction, onOpenSettings, onOpenPersonalize, onOpenAccount, onSignOut, onOpenLibrary, library, onOpenNotebook, notebookActive,
   onOpenSearch, onOpenArtifacts, onOpenSchedules, updateAvailable = false, pendingRequests = 0,
   collapsed = false, onToggleCollapse, onOpenHelp
 }) {
@@ -190,6 +190,7 @@ export default function Sidebar({
         </button>
         <button className="icon-button" onClick={() => onNewChat()} title={`Nova conversa (${MOD} ⇧ O)`} aria-label="Nova conversa"><Plus size={19} /></button>
         <button className="icon-button" onClick={onOpenSearch} title="Procurar conversas" aria-label="Procurar"><Search size={18} /></button>
+        <button className={`icon-button ${notebookActive ? 'active' : ''}`} onClick={onOpenNotebook} title="Notebook: estude e crie a partir das suas fontes" aria-label="Notebook"><NotebookPen size={18} /></button>
         <button className="icon-button" onClick={onOpenArtifacts} title="Artefatos" aria-label="Artefatos"><Shapes size={18} /></button>
         <button className="icon-button" onClick={onOpenSchedules} title="Agendamentos" aria-label="Agendamentos"><CalendarClock size={18} /></button>
         <button className="icon-button" onClick={onOpenLibrary} title="Assistentes e skills" aria-label="Assistentes e skills"><Wand2 size={18} /></button>
@@ -219,6 +220,7 @@ export default function Sidebar({
       <nav className="side-nav" aria-label="Atalhos">
         <button className="side-nav-item primary" onClick={() => onNewChat()}><Plus size={17} /><span>Nova conversa</span><kbd>{MOD} ⇧ O</kbd></button>
         <button className="side-nav-item" onClick={onOpenSearch}><Search size={16} /><span>Procurar</span></button>
+        <button className={`side-nav-item ${notebookActive ? 'active' : ''}`} onClick={onOpenNotebook} title="Estude e crie a partir das suas fontes (como o NotebookLM)"><NotebookPen size={16} /><span>Notebook</span></button>
         <button className="side-nav-item" onClick={onOpenArtifacts}><Shapes size={16} /><span>Artefatos</span></button>
         <button className="side-nav-item" onClick={onOpenSchedules}><CalendarClock size={16} /><span>Agendamentos</span></button>
         <button className="side-nav-item" onClick={onOpenLibrary}><Wand2 size={16} /><span>Assistentes e skills</span><em>{(library?.assistants?.length || 0) + (library?.skills?.length || 0) || ''}</em></button>

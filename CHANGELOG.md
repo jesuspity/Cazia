@@ -1,5 +1,19 @@
 # Histórico de versões
 
+## 6.0.0 — Notebook (estilo NotebookLM), artefatos com identidade profissional e pasta renovada
+
+- **Notebook** (novo item no menu à esquerda): junte PDFs (inclusive digitalizados), Word, Excel, PowerPoint, imagens, links e textos colados. Três painéis: **Fontes**, **Conversa** e **Estúdio** (abas no celular).
+  - A **Conversa** responde só com base nas fontes marcadas, com **citações numeradas**: passe o mouse (ou toque) num número para ver o trecho exato da fonte. Respostas podem virar fonte ("Salvar como fonte").
+  - **Visão geral** automática: título, resumo das fontes e perguntas sugeridas.
+  - **Estúdio**: Resumo em áudio, Mapa mental, Infográfico, Apresentação, Resumo executivo, Guia de estudo, Perguntas frequentes, Linha do tempo, Questionário e Cartões de estudo. O lápis em cada botão permite dizer o foco e escolher as cores; os materiais abrem no painel de artefatos (editar, temas e baixar em Word, PowerPoint, PDF…).
+  - **Resumo em áudio** com dois apresentadores (Ana e Bruno), nos formatos conversa aprofundada, resumo rápido, debate ou análise crítica, e três durações. Usa as vozes neurais do Google Gemini; se a cota acabar, passa para a voz por API ou as vozes do Mac; sem nenhuma, o navegador lê o roteiro. Player com transcrição acompanhando a fala e botão para baixar o áudio (WAV).
+  - Se o modelo recusar por tamanho (planos gratuitos com limite por minuto), tenta de novo com menos texto das fontes.
+- **Páginas HTML criadas pela IA viram artefato**: quando uma resposta salva um `.html` na pasta da conversa (Executar código, Trabalho ou Agente), ele aparece como cartão e **abre no painel ao terminar a resposta**.
+- **Artefatos com visual profissional**: documentos com capa em faixa colorida, subtítulo, títulos com fio, tabelas arredondadas e, no PDF, rodapé com o título e "Página X de Y"; apresentações com capa ilustrada, fio de destaque nos títulos e rodapé com título e número do slide (também no PowerPoint); diagramas Mermaid nas cores do tema escolhido.
+- **Painel de artefatos**: arraste a borda esquerda para mudar a largura (duplo clique volta ao padrão); páginas HTML com prévia em **computador, tablet e celular** e botão para abrir numa aba nova.
+- **Pasta da conversa renovada**: ícones coloridos por tipo, miniaturas das imagens, tipo, tamanho e data de cada arquivo, busca e exibição em **lista ou grade** (a grade mostra os mais recentes primeiro).
+- **Topo sem sobreposição**: modelo e título à esquerda, modos no centro e botões à direita, em colunas; com o painel aberto o topo se compacta (só ícones). As descrições dos modos saíram da tela e aparecem só ao passar o mouse.
+
 ## 5.18.0 — Executar código também no Linux (VPS), JavaScript, botão Executar e QR code do ChatGPT
 
 - **Executar código no Linux**: isolamento com o **bubblewrap**. O programa só vê `/usr`, a pasta da conversa e um `/tmp` vazio; não vê `/home`, a Cazia, `apis.json`, `users.json`, `data/` nem `~/.ssh`; roda sem rede e não pode criar outro isolamento. Vale para o botão Código e para os comandos do Agente. No Ubuntu 24.04 precisa de um perfil do AppArmor (veja o README).

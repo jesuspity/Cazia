@@ -25,6 +25,7 @@ import HelpModal from './HelpModal.jsx';
 import ApplyDialog from './ApplyDialog.jsx';
 import LibraryModal from './LibraryModal.jsx';
 import ArtifactPanel from './ArtifactPanel.jsx';
+import Notebooks from './Notebook.jsx';
 import FileViewer from './FileViewer.jsx';
 import { ArtifactContext } from './ArtifactContext.js';
 import { extractArtifacts, scanArtifacts } from './artifacts.js';
@@ -81,6 +82,17 @@ export default function App() {
   const [updateInfo, setUpdateInfo] = useState(null);
   const [pendingRequests, setPendingRequests] = useState(0);
   const [artifactsOpen, setArtifactsOpen] = useState(false);
+  const [notebookOpen, setNotebookOpen] = useState(() => { try { return sessionStorage.getItem('casa-notebook-mode') === '1'; } catch { return false; } });
+  useEffect(() => { try { sessionStorage.setItem('casa-notebook-mode', notebookOpen ? '1' : ''); } catch { /* ignore */ } }, [notebookOpen]);
+  // Largura da coluna da conversa (muda com o painel de artefatos/pasta): o topo se compacta para nada se sobrepor.
+  const [mainWidth, setMainWidth] = useState(0);
+  const observerRef = useRef(null);
+  const mainRef = useCallback(el => {
+    observerRef.current?.disconnect();
+    if (!el || typeof ResizeObserver === 'undefined') return;
+    observerRef.current = new ResizeObserver(([entry]) => setMainWidth(Math.round(entry.contentRect.width)));
+    observerRef.current.observe(el);
+  }, []);
   const [helpOpen, setHelpOpen] = useState(false);
   const [applyFor, setApplyFor] = useState(null);
   const [settingsTab, setSettingsTab] = useState('');
@@ -445,6 +457,7 @@ export default function App() {
 
   function newChat(forProject) {
     if (sending) { notify('Aguarde a resposta atual terminar (ou interrompa).'); return false; }
+    setNotebookOpen(false);
     setActiveId(null);
     setActiveMeta({ title: '', projectId: typeof forProject === 'string' ? forProject : '', assistantId: '' });
     setMessages([]);
@@ -492,6 +505,7 @@ export default function App() {
 
   async function openChat(id, { artifact } = {}) {
     if (sending) { notify('Aguarde a resposta atual terminar (ou interrompa).'); return; }
+    setNotebookOpen(false);
     setSidebarOpen(false);
     setEditing(null);
     try {
@@ -597,7 +611,7 @@ export default function App() {
     } else if (finalMessage) {
       setMessages(prev => [...prev, finalMessage]);
       if (finalMessage.error) notify(finalMessage.error);
-      const made = scanArtifacts(finalMessage.text || '').filter(a => a.hasContent);
+      const made = [...scanArtifacts(finalMessage.text || '').filter(a => a.hasContent), ...(finalMessage.fileArtifacts || [])];
       if (made.length) setArtifactId(made[made.length - 1].id);
     }
     abortRef.current = null;
@@ -821,26 +835,31 @@ export default function App() {
         chats={chats} tags={tags} projects={projects} view={view} onView={setView} query={query} onQuery={setQuery} activeId={activeId}
         onNewChat={newChat} onNewProjectChat={id => { newChat(id); setSidebarOpen?.(false); }} onOpenChat={openChat} onChatAction={chatAction} onNewProject={newProject} onEditProject={setProjectModal} onProjectAction={projectAction}
         onOpenSearch={() => { setSearchOpen(true); setSidebarOpen(false); }} onOpenArtifacts={() => { setArtifactsOpen(true); setSidebarOpen(false); }} onOpenSchedules={() => openSettings('schedules')} updateAvailable={Boolean(updateInfo?.available)} pendingRequests={pendingRequests}
-        onOpenSettings={openSettings} onOpenPersonalize={() => { openSettings('personalize'); setSidebarOpen(false); }} onOpenAccount={() => openSettings('account')} onSignOut={signOut} collapsed={sidebarCollapsed} onToggleCollapse={toggleSidebar} onOpenHelp={() => { setHelpOpen(true); setSidebarOpen(false); }} onOpenLibrary={() => setLibraryOpen('assistants')} library={library} />
+        onOpenSettings={openSettings} onOpenPersonalize={() => { openSettings('personalize'); setSidebarOpen(false); }} onOpenAccount={() => openSettings('account')} onSignOut={signOut} collapsed={sidebarCollapsed} onToggleCollapse={toggleSidebar} onOpenHelp={() => { setHelpOpen(true); setSidebarOpen(false); }} onOpenLibrary={() => setLibraryOpen('assistants')} library={library}
+        onOpenNotebook={() => { if (sending) { notify('Aguarde a resposta atual terminar (ou interrompa).'); return; } setNotebookOpen(true); setArtifactId(null); setSidebarOpen(false); }} notebookActive={notebookOpen} />
 
       {searchOpen && <SearchModal chats={chats} projects={projects} onOpenChat={openChat} onClose={() => setSearchOpen(false)} />}
       {artifactsOpen && <ArtifactsModal onOpenArtifact={(chatId, id) => openChat(chatId, { artifact: id })} onClose={() => setArtifactsOpen(false)} />}
       {sidebarOpen && <button className="sidebar-scrim" onClick={() => setSidebarOpen(false)} aria-label="Fechar menu" />}
 
-      <main className="main-panel">
-        <header className="topbar">
+      {notebookOpen ? (
+        <Notebooks status={status} selectedModel={selectedModel} favorites={favorites} onToggleFavorite={toggleFavorite} onRefresh={() => refreshStatus(true)}
+          onOpenSettings={tab => openSettings(tab)} user={user} notify={notify} onOpenMenu={() => setSidebarOpen(true)} />
+      ) : (
+      <main className="main-panel" ref={mainRef}>
+        <header className={`topbar ${mainWidth && mainWidth < 980 ? 'narrow' : ''} ${mainWidth && mainWidth < 760 ? 'tight' : ''}`}>
           <div className="topbar-left">
             <button className="icon-button mobile-menu" onClick={() => setSidebarOpen(true)} aria-label="Abrir menu"><Menu size={19} /></button>
             <div className="mobile-brand"><span className="brand-mark small-mark"><img src="./favicon.svg" alt="" width="26" height="26" /></span></div>
-            <div className="topbar-mode"><ModeSwitch mode={mode} onChange={changeMode} allowAgent={user.agent} allowWork={user.work} disabled={sending} /></div>
             <ModelPicker status={status} selected={selectedModel} onSelect={setSelectedModel} favorites={favorites} canTest={user.admin}
               onToggleFavorite={toggleFavorite} onRefresh={() => refreshStatus(true)} onOpenSettings={tab => openSettings(tab)} />
+            <div className="topbar-title">
+              {activeAssistant && <button className="project-chip assistant-chip" onClick={() => setLibraryOpen('assistants')} title="Assistente desta conversa"><Wand2 size={12} />{activeAssistant.name}</button>}
+              {activeProject && <button className="project-chip" onClick={() => setProjectModal(activeProject)} title="Instruções e arquivos do projeto"><span className={`project-dot ${activeProject.color || ''}`} />{activeProject.name}</button>}
+              <span className="topbar-title-text">{activeMeta?.title || (activeId ? 'Conversa' : '')}</span>
+            </div>
           </div>
-          <div className="topbar-title">
-            {activeAssistant && <button className="project-chip assistant-chip" onClick={() => setLibraryOpen('assistants')} title="Assistente desta conversa"><Wand2 size={12} />{activeAssistant.name}</button>}
-            {activeProject && <button className="project-chip" onClick={() => setProjectModal(activeProject)} title="Instruções e arquivos do projeto"><span className={`project-dot ${activeProject.color || ''}`} />{activeProject.name}</button>}
-            <span className="topbar-title-text">{activeMeta?.title || (activeId ? 'Conversa' : '')}</span>
-          </div>
+          <div className="topbar-mode"><ModeSwitch mode={mode} onChange={changeMode} allowAgent={user.agent} allowWork={user.work} disabled={sending} /></div>
           <div className="topbar-right">
             <button className="icon-button desktop-only" onClick={() => setHelpOpen(true)} title={`Ajuda: modos e ferramentas (${MOD} /)`} aria-label="Ajuda"><HelpCircle size={17} /></button>
             <button className="icon-button desktop-only" onClick={() => setPaletteOpen(true)} title={`Paleta de comandos (${MOD} K)`}><Command size={16} /></button>
@@ -919,13 +938,14 @@ export default function App() {
           dictationInterim={dictationInterim} setDictationInterim={setDictationInterim} voiceRef={voiceRef} notify={notify}
           onSend={sendMessage} onStop={stop} textareaRef={textareaRef} />
       </main>
+      )}
 
-      {viewFile && !artifactId && <FileViewer file={viewFile} onClose={() => setViewFile(null)} />}
-      {artifactId && panelArtifacts.length > 0 && (
+      {!notebookOpen && viewFile && !artifactId && <FileViewer file={viewFile} onClose={() => setViewFile(null)} />}
+      {!notebookOpen && artifactId && panelArtifacts.length > 0 && (
         <ArtifactPanel artifacts={panelArtifacts} activeId={artifactId} live={liveArtifact} sending={sending}
           onSelect={setArtifactId} onClose={() => setArtifactId(null)} onSaveEdit={saveArtifactEdit} notify={notify} />
       )}
-      {workspaceOpen && activeId && (
+      {!notebookOpen && workspaceOpen && activeId && (
         <WorkspacePanel isAdmin={Boolean(user.admin)} chatId={activeId} version={filesVersion} refData={refData} onRefUpload={uploadRefFolder} onRefFiles={uploadRefFiles} onRefLocal={pickRefLocal} onRefClear={clearRefFolder} busy={sending && (mode === 'agent' || mode === 'work')} notify={notify} onClose={() => setWorkspaceOpen(false)} />
       )}
       {settingsOpen && <SettingsModal initialTab={settingsTab} onUser={u => setUser(prev => ({ ...prev, ...u }))} status={status} models={status.models} user={user} notify={notify} onConnectorsChanged={refreshLibrary} onOpenChat={id => { setSettingsOpen(false); openChat(id); }} onClose={() => setSettingsOpen(false)} onSaved={() => refreshStatus(true)} onUpdateInfo={setUpdateInfo} onPendingChange={setPendingRequests} />}

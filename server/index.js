@@ -11,7 +11,7 @@ import { withIntel, autoModels, rankModels, getAutoConfig, setAutoConfig, intelS
 import { normalizeEffort } from './lib/effort.js';
 import { WEB_PROMPT } from './lib/web.js';
 import { FORMAT_PROMPT } from './lib/formatPrompt.js';
-import { sanitizeEdits, userEditNotes, extractArtifacts, ARTIFACT_TYPES } from '../src/artifacts.js';
+import { sanitizeEdits, userEditNotes, extractArtifacts, scanArtifacts, ARTIFACT_TYPES } from '../src/artifacts.js';
 import { runResearch } from './lib/research.js';
 import { generateImage, imageConfig } from './lib/images.js';
 import { usageReport } from './lib/usage.js';
@@ -41,6 +41,8 @@ import { agentRoot, agentsPrompt, validateFolder, listFolders, getUserAgentsMd, 
 import { createCheckpoint, restoreCheckpoint, listCheckpoints, removeCheckpoints } from './lib/checkpoints.js';
 import { runAgent } from './lib/agent.js';
 import { streamChatGPT } from './lib/chatgpt.js';
+import { htmlFileArtifacts } from './lib/fileArtifacts.js';
+import { listNotebooks, getNotebook, createNotebook, renameNotebook, deleteNotebook, publicNotebook, addFileSources, addUrlSource, addTextSource, updateSource, removeSource, sourceText, overviewMessages, parseJsonLoose, setOverview, chatMessages, appendChat, clearChat, studioMessages, startOutput, patchOutput, finishOutput, removeOutput, editOutput, parseScript, renderAudio, audioFile, audioSegmentName, recoverStuckOutputs, CONTEXT_CHARS } from './lib/notebooks.js';
 import { login, logout, authenticate, tokenFrom, loadUsers, USERS_FILE, listUsersAdmin, createUser, updateUser, deleteUser, changeOwnPassword, startSession, publicUser, canUseProvider, AVATAR_DIR, avatarFile } from './lib/auth.js';
 import { listProjects, getProject, createProject, updateProject, deleteProject, addProjectFiles, removeProjectFile, getPrefs, setPrefs, listMemories, addMemory, updateMemory, deleteMemory, buildUserContext } from './lib/projects.js';
 import { startTunnel, stopTunnel, tunnelState } from './lib/tunnel.js';
@@ -1729,6 +1731,15 @@ app.post('/api/chats/:id/messages', uploadFiles, wrap(async (req, res) => {
   if (assistant.checkpoint && !changedFiles) delete assistant.checkpoint;
   if (!changedFiles) delete assistant.noCheckpoint;
   if (linked) assistant.folderName = path.basename(root);
+  // Página HTML criada na pasta nesta resposta: vira artefato (abre no painel ao terminar).
+  if (!assistant.error && (root || codeRoot)) {
+    try {
+      const pages = htmlFileArtifacts(root || codeRoot, started);
+      const inText = new Set(scanArtifacts(assistant.text).map(a => a.id));
+      const extra = pages.filter(p => !inText.has(p.id));
+      if (extra.length) assistant.fileArtifacts = extra;
+    } catch { /* é só um atalho para abrir a página */ }
+  }
   assistant.text = assistant.text.trim();
   assistant.durationMs = Date.now() - started;
   // Conta para o limite de uso de quem não é administrador (respostas com erro não contam).
@@ -1758,6 +1769,179 @@ app.post('/api/chats/:id/messages', uploadFiles, wrap(async (req, res) => {
   res.end();
 }));
 
+// ---------- Notebook (no estilo do NotebookLM) ----------
+/** Modelos a tentar para um pedido interno (Notebook): o escolhido, ou os primeiros do Automático. */
+async function modelCandidates(user, key) {
+  let { providerID, modelID } = parseModelKey(key || getSettings().defaultModel || 'auto::');
+  if (providerID && providerID !== 'auto') return [{ providerID, modelID }];
+  const all = await listAllModels({});
+  const usable = withIntel(all.models.filter(m => canUse(user, m.providerID)), all.providers, getSettings());
+  const config = getAutoConfig(user.username);
+  const strategy = STRATEGIES[modelID] ? modelID : config.strategy;
+  return rankModels(usable, strategy, { order: config.order, health: healthMap(), quota: recentQuota() }).slice(0, 4).map(m => parseModelKey(m.key));
+}
+/** Chama o modelo e devolve o texto inteiro; no Automático, tenta o próximo se um falhar antes de responder. */
+const TOO_LARGE = /too large|context (?:length|window)|maximum context|reduce (?:your|the) (?:message|prompt)|tokens per minute|\b413\b|prompt is too long|input.*too long/i;
+async function completeText(user, key, build, { signal, onText } = {}) {
+  // `build` pode ser a lista de mensagens ou uma função (tamanho do trecho -> mensagens):
+  // se o modelo recusar por tamanho, tenta de novo com menos texto das fontes.
+  if (typeof build !== 'function') return completeOnce(user, key, build, { signal, onText });
+  let lastError;
+  for (const budget of [CONTEXT_CHARS, 16_000, 6_000]) {
+    try { return await completeOnce(user, key, build(budget), { signal, onText }); } catch (error) {
+      lastError = error;
+      if (signal?.aborted || !TOO_LARGE.test(error.message || '')) throw error;
+    }
+  }
+  throw lastError;
+}
+async function completeOnce(user, key, messages, { signal, onText } = {}) {
+  const candidates = await modelCandidates(user, key);
+  if (!candidates.length) throw Object.assign(new Error('Nenhum modelo disponível. Escolha um modelo no topo do Notebook.'), { status: 400 });
+  let lastError = null;
+  for (const c of candidates) {
+    if (!canUse(user, c.providerID)) { lastError = Object.assign(new Error('Seu usuário não tem acesso a este provedor.'), { status: 403 }); continue; }
+    let provider;
+    try { provider = findProvider(c.providerID); checkLimit(user, provider); } catch (error) { lastError = error; continue; }
+    let text = '';
+    try {
+      await streamChat({ provider, model: c.modelID, messages, signal, onEvent: e => { if (e.type === 'text' && e.delta) { text += e.delta; onText?.(e.delta, text); } } });
+      if (!text.trim()) throw new Error('O modelo não respondeu nada.');
+      recordUse(user, provider, { tokens: Math.ceil((JSON.stringify(messages).length + text.length) / 4) });
+      return { text, model: `${provider.name} · ${c.modelID}` };
+    } catch (error) {
+      if (signal?.aborted || text) throw error;
+      lastError = error;
+    }
+  }
+  throw lastError || new Error('Nenhum modelo respondeu.');
+}
+
+const nbRoute = fn => wrap(async (req, res) => {
+  try { await fn(req, res); } catch (error) { if (!res.headersSent) res.status(error.status || 400).json({ error: error.message }); }
+});
+const ownNotebook = req => { const nb = getNotebook(req.user.username, req.params.id); if (!nb) throw Object.assign(new Error('Notebook não encontrado.'), { status: 404 }); return nb; };
+
+app.get('/api/notebooks', nbRoute((req, res) => res.json({ notebooks: listNotebooks(req.user.username) })));
+app.post('/api/notebooks', nbRoute((req, res) => res.json({ notebook: publicNotebook(createNotebook(req.user.username, req.body || {})) })));
+app.get('/api/notebooks/:id', nbRoute((req, res) => res.json({ notebook: publicNotebook(ownNotebook(req)) })));
+app.patch('/api/notebooks/:id', nbRoute((req, res) => res.json({ notebook: publicNotebook(renameNotebook(req.user.username, req.params.id, req.body?.title)) })));
+app.delete('/api/notebooks/:id', nbRoute((req, res) => res.json({ ok: deleteNotebook(req.user.username, req.params.id) })));
+
+// Fontes: arquivos (multipart "files"), link ({ url }) ou texto colado ({ text, name }).
+app.post('/api/notebooks/:id/sources', uploadFiles, nbRoute(async (req, res) => {
+  ownNotebook(req);
+  const b = req.body || {};
+  if ((req.files || []).length) {
+    const { added, errors } = await addFileSources(req.user.username, req.params.id, req.files);
+    return res.json({ added, errors, notebook: publicNotebook(ownNotebook(req)) });
+  }
+  if (b.url) {
+    const src = await addUrlSource(req.user.username, req.params.id, b.url, { signal: AbortSignal.timeout(60_000) });
+    return res.json({ added: [src], errors: [], notebook: publicNotebook(ownNotebook(req)) });
+  }
+  const src = addTextSource(req.user.username, req.params.id, { name: b.name, text: b.text });
+  res.json({ added: [src], errors: [], notebook: publicNotebook(ownNotebook(req)) });
+}));
+app.get('/api/notebooks/:id/sources/:sid', nbRoute((req, res) => {
+  const nb = ownNotebook(req);
+  const src = nb.sources.find(s => s.id === req.params.sid);
+  if (!src) return res.status(404).json({ error: 'Fonte não encontrada.' });
+  res.json({ source: { id: src.id, name: src.name, url: src.url, kind: src.kind, chars: src.chars }, text: sourceText(nb, src) });
+}));
+app.patch('/api/notebooks/:id/sources/:sid', nbRoute((req, res) => { updateSource(req.user.username, req.params.id, req.params.sid, req.body || {}); res.json({ notebook: publicNotebook(ownNotebook(req)) }); }));
+app.delete('/api/notebooks/:id/sources/:sid', nbRoute((req, res) => { removeSource(req.user.username, req.params.id, req.params.sid); res.json({ notebook: publicNotebook(ownNotebook(req)) }); }));
+
+// Visão geral: título, resumo e perguntas sugeridas (gerada quando as fontes mudam).
+app.post('/api/notebooks/:id/overview', nbRoute(async (req, res) => {
+  const nb = ownNotebook(req);
+  if (!nb.sources.some(s => s.enabled !== false)) return res.json({ notebook: publicNotebook(nb) });
+  const { text } = await completeText(req.user, req.body?.model, budget => overviewMessages(nb, Math.min(budget, 30_000)), { signal: AbortSignal.timeout(120_000) });
+  const data = parseJsonLoose(text);
+  if (!data?.resumo) throw new Error('O modelo não devolveu o resumo no formato esperado. Tente outro modelo.');
+  const overview = { titulo: String(data.titulo || '').slice(0, 100), resumo: String(data.resumo).slice(0, 2000), perguntas: (Array.isArray(data.perguntas) ? data.perguntas : []).map(q => String(q).slice(0, 240)).slice(0, 4), at: Date.now() };
+  res.json({ notebook: publicNotebook(setOverview(req.user.username, req.params.id, overview, { retitle: true })) });
+}));
+
+// Conversa com as fontes (resposta em tempo real, com citações).
+app.post('/api/notebooks/:id/chat', nbRoute(async (req, res) => {
+  const nb = ownNotebook(req);
+  const question = String(req.body?.text || '').trim().slice(0, 8000);
+  if (!question) return res.status(400).json({ error: 'Escreva uma pergunta.' });
+  let { ctx } = chatMessages(nb, question);
+  res.setHeader('Content-Type', 'text/event-stream');
+  res.setHeader('Cache-Control', 'no-cache');
+  const send = payload => { if (!res.writableEnded) res.write(`data: ${JSON.stringify(payload)}\n\n`); };
+  const controller = new AbortController();
+  res.on('close', () => { if (!res.writableFinished) controller.abort(); });
+  send({ type: 'citations', citations: ctx.citations });
+  try {
+    const build = budget => {
+      const built = chatMessages(nb, question, budget);
+      if (budget !== CONTEXT_CHARS) { ctx = built.ctx; send({ type: 'citations', citations: ctx.citations }); }
+      return built.messages;
+    };
+    const { text, model } = await completeText(req.user, req.body?.model, build, { signal: controller.signal, onText: delta => send({ type: 'text', delta }) });
+    const used = Object.fromEntries(Object.entries(ctx.citations).filter(([n]) => text.includes(`[${n}]`)));
+    appendChat(req.user.username, req.params.id, [
+      { id: newId('q'), role: 'user', text: question, at: Date.now() },
+      { id: newId('a'), role: 'assistant', text, citations: used, model, at: Date.now() }
+    ]);
+    send({ type: 'done', model });
+  } catch (error) {
+    send({ type: 'error', error: controller.signal.aborted ? 'Interrompido.' : error.message });
+  }
+  res.end();
+}));
+app.delete('/api/notebooks/:id/chat', nbRoute((req, res) => res.json({ ok: clearChat(req.user.username, req.params.id) })));
+
+// Estúdio: gera em segundo plano; a tela acompanha pelo GET do notebook.
+const studioJobs = new Map(); // id da saída -> AbortController
+app.post('/api/notebooks/:id/studio', nbRoute(async (req, res) => {
+  const nb = ownNotebook(req);
+  const b = req.body || {};
+  const type = String(b.type || '');
+  const options = { focus: b.focus, theme: b.theme, format: b.format, length: b.length };
+  studioMessages(nb, type, options); // valida antes de criar a saída
+  const out = startOutput(req.user.username, req.params.id, type, options);
+  const owner = req.user.username;
+  const user = req.user;
+  const controller = new AbortController();
+  studioJobs.set(out.id, controller);
+  res.json({ output: out, notebook: publicNotebook(ownNotebook(req)) });
+  (async () => {
+    try {
+      patchOutput(owner, nb.id, out.id, { progress: type === 'audio' ? 'Escrevendo o roteiro…' : 'Escrevendo…' });
+      const { text, model } = await completeText(user, b.model, budget => studioMessages(nb, type, { ...options, budget }).messages, { signal: controller.signal });
+      if (type !== 'audio') { finishOutput(owner, nb.id, out.id, text, { model }); return; }
+      const script = parseScript(text);
+      if (script.lines.length < 4) throw new Error('O modelo não devolveu um roteiro válido. Tente outro modelo.');
+      patchOutput(owner, nb.id, out.id, { title: script.title || out.title, progress: 'Gravando as vozes…', model });
+      const audio = await renderAudio(owner, nb.id, out.id, script, { signal: controller.signal, onProgress: progress => patchOutput(owner, nb.id, out.id, { progress }) });
+      patchOutput(owner, nb.id, out.id, { status: 'pronto', progress: '', audio, content: script.lines.map(l => `**${l.speaker === 'A' ? 'Ana' : 'Bruno'}:** ${l.text}`).join('\n\n'), finishedAt: Date.now() });
+    } catch (error) {
+      patchOutput(owner, nb.id, out.id, { status: 'erro', progress: '', error: controller.signal.aborted ? 'Cancelado.' : error.message });
+      if (!controller.signal.aborted) logError({ kind: 'notebook', user: owner, message: `${type}: ${error.message}` });
+    } finally { studioJobs.delete(out.id); }
+  })();
+}));
+app.patch('/api/notebooks/:id/outputs/:oid', nbRoute((req, res) => { editOutput(req.user.username, req.params.id, req.params.oid, req.body || {}); res.json({ notebook: publicNotebook(ownNotebook(req)) }); }));
+app.delete('/api/notebooks/:id/outputs/:oid', nbRoute((req, res) => {
+  ownNotebook(req);
+  studioJobs.get(req.params.oid)?.abort();
+  removeOutput(req.user.username, req.params.id, req.params.oid);
+  res.json({ notebook: publicNotebook(ownNotebook(req)) });
+}));
+// Áudio: "episodio" (tudo junto) ou o número da fala.
+app.get('/api/notebooks/:id/outputs/:oid/audio/:file', nbRoute((req, res) => {
+  ownNotebook(req);
+  const name = /^\d+$/.test(req.params.file) ? audioSegmentName(req.user.username, req.params.id, req.params.oid, req.params.file) : req.params.file;
+  const file = audioFile(req.user.username, req.params.id, req.params.oid, name);
+  if (!file) return res.status(404).json({ error: 'Áudio não encontrado.' });
+  if (req.query.download === '1') res.setHeader('Content-Disposition', `attachment; filename="resumo-em-audio${path.extname(file)}"`);
+  res.sendFile(file);
+}));
+
 app.use('/api', (_req, res) => res.status(404).json({ error: 'Rota não encontrada.' }));
 
 // Em produção, o mesmo servidor entrega a interface compilada.
@@ -1768,6 +1952,7 @@ if (fs.existsSync(DIST)) {
   app.get('/', (_req, res) => res.type('text').send('Interface não compilada. Rode "npm run build" ou use "npm run dev".'));
 }
 
+try { recoverStuckOutputs(); } catch (error) { console.error(`Notebook: ${error.message}`); }
 app.listen(PORT, HOST, () => {
   startScheduler(PORT);
   console.log(`\nCazia ${VERSION} rodando em http://${HOST === '0.0.0.0' ? 'localhost' : HOST}:${PORT}`);

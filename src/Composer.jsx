@@ -13,9 +13,9 @@ export const MAX_FILES = 20;
 const ACCEPT_HINT = 'PDF (inclusive digitalizado), Word, Excel, PowerPoint, LibreOffice, imagens, texto, código e .zip';
 
 const MODES = [
-  { id: 'chat', label: 'Chat', icon: MessageSquare, title: 'Conversa normal' },
-  { id: 'work', label: 'Trabalho', icon: Briefcase, title: 'A IA trabalha com seus documentos, planilhas e PDFs numa pasta e entrega arquivos prontos (sem terminal)', workOnly: true },
-  { id: 'agent', label: 'Agente', icon: Bot, title: 'A IA cria, lê, edita e apaga arquivos e executa programas numa pasta de trabalho desta conversa', agentOnly: true }
+  { id: 'chat', label: 'Chat', icon: MessageSquare, title: 'Chat: conversa normal. No menu “…” liga Internet, Pesquisa profunda e Executar código.' },
+  { id: 'work', label: 'Trabalho', icon: Briefcase, title: 'Trabalho: lê seus documentos e entrega Word, Excel, PowerPoint e PDF prontos na pasta da conversa, sem terminal.', workOnly: true },
+  { id: 'agent', label: 'Agente', icon: Bot, title: 'Agente: cria, executa e testa programas na pasta da conversa, dentro do sandbox (pode perguntar antes de agir).', agentOnly: true }
 ];
 
 const PLACEHOLDERS = {
@@ -32,22 +32,6 @@ export function ModeSwitch({ mode, onChange, allowAgent, allowWork = allowAgent,
         <button key={id} role="radio" aria-checked={mode === id} className={`mode-option ${id} ${mode === id ? 'active' : ''}`}
           onClick={() => onChange(id)} disabled={disabled} title={title}><Icon size={14} /><span>{label}</span></button>
       ))}
-    </div>
-  );
-}
-
-const MODE_HINTS = {
-  work: 'Trabalho: lê seus documentos e entrega Word, Excel, PowerPoint e PDF prontos na pasta, sem terminal.',
-  agent: 'Agente: cria, executa e testa programas na pasta da conversa, dentro do sandbox.'
-};
-const AUTONOMY_HINTS = { plan: 'Planejar: só lê e propõe um plano.', ask: 'Pergunta antes de comandos, apagar ou baixar.', auto: 'Automático: faz tudo sem perguntar.' };
-
-function ModeHint({ mode, autonomy, onHelp }) {
-  if (!MODE_HINTS[mode]) return null;
-  return (
-    <div className={`mode-hint ${mode}`}>
-      <span title={`${MODE_HINTS[mode]}${(mode === 'agent' || mode === 'work') ? ` ${mode === 'work' && autonomy === 'ask' ? 'Pergunta antes de apagar ou baixar arquivos.' : AUTONOMY_HINTS[autonomy] || ''}` : ''}`}>{MODE_HINTS[mode]}{(mode === 'agent' || mode === 'work') ? ` ${mode === 'work' && autonomy === 'ask' ? 'Pergunta antes de apagar ou baixar arquivos.' : AUTONOMY_HINTS[autonomy] || ''}` : ''}</span>
-      {onHelp && <button onClick={() => onHelp(mode === 'chat' ? 'modes' : 'agent')}><HelpCircle size={12} /> Saiba mais</button>}
     </div>
   );
 }
@@ -175,7 +159,6 @@ export default function Composer({
             <button onClick={onRefClear} aria-label="Remover pasta de referência"><X size={13} /></button>
           </div>
         )}
-        <ModeHint mode={mode} autonomy={autonomy} onHelp={onHelp} />
         {dictationInterim && <div className="dictation-live" aria-live="polite"><span className="thinking-pulse" /> {dictationInterim}</div>}
         <textarea
           ref={textareaRef}

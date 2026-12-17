@@ -123,7 +123,7 @@ export function docHtml(title, md, theme) {
   return `<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${escapeHtml(title)}</title>
 <style>body{margin:0;background:#f4f5f7}.casa-doc{max-width:820px;margin:32px auto;padding:56px 64px;box-shadow:0 4px 24px rgba(0,0,0,.08);border-radius:6px}
 ${docCss(t)}
-@page{size:A4;margin:18mm}@media print{body{background:#fff}.casa-doc{box-shadow:none;margin:0;padding:0;max-width:none}h1,h2,h3{break-after:avoid}tr,img,pre,blockquote{break-inside:avoid}*{-webkit-print-color-adjust:exact;print-color-adjust:exact}}</style></head>
+@page{size:A4;margin:20mm 18mm 22mm;@bottom-left{content:'${String(title).replace(/['"\\<>\n]/g, ' ').slice(0, 90)}';font:9pt Inter,'Segoe UI',Arial,sans-serif;color:${t.muted}}@bottom-right{content:'Página ' counter(page) ' de ' counter(pages);font:9pt Inter,'Segoe UI',Arial,sans-serif;color:${t.muted}}}@page:first{@bottom-left{content:none}}@media print{body{background:#fff}.casa-doc{box-shadow:none;margin:0;padding:0;max-width:none}h1,h2,h3{break-after:avoid}tr,img,pre,blockquote{break-inside:avoid}*{-webkit-print-color-adjust:exact;print-color-adjust:exact}}</style></head>
 <body><article class="casa-doc">${markdownToHtml(md)}</article></body></html>`;
 }
 
@@ -214,7 +214,7 @@ export function slidesHtml(title, slides, theme, { print = false } = {}) {
   const t = themeOf(theme);
   const items = slides.map((md, i) => {
     const kind = slideKind(md, i);
-    return `<section class="casa-slide ${kind === 'title' ? 'title-slide' : kind === 'section' ? 'section-slide' : slideDensity(md)}">${markdownToHtml(md)}<span class="num">${i + 1}</span></section>`;
+    return `<section class="casa-slide ${kind === 'title' ? 'title-slide' : kind === 'section' ? 'section-slide' : slideDensity(md)}">${markdownToHtml(md)}${i ? `<div class="slide-foot"><span>${escapeHtml(title)}</span><span>${i + 1} / ${slides.length}</span></div>` : ''}</section>`;
   }).join('\n');
   const nav = print ? '' : `<script>
 const s=[...document.querySelectorAll('.casa-slide')];let i=0;const show=n=>{i=Math.max(0,Math.min(s.length-1,n));s.forEach((e,k)=>e.style.display=k===i?'flex':'none');};
@@ -224,7 +224,6 @@ document.addEventListener('click',e=>show(e.clientX>innerWidth/2?i+1:i-1));show(
   return `<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${escapeHtml(title)}</title>
 <style>html,body{margin:0;height:100%;background:${print ? '#fff' : '#1b1d22'}}body{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:${print ? 0 : 16}px}
 .casa-slide{width:min(100vw,177.7vh)!important;${print ? 'width:100%!important;' : ''}}
-.casa-slide .num{position:absolute;right:3%;bottom:5.5%;font-size:1.4cqw;color:${t.muted}}.casa-slide.title-slide .num{color:rgba(255,255,255,.7)}
 ${slideCss(t)}
 @page{size:13.333in 7.5in;margin:0}@media print{body{display:block}.casa-slide{display:flex!important;width:13.333in!important;height:7.5in;break-after:page;page-break-after:always}*{-webkit-print-color-adjust:exact;print-color-adjust:exact}}</style></head>
 <body>${items}${nav}</body></html>`;
@@ -269,7 +268,8 @@ export async function exportPptx(filename, title, slides, theme) {
     slide.background = { color: kind === 'section' ? c(t.soft) : 'FFFFFF' };
     slide.addShape(pptx.ShapeType.rect, { x: 0, y: 0, w: 0.18, h: H, fill: { color: c(t.primary) }, line: { color: c(t.primary) } });
     slide.addShape(pptx.ShapeType.rect, { x: 0.9, y: H - 0.45, w: W - 1.8, h: 0.04, fill: { color: c(t.secondary) }, line: { color: c(t.secondary) } });
-    slide.addText(String(index + 1), { x: W - 1.2, y: H - 0.42, w: 0.6, h: 0.3, fontSize: 11, color: c(t.muted), align: 'right' });
+    slide.addText(`${index + 1} / ${slides.length}`, { x: W - 2.1, y: H - 0.4, w: 1.2, h: 0.3, fontSize: 10, color: c(t.muted), align: 'right' });
+    slide.addText(title, { x: 0.9, y: H - 0.4, w: W - 3.4, h: 0.3, fontSize: 10, color: c(t.muted), fit: 'shrink' });
     let headingIndex = tokens.findIndex(tk => tk.type === 'heading');
     if (headingIndex > 0) headingIndex = -1;
     const heading = headingIndex === 0 ? tokens[0] : null;

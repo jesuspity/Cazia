@@ -3,7 +3,7 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   AlertCircle, Check, ChevronDown, ChevronRight, Download, Eye, File, FileArchive, FilePlus, FileText, Folder,
   FolderOpen, FolderPlus, Globe, Link2, Loader2, Pencil, RefreshCw, Search, Terminal, Trash2, Upload, X, ArrowRightLeft, Square,
-  ShieldAlert, ShieldCheck, ShieldX, ClipboardList, Hand, Zap, BookOpen, Users
+  ShieldAlert, ShieldCheck, ShieldX, ClipboardList, Hand, Zap, BookOpen, Users, FileImage, FileSpreadsheet, Presentation, FileCode2, Globe2, LayoutGrid, List as ListIcon, Music
 } from 'lucide-react';
 import { api, fileUrl, prettySize } from './api.js';
 import { AgentsMdEditor, FolderPicker } from './AgentExtras.jsx';
@@ -152,6 +152,29 @@ export function ToolSteps({ steps: allSteps, live, waiting = false }) {
 const TEXT_EXT = /\.(txt|md|markdown|csv|tsv|json|jsonc|ya?ml|toml|ini|cfg|conf|env\.example|xml|html?|css|scss|js|jsx|mjs|cjs|ts|tsx|py|rb|php|java|kt|c|h|cpp|hpp|cs|go|rs|swift|sh|bash|zsh|sql|r|lua|pl|vue|svelte|log|gitignore|dockerfile|makefile)$/i;
 const IMAGE_EXT = /\.(png|jpe?g|gif|webp|bmp|svg)$/i;
 
+// Cor e ícone de cada tipo de arquivo (o mesmo padrão em lista e em grade).
+const KINDS = [
+  [/\.pdf$/i, 'pdf', FileText, 'PDF'], [/\.(docx?|odt|rtf)$/i, 'doc', FileText, 'Word'], [/\.(xlsx?|xlsm|ods|csv|tsv)$/i, 'sheet', FileSpreadsheet, 'Planilha'],
+  [/\.(pptx?|odp|key)$/i, 'slides', Presentation, 'Slides'], [/\.(png|jpe?g|gif|webp|bmp|svg)$/i, 'image', FileImage, 'Imagem'], [/\.html?$/i, 'web', Globe2, 'Página'],
+  [/\.(md|markdown|txt|log)$/i, 'text', FileText, 'Texto'], [/\.(zip|tar|gz|7z|rar)$/i, 'zip', FileArchive, 'Compactado'], [/\.(mp3|wav|m4a|ogg|flac)$/i, 'audio', Music, 'Áudio'],
+  [/\.(py|js|jsx|mjs|cjs|ts|tsx|json|ya?ml|toml|sh|sql|css|scss|c|cpp|h|java|go|rs|rb|php|r|ipynb)$/i, 'code', FileCode2, 'Código']
+];
+export const fileKind = name => { const k = KINDS.find(([re]) => re.test(name || '')); return k ? { id: k[1], Icon: k[2], label: k[3] } : { id: 'other', Icon: File, label: 'Arquivo' }; };
+const ago = ms => {
+  if (!ms) return '';
+  const s = (Date.now() - ms) / 1000;
+  if (s < 60) return 'agora';
+  if (s < 3600) return `há ${Math.floor(s / 60)} min`;
+  if (s < 86400) return `há ${Math.floor(s / 3600)} h`;
+  return new Date(ms).toLocaleDateString('pt-BR', { day: '2-digit', month: 'short' });
+};
+function FileBadge({ name, thumb, big = false }) {
+  const kind = fileKind(name);
+  const [broken, setBroken] = useState(false);
+  if (thumb && kind.id === 'image' && !broken) return <span className={`ws-badge thumb ${big ? 'big' : ''}`}><img src={thumb} alt="" loading="lazy" onError={() => setBroken(true)} /></span>;
+  return <span className={`ws-badge k-${kind.id} ${big ? 'big' : ''}`}><kind.Icon size={big ? 26 : 14} /></span>;
+}
+
 function buildTree(files) {
   const root = { name: '', path: '', type: 'dir', children: [] };
   const index = { '': root };
@@ -178,8 +201,9 @@ function buildTree(files) {
   return root;
 }
 
-function TreeNode({ node, depth, chatId, collapsed, toggle, onPreview, onDelete, selected, skipped, fileHref }) {
+function TreeNode({ node, depth, chatId, collapsed, toggle, onPreview, onDelete, selected, skipped, fileHref, thumbSrc }) {
   const href = fileHref || (p => fileUrl(`/chats/${chatId}/workspace/file?path=${encodeURIComponent(p)}&download=1`));
+  const thumb = thumbSrc || (p => fileUrl(`/chats/${chatId}/workspace/file?path=${encodeURIComponent(p)}`));
   if (node.type === 'dir') {
     const heavy = skipped?.includes(node.path);
     const isCollapsed = heavy || collapsed[node.path];
@@ -196,20 +220,38 @@ function TreeNode({ node, depth, chatId, collapsed, toggle, onPreview, onDelete,
           </span>
         </div>
         {!isCollapsed && node.children.map(child => (
-          <TreeNode key={child.path} node={child} depth={depth + 1} chatId={chatId} collapsed={collapsed} toggle={toggle} onPreview={onPreview} onDelete={onDelete} selected={selected} skipped={skipped} fileHref={fileHref} />
+          <TreeNode key={child.path} node={child} depth={depth + 1} chatId={chatId} collapsed={collapsed} toggle={toggle} onPreview={onPreview} onDelete={onDelete} selected={selected} skipped={skipped} fileHref={fileHref} thumbSrc={thumbSrc} />
         ))}
       </>
     );
   }
   return (
-    <div className={`ws-row ws-file ${selected === node.path ? 'selected' : ''}`} style={{ paddingLeft: 22 + depth * 14 }}>
+    <div className={`ws-row ws-file ${selected === node.path ? 'selected' : ''}`} style={{ paddingLeft: 10 + depth * 14 }}>
       <button className="ws-name" onClick={() => onPreview(node)} title={node.path}>
-        <File size={14} /><span>{node.name}</span><small>{node.type === 'link' ? 'link' : prettySize(node.size || 0)}</small>
+        <FileBadge name={node.name} thumb={thumb(node.path)} />
+        <span className="ws-file-text"><span>{node.name}</span><small>{node.type === 'link' ? 'link' : [fileKind(node.name).label, node.size ? prettySize(node.size) : '', ago(node.modified)].filter(Boolean).join(' · ')}</small></span>
       </button>
       <span className="ws-actions">
         <a href={href(node.path)} title="Baixar"><Download size={13} /></a>
         {onDelete && <button onClick={() => onDelete(node.path, false)} title="Apagar"><Trash2 size={13} /></button>}
       </span>
+    </div>
+  );
+}
+
+function FileGrid({ files, onOpen, href, thumb }) {
+  return (
+    <div className="ws-grid">
+      {files.map(f => (
+        <div key={f.path} className="ws-tile">
+          <button className="ws-tile-main" onClick={() => onOpen(f)} title={f.path}>
+            <FileBadge name={f.name} thumb={thumb(f.path)} big />
+            <strong>{f.name}</strong>
+            <small>{[f.size ? prettySize(f.size) : '', ago(f.modified)].filter(Boolean).join(' · ')}</small>
+          </button>
+          <a className="ws-tile-dl" href={href(f.path)} title="Baixar" aria-label={`Baixar ${f.name}`}><Download size={12} /></a>
+        </div>
+      ))}
     </div>
   );
 }
@@ -228,6 +270,9 @@ export function WorkspacePanel({ chatId, version, onClose, notify, busy, isAdmin
   const [preview, setPreview] = useState(null);
   const [dialog, setDialog] = useState(null); // 'agents' | 'mine' | 'folder'
   const uploadRef = useRef(null);
+  const [view, setView] = useState(() => { try { return localStorage.getItem('casa-ws-view') || 'list'; } catch { return 'list'; } });
+  const [filter, setFilter] = useState('');
+  useEffect(() => { try { localStorage.setItem('casa-ws-view', view); } catch { /* ignore */ } }, [view]);
 
   const load = useCallback(async () => {
     if (!chatId) return;
@@ -279,6 +324,8 @@ export function WorkspacePanel({ chatId, version, onClose, notify, busy, isAdmin
   const files = data?.files || [];
   const tree = buildTree(files);
   const fileCount = files.filter(f => f.type === 'file').length;
+  const outFlat = files.filter(f => f.type !== 'dir' && (!filter.trim() || f.path.toLowerCase().includes(filter.trim().toLowerCase())))
+    .map(f => ({ ...f, name: f.path.split('/').pop() })).sort((a, b) => (b.modified || 0) - (a.modified || 0));
   const agentMode = data ? data.agentMode !== false : true;
   // Arquivos novos gerados pela resposta: vai para a subaba Saída.
   useEffect(() => {
@@ -316,13 +363,15 @@ export function WorkspacePanel({ chatId, version, onClose, notify, busy, isAdmin
             {!refData?.folder && !attachedFiles.length && <div className="ws-empty">Nada aqui ainda. Adicione arquivos ou uma pasta e cite-os na mensagem com <strong>@nome</strong>. Os anexos da conversa também aparecem aqui.</div>}
             {refTree.children.map(node => (
               <TreeNode key={node.path} node={node} depth={0} chatId={chatId} collapsed={refCollapsed} selected={preview?.ref ? preview.path : ''} fileHref={refHref}
+                thumbSrc={p => fileUrl(`/chats/${chatId}/ref/file?path=${encodeURIComponent(p)}`)}
                 toggle={p => setRefCollapsed(c => ({ ...c, [p]: !c[p] }))} onPreview={openRefPreview} />
             ))}
             {attachedFiles.length > 0 && <div className="ws-section">Anexos da conversa</div>}
             {attachedFiles.map(f => (
-              <div key={f.stored} className="ws-row ws-file" style={{ paddingLeft: 22 }}>
+              <div key={f.stored} className="ws-row ws-file" style={{ paddingLeft: 10 }}>
                 <button className="ws-name" onClick={() => openFile({ chatId, src: 'upload', path: f.stored, name: f.name })} title={`Abrir ${f.name} · cite com @`}>
-                  <File size={14} /><span>{f.name}</span><small>{prettySize(f.size || 0)}</small>
+                  <FileBadge name={f.name} thumb={fileUrl(`/chats/${chatId}/files/${encodeURIComponent(f.stored)}`)} />
+                  <span className="ws-file-text"><span>{f.name}</span><small>{[fileKind(f.name).label, prettySize(f.size || 0)].join(' · ')}</small></span>
                 </button>
                 <span className="ws-actions"><a href={fileUrl(`/chats/${chatId}/files/${encodeURIComponent(f.stored)}`)} download={f.name} title="Baixar"><Download size={13} /></a></span>
               </div>
@@ -349,16 +398,28 @@ export function WorkspacePanel({ chatId, version, onClose, notify, busy, isAdmin
           <span className={data.network ? 'on' : 'off'}><Globe size={11} /> Internet {data.network ? 'ativada' : 'desativada'}</span>
         </div>
       )}
+      {fileCount > 0 && (
+        <div className="ws-viewbar">
+          <label className="ws-search"><Search size={12} /><input value={filter} onChange={e => setFilter(e.target.value)} placeholder="Procurar arquivo" aria-label="Procurar arquivo" /></label>
+          <div className="ws-viewtoggle" role="group" aria-label="Exibição">
+            <button className={view === 'list' ? 'on' : ''} onClick={() => setView('list')} title="Lista (com pastas)" aria-label="Lista"><ListIcon size={13} /></button>
+            <button className={view === 'grid' ? 'on' : ''} onClick={() => setView('grid')} title="Grade (mais recentes primeiro)" aria-label="Grade"><LayoutGrid size={13} /></button>
+          </div>
+        </div>
+      )}
       <div className="ws-tree">
         {error && <div className="ws-empty err"><AlertCircle size={14} /> {error}</div>}
         {!error && data && !files.length && !agentMode && <div className="ws-empty">Os arquivos que a IA gerar nesta conversa (gráficos e arquivos do botão Código) aparecem aqui.</div>}
         {!error && data && !files.length && agentMode && (
           <div className="ws-empty">A pasta está vazia. Dica: crie um <strong>AGENTS.md</strong> com as regras do projeto. No modo <strong>Agente</strong>, peça para criar arquivos, programas ou documentos, ou arraste arquivos para cá.</div>
         )}
-        {tree.children.map(node => (
+        {(filter.trim() || view === 'grid') ? (
+          <FileGrid files={outFlat} onOpen={openPreview} href={p => fileUrl(`/chats/${chatId}/workspace/file?path=${encodeURIComponent(p)}&download=1`)} thumb={p => fileUrl(`/chats/${chatId}/workspace/file?path=${encodeURIComponent(p)}`)} />
+        ) : tree.children.map(node => (
           <TreeNode key={node.path} node={node} depth={0} chatId={chatId} collapsed={collapsed} selected={preview?.path} skipped={data?.skipped}
             toggle={p => setCollapsed(c => ({ ...c, [p]: !c[p] }))} onPreview={openPreview} onDelete={agentMode ? remove : undefined} />
         ))}
+        {filter.trim() && !outFlat.length && <div className="ws-empty">Nenhum arquivo com “{filter}”.</div>}
         {data?.skipped?.length > 0 && <div className="ws-note">Pastas pesadas (ambientes e dependências) não são listadas nem entram no .zip.</div>}
         {data?.truncated && <div className="ws-note">Lista parcial (muitos arquivos).</div>}
       </div>

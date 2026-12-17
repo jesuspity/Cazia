@@ -1,6 +1,6 @@
 // Painel lateral de artefatos: visualizar, editar (visual ou código), temas de cores, versões e baixar em vários formatos.
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Check, ChevronDown, ChevronLeft, ChevronRight, Code2, Copy, Download, Eye, FileText, LoaderCircle, Maximize2, Minimize2, Palette as PaletteIcon, Pencil, Save, Type, X } from 'lucide-react';
+import { Check, ChevronDown, ChevronLeft, ChevronRight, Code2, Copy, Download, Eye, FileText, LoaderCircle, Maximize2, Minimize2, Palette as PaletteIcon, Pencil, Save, Type, X, Monitor, Tablet, Smartphone, ExternalLink } from 'lucide-react';
 import MarkdownMessage from './MarkdownMessage.jsx';
 import { ChartBlock, MermaidBlock, SvgBlock } from './RichBlocks.jsx';
 import { ARTIFACT_TYPES, artifactFilename, slugify } from './artifacts.js';
@@ -103,6 +103,31 @@ export default function ArtifactPanel({ artifacts, activeId, live, sending, onSe
   const [editMode, setEditMode] = useState('visual');
   const [draft, setDraft] = useState('');
   const [full, setFull] = useState(false);
+  // Largura do painel (arrastar a borda esquerda) e tamanho de tela da prévia das páginas.
+  const [width, setWidth] = useState(() => { try { return Number(localStorage.getItem('casa-artifact-width')) || 0; } catch { return 0; } });
+  const [device, setDevice] = useState('desktop');
+  function startResize(e) {
+    e.preventDefault();
+    const move = ev => {
+      const w = Math.round(Math.min(window.innerWidth - 380, Math.max(360, window.innerWidth - ev.clientX)));
+      setWidth(w);
+    };
+    const up = () => {
+      window.removeEventListener('pointermove', move);
+      window.removeEventListener('pointerup', up);
+      document.body.classList.remove('resizing-panel');
+      setWidth(w => { try { localStorage.setItem('casa-artifact-width', String(w)); } catch { /* ignore */ } return w; });
+    };
+    document.body.classList.add('resizing-panel');
+    window.addEventListener('pointermove', move);
+    window.addEventListener('pointerup', up);
+  }
+  function openInTab() {
+    const blob = new Blob([content], { type: 'text/html' });
+    const url = URL.createObjectURL(blob);
+    window.open(url, '_blank', 'noopener');
+    setTimeout(() => URL.revokeObjectURL(url), 60_000);
+  }
   const [copied, setCopied] = useState(false);
   const [slide, setSlide] = useState(0);
   const [busy, setBusy] = useState(false);
@@ -286,7 +311,8 @@ export default function ArtifactPanel({ artifacts, activeId, live, sending, onSe
   };
 
   return (
-    <aside className={`artifact-panel ${full ? 'full' : ''}`} aria-label="Artefato">
+    <aside className={`artifact-panel ${full ? 'full' : ''}`} aria-label="Artefato" style={!full && width ? { flexBasis: width, width } : undefined}>
+      {!full && <div className="artifact-resize" onPointerDown={startResize} onDoubleClick={() => { setWidth(0); try { localStorage.removeItem('casa-artifact-width'); } catch { /* ignore */ } }} title="Arraste para mudar a largura (duplo clique volta ao padrão)" role="separator" aria-orientation="vertical" />}
       <header className="artifact-head">
         <div className="artifact-title">
           <span className="artifact-badge"><Icon size={15} /></span>
@@ -298,6 +324,7 @@ export default function ArtifactPanel({ artifacts, activeId, live, sending, onSe
           <span className="artifact-type">{ARTIFACT_TYPES[artifact.type]?.label}</span>
         </div>
         <div className="artifact-actions">
+          {artifact.type === 'html' && !isLive && <button className="icon-button" onClick={openInTab} title="Abrir numa aba nova do navegador"><ExternalLink size={16} /></button>}
           <button className="icon-button" onClick={() => setFull(f => !f)} title={full ? 'Reduzir' : 'Tela cheia'}>{full ? <Minimize2 size={16} /> : <Maximize2 size={16} />}</button>
           <button className="icon-button" onClick={onClose} title="Fechar painel"><X size={17} /></button>
         </div>
@@ -324,6 +351,13 @@ export default function ArtifactPanel({ artifacts, activeId, live, sending, onSe
               </select>
             </label>
           )}
+          {artifact.type === 'html' && !editing && !isLive && view === 'preview' && (
+            <div className="segmented device-pick" role="group" aria-label="Tamanho da tela">
+              {[['desktop', Monitor, 'Computador'], ['tablet', Tablet, 'Tablet'], ['phone', Smartphone, 'Celular']].map(([k, I, label]) => (
+                <button key={k} className={device === k ? 'on' : ''} onClick={() => setDevice(k)} title={label} aria-label={label}><I size={13} /></button>
+              ))}
+            </div>
+          )}
           {!editing && !isLive && (
             <div className="segmented" role="tablist">
               <button className={view === 'preview' ? 'on' : ''} onClick={() => setView('preview')}><Eye size={13} /> Visualizar</button>
@@ -342,7 +376,7 @@ export default function ArtifactPanel({ artifacts, activeId, live, sending, onSe
         </div>
       </div>
 
-      <div className="artifact-body">
+      <div className={`artifact-body ${artifact.type === 'html' && view === 'preview' && !editing ? `device-${device}` : ''}`}>
         {editing ? (
           <div className="artifact-editor">
             {editMode === 'visual' && canVisual ? <div className="artifact-visual">{visualEditor()}</div>

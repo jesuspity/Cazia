@@ -3,7 +3,7 @@ import { AlertCircle, ClipboardCheck, FolderDown, Undo2, Brain, ChevronLeft, Che
 import { ToolSteps } from './AgentUI.jsx';
 import { TodoList } from './AgentExtras.jsx';
 import { namedFiles } from './ApplyDialog.jsx';
-import MarkdownMessage from './MarkdownMessage.jsx';
+import MarkdownMessage, { ArtifactCard } from './MarkdownMessage.jsx';
 import { effortLabel } from './EffortPicker.jsx';
 import { DownloadMenu, Reasoning, fileIcon, Avatar } from './common.jsx';
 import { fileUrl, formatTime } from './api.js';
@@ -144,6 +144,11 @@ export default function MessageItem({
                 <div><button className="secondary-button" onClick={onEditCancel}>Cancelar</button><button className="primary-button" onClick={() => onEditSubmit(message)}>Enviar</button></div>
               </div>
             ) : shown.text ? <MarkdownMessage content={shown.text} chatId={activeId} /> : null}
+            {!editing && shown.fileArtifacts?.length > 0 && (
+              <div className="file-artifacts">
+                {shown.fileArtifacts.map(a => <ArtifactCard key={a.id} source={`tipo: html\nid: ${a.id}\ntitulo: ${String(a.title || '').replace(/\n/g, ' ')}\n---\n`} closed />)}
+              </div>
+            )}
             {shown.files?.length > 0 && (
               <div className="message-files">
                 {shown.files.map((file, i) => file.kind === 'image' && file.stored && activeId

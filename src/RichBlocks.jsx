@@ -1,6 +1,6 @@
 // Blocos visuais das respostas: gráficos (```grafico), diagramas (```mermaid), figuras (```svg),
 // fórmulas em bloco (```math) e imagens com ampliação.
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import katex from 'katex';
 import { AlertCircle, BarChart3, Check, Code2, Copy, Download, ExternalLink, Image as ImageIcon, Shapes, Sigma, Workflow, X } from 'lucide-react';
@@ -8,6 +8,7 @@ import { parseChartSpec, sampleFunctions, PALETTE } from './chartSpec.js';
 import { KATEX_OPTIONS } from './mathText.js';
 import { fileUrl } from './api.js';
 import { canvasMeasure, isMermaidMindmap, renderMindmap } from './mindmap.js';
+import { ArtifactThemeContext, mermaidVars } from './artifactThemes.js';
 
 function useTheme() {
   const read = () => document.documentElement.dataset.theme || 'dark';
@@ -296,6 +297,7 @@ export function MermaidBlock({ code, closed }) {
 
 function MermaidDiagram({ code, closed }) {
   const [state, setState] = useState({ status: 'pending' });
+  const artifactTheme = useContext(ArtifactThemeContext);
 
   useEffect(() => {
     if (!closed) return undefined;
@@ -307,13 +309,8 @@ function MermaidDiagram({ code, closed }) {
         const mermaid = (await import('mermaid')).default;
         // Diagramas sempre claros (como uma figura): leitura melhor e o mesmo visual no arquivo baixado.
         mermaid.initialize({
-          startOnLoad: false, securityLevel: 'strict', theme: 'base', fontFamily: "'Segoe UI', 'Helvetica Neue', Arial, sans-serif",
-          themeVariables: {
-            fontSize: '15px', background: '#ffffff', primaryColor: '#EAF1FB', primaryBorderColor: '#2E75B6', primaryTextColor: '#1E2430',
-            secondaryColor: '#FDF0E6', secondaryBorderColor: '#E07A2E', tertiaryColor: '#E9F5EE', tertiaryBorderColor: '#2E8B57',
-            lineColor: '#5B6573', textColor: '#1E2430', mainBkg: '#EAF1FB', nodeBorder: '#2E75B6', clusterBkg: '#F6F8FB', clusterBorder: '#C9D3E0',
-            edgeLabelBackground: '#ffffff', noteBkgColor: '#FFF6DA', noteBorderColor: '#E0B34A', actorBkg: '#EAF1FB', actorBorder: '#2E75B6'
-          },
+          startOnLoad: false, securityLevel: 'strict', theme: 'base', fontFamily: "Inter, 'Segoe UI', 'Helvetica Neue', Arial, sans-serif",
+          themeVariables: mermaidVars(artifactTheme),
           flowchart: { wrappingWidth: 300, nodeSpacing: 40, rankSpacing: 46, padding: 12, curve: 'basis' },
           sequence: { wrap: true, width: 180 },
           gantt: { useWidth: 1100 }
@@ -330,7 +327,7 @@ function MermaidDiagram({ code, closed }) {
       }
     });
     return () => { cancelled = true; };
-  }, [code, closed]);
+  }, [code, closed, artifactTheme]);
 
   return (
     <VisualFrame icon={<Workflow size={13} />} label="Diagrama" code={code} status={closed ? state.status : 'pending'} error={state.error}

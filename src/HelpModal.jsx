@@ -2,7 +2,7 @@
 import React, { useMemo, useState } from 'react';
 import {
   BookOpen, Bot, Briefcase, ClipboardList, FileCog, Layers, Users, FolderInput, ListChecks, Command, FolderOpen, Globe, Hand, HelpCircle, Keyboard, MessageSquare,
-  Paperclip, Search, ShieldCheck, Sparkles, Telescope, Undo2, Wrench, Zap
+  Paperclip, Search, ShieldCheck, Sparkles, Telescope, Undo2, Wrench, Zap, NotebookPen, AudioLines, Wand2
 } from 'lucide-react';
 import { Dialog } from './common.jsx';
 
@@ -17,6 +17,14 @@ const TOPICS = [
       { title: 'Escolha o modo', text: 'Chat para conversar (inclusive pedir código), Trabalho para documentos e planilhas prontos e Agente para a IA criar, executar e testar programas numa pasta. Os modos ficam no topo da página, no centro. Abaixo da caixa de mensagem aparece uma dica do modo escolhido, com “Saiba mais”. Veja a aba “Modos”.' },
       { title: 'Ligue o que precisar', text: 'No botão “…” (à esquerda, no campo de mensagem): Internet (já vem ligada), Pesquisa profunda, Executar código e Conectores; o que estiver ligado aparece como ícone ao lado. À direita, na ordem: conversar por voz, falar as respostas, ditado e enviar. Esforço define quanto o modelo pensa.' },
       { title: 'Tudo fica no seu computador', text: 'As conversas, arquivos e pastas de trabalho ficam salvos localmente. Cada provedor tem suas próprias regras de uso e limites.' }
+    ]
+  },
+  {
+    id: 'notebook', icon: NotebookPen, title: 'Notebook',
+    items: [
+      { icon: NotebookPen, title: 'Notebook (estilo NotebookLM)', text: 'No menu à esquerda, Notebook abre um espaço à parte: adicione PDFs, documentos, planilhas, links e textos como fontes. A conversa responde só com base nelas e mostra números de citação; passe o mouse num número para ver o trecho da fonte.', when: 'Estudar um material, preparar uma reunião, revisar contratos ou normas.' },
+      { icon: Wand2, title: 'Estúdio', text: 'Gera, a partir das fontes: mapa mental, infográfico, apresentação, resumo executivo, guia de estudo, perguntas frequentes, linha do tempo, questionário e cartões de estudo. O lápis em cada botão deixa você dizer o foco e escolher as cores. Os materiais abrem no painel de artefatos para editar e baixar.' },
+      { icon: AudioLines, title: 'Resumo em áudio', text: 'Dois apresentadores (Ana e Bruno) conversam sobre as fontes, em conversa, resumo rápido, debate ou análise crítica. A gravação usa as vozes neurais configuradas; sem elas, o navegador lê o roteiro. Dá para baixar o áudio.' }
     ]
   },
   {

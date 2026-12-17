@@ -339,6 +339,16 @@ O botão de **microfone**, ao lado do Enviar, transforma fala em texto no campo 
 - **Ramificar**: abre uma nova conversa com as mensagens até aquele ponto, sem mexer na original.
 - **Paleta de comandos** (**⌘/Ctrl + K**): ações, projetos, modelos e conversas num só lugar. **⌘/Ctrl + ⇧ + O** nova conversa; **⌘/Ctrl + ,** configurações.
 
+## Notebook (v6.0)
+
+Um espaço à parte, no estilo do NotebookLM, para estudar e criar a partir dos **seus** materiais. Abra pelo item **Notebook** no menu à esquerda.
+
+- **Fontes**: PDFs (inclusive digitalizados, por OCR), Word, Excel, PowerPoint, LibreOffice, EPUB, imagens, links de páginas públicas e texto colado (até 50 por notebook). Desmarque uma fonte para ela não entrar nas respostas.
+- **Conversa**: a resposta usa só as fontes marcadas e cita os trechos com números; passe o mouse num número para ver o trecho. Fontes grandes são divididas em trechos e a Cazia envia os mais relevantes para a pergunta.
+- **Estúdio**: Resumo em áudio, Mapa mental, Infográfico, Apresentação, Resumo executivo, Guia de estudo, FAQ, Linha do tempo, Questionário e Cartões de estudo. Os materiais abrem no painel de artefatos para editar, trocar as cores e baixar.
+- **Resumo em áudio**: a IA escreve um roteiro para dois apresentadores e grava cada fala com as vozes neurais (Google Gemini → voz por API → vozes do Mac). Sem voz neural, o navegador lê o roteiro.
+- Os notebooks são de cada usuário e ficam em `data/` (banco e pasta `data/notebooks/`).
+
 ## Artefatos (v4.0)
 
 Quando você pede algo grande e autônomo (uma página ou aplicativo HTML, um relatório, um programa completo, um gráfico, um diagrama, uma figura), a IA entrega um **artefato**: um cartão na conversa que abre num **painel ao lado**.
@@ -355,6 +365,11 @@ Quando você pede algo grande e autônomo (uma página ou aplicativo HTML, um re
 - **Temas de cores** para documentos, apresentações e planilhas (escolha no painel; os arquivos baixados saem iguais).
 - **Editar visualmente**: barra de formatação em documentos e slides, células na planilha e texto direto na página HTML. O botão Código/Markdown/CSV continua disponível.
 - **Baixar** em Word, PowerPoint, Excel, PDF, HTML, imagem (PNG), Markdown, CSV ou SVG, conforme o tipo.
+
+**Desde a v6.0:**
+- Visual profissional: capa, rodapé com páginas no PDF, rodapé com número nos slides e diagramas nas cores do tema.
+- Painel com largura ajustável (arraste a borda) e prévia das páginas em computador, tablet e celular.
+- Páginas `.html` que a IA salva na pasta da conversa viram artefato e abrem sozinhas no fim da resposta.
 
 ## Skills e assistentes (v4.1)
 

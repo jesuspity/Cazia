@@ -117,6 +117,15 @@ export function extractArtifacts(messages, edits = {}) {
       byId.get(item.id).ai.push({ ...item, by: 'ia', messageId: message.id, at: message.createdAt || 0 });
     }
   }
+  // Páginas HTML que a IA salvou na pasta da conversa (com as ferramentas).
+  for (const message of messages || []) {
+    if (message.role !== 'assistant' || !Array.isArray(message.fileArtifacts)) continue;
+    for (const item of message.fileArtifacts) {
+      if (!item?.id || !item.content) continue;
+      if (!byId.has(item.id)) byId.set(item.id, { id: item.id, ai: [] });
+      byId.get(item.id).ai.push({ id: item.id, type: item.type || 'html', title: item.title || 'Página', lang: '', theme: '', content: item.content, path: item.path, by: 'ia', messageId: message.id, at: message.createdAt || 0 });
+    }
+  }
   const result = [];
   for (const entry of byId.values()) {
     const last = entry.ai[entry.ai.length - 1];

@@ -244,7 +244,15 @@ const DOC_TYPES = [
   [/presentationml/i, '.pptx'], [/opendocument\.text/i, '.odt'], [/opendocument\.spreadsheet/i, '.ods'], [/opendocument\.presentation/i, '.odp'], [/rtf/i, '.rtf'], [/epub/i, '.epub']
 ];
 
-export async function readUrl(raw, { signal, start = 0 } = {}) {
+/** Baixa uma página ou documento público e devolve o texto inteiro (usado pelas fontes do Notebook). */
+export async function fetchPageText(raw, { signal, maxChars = 400_000 } = {}) {
+  const r = await readUrl(raw, { signal, start: 0, full: true });
+  // Sem os endereços dos links no meio do texto: a fonte fica mais limpa para ler e citar.
+  const text = String(r.text || '').replace(/[ \t]?\((?:https?:\/\/|\/)[^)\s]{1,400}\)/g, '').replace(/[ \t]?<https?:\/\/[^>\s]+>/g, '');
+  return { url: r.url, title: r.title || r.url, text: text.slice(0, maxChars) };
+}
+
+export async function readUrl(raw, { signal, start = 0, full = false } = {}) {
   const { response, url } = await fetchPublic(raw, { signal, headers: { Accept: 'text/html,application/xhtml+xml,application/pdf,*/*;q=0.8' } });
   if (!response.ok) throw new Error(`A página respondeu HTTP ${response.status}.`);
   const type = (response.headers.get('content-type') || '').toLowerCase();
@@ -279,5 +287,5 @@ export async function readUrl(raw, { signal, start = 0 } = {}) {
     part || '(sem texto)',
     rest > 0 ? `\n[… faltam ${rest.toLocaleString('pt-BR')} caracteres; para continuar, chame read_url com start=${from + part.length}]` : ''
   ].filter(line => line !== '').join('\n');
-  return { url: url.toString(), title, chars: text.length, output };
+  return { url: url.toString(), title, chars: text.length, output, ...(full ? { text } : {}) };
 }

@@ -53,7 +53,7 @@ export function downloadText(filename, text) {
 }
 
 /** Cartão que aparece na mensagem no lugar do bloco ```artefato e abre o painel lateral. */
-function ArtifactCard({ source, closed }) {
+export function ArtifactCard({ source, closed }) {
   const ctx = React.useContext(ArtifactContext);
   const item = React.useMemo(() => parseArtifactSource(source, { closed }), [source, closed]);
   const known = ctx?.byId?.[item.id];

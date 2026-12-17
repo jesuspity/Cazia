@@ -74,8 +74,8 @@ export async function apiBlob(path, { json, signal } = {}) {
 }
 
 /** Faz POST e lê a resposta em streaming (eventos "data: {...}"). */
-export async function streamPost(path, body, { signal, onEvent }) {
-  const response = await doFetch(path, { method: 'POST', body, signal });
+export async function streamPost(path, body, { signal, onEvent, headers }) {
+  const response = await doFetch(path, { method: 'POST', body, signal, ...(headers ? { headers } : {}) });
   if (!response.ok || !response.body) {
     const payload = await response.json().catch(() => null);
     throw new Error(payload?.error || `Erro HTTP ${response.status}`);

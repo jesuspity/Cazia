@@ -6,7 +6,7 @@ import {
   Play, Plus, Quote, Redo2, Strikethrough, Table2, Trash2, Undo2, ArrowLeft, ArrowRight, Eraser
 } from 'lucide-react';
 import MarkdownMessage from './MarkdownMessage.jsx';
-import { docCss, slideCss, sheetCss, themeOf } from './artifactThemes.js';
+import { docCss, slideCss, sheetCss, themeOf, ArtifactThemeContext } from './artifactThemes.js';
 import { htmlToMarkdown, joinSlides, markdownToHtml, slideDensity, slideKind, splitSlides } from './richtext.js';
 import { colName, evaluateSheet, formatValue, parseSheet, toCsv } from './sheet.js';
 import { canvasMeasure, renderMindmap } from './mindmap.js';
@@ -18,7 +18,7 @@ export const ThemedDoc = forwardRef(function ThemedDoc({ content, theme }, ref) 
   return (
     <div className="artifact-paper-wrap">
       <style>{docCss(t, '.artifact-paper .casa-doc')}</style>
-      <div className="artifact-paper" ref={ref}><article className="casa-doc"><MarkdownMessage content={content} /></article></div>
+      <ArtifactThemeContext.Provider value={theme || ''}><div className="artifact-paper" ref={ref}><article className="casa-doc"><MarkdownMessage content={content} /></article></div></ArtifactThemeContext.Provider>
     </div>
   );
 });
@@ -27,6 +27,7 @@ export const ThemedDoc = forwardRef(function ThemedDoc({ content, theme }, ref) 
 export const SlideDeck = forwardRef(function SlideDeck({ content, theme, index, onIndex }, ref) {
   const t = themeOf(theme);
   const slides = useMemo(() => splitSlides(content), [content]);
+  const deckTitle = useMemo(() => (/^#{1,2}\s+(.+)$/m.exec(slides[0] || '')?.[1] || '').replace(/[*_`]/g, ''), [slides]);
   const stageRef = useRef(null);
   const slideRef = useRef(null);
   const [presenting, setPresenting] = useState(false);
@@ -48,7 +49,7 @@ export const SlideDeck = forwardRef(function SlideDeck({ content, theme, index, 
   }, [presenting, current, slides.length, onIndex]);
   const renderSlide = (md, i, extra = {}) => {
     const kind = slideKind(md, i);
-    return <section {...extra} className={`casa-slide ${kind === 'title' ? 'title-slide' : kind === 'section' ? 'section-slide' : slideDensity(md)}`}><MarkdownMessage content={md} /></section>;
+    return <section {...extra} className={`casa-slide ${kind === 'title' ? 'title-slide' : kind === 'section' ? 'section-slide' : slideDensity(md)}`}><MarkdownMessage content={md} />{i > 0 && <div className="slide-foot"><span>{deckTitle}</span><span>{i + 1} / {slides.length}</span></div>}</section>;
   };
   if (!slides.length) return <div className="artifact-empty">Apresentação vazia.</div>;
   return (
