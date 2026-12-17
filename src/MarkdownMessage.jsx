@@ -40,6 +40,21 @@ function textOf(node) {
   return (node.children || []).map(textOf).join('');
 }
 
+/** Baixa um arquivo da pasta de trabalho da conversa (com a sessão, sem abrir outra aba). */
+async function downloadWorkspaceFile(chatId, rel) {
+  const response = await fetch(fileUrl(`/chats/${chatId}/workspace/file?path=${encodeURIComponent(rel)}&download=1`));
+  if (!response.ok) throw new Error(`Erro HTTP ${response.status}`);
+  const blob = await response.blob();
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = rel.split('/').pop();
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1500);
+}
+
 export function downloadText(filename, text) {
   const blob = new Blob([text.endsWith('\n') ? text : `${text}\n`], { type: 'text/plain;charset=utf-8' });
   const url = URL.createObjectURL(blob);
@@ -194,8 +209,13 @@ export default function MarkdownMessage({ content, chatId = null, streaming = fa
             // No modo Agente, links relativos apontam para arquivos da pasta de trabalho.
             const relative = chatId && href && !/^([a-z][a-z0-9+.-]*:|\/\/|#|\/)/i.test(href);
             const target = relative ? fileUrl(`/chats/${chatId}/workspace/file?path=${encodeURIComponent(safeDecode(href.replace(/^\.\//, '')))}&download=1`) : href;
-            // Arquivos gerados abrem no visualizador da Cazia (Ctrl/⌘ + clique baixa).
-            const open = relative ? e => { if (e.metaKey || e.ctrlKey) return; e.preventDefault(); openFile({ chatId, src: 'out', path: safeDecode(href.replace(/^\.\//, '')) }); } : undefined;
+            // Clique baixa o arquivo; Ctrl/⌘ + clique abre no visualizador da Cazia (e, se o download falhar, também abre nele).
+            const open = relative ? e => {
+              e.preventDefault();
+              const rel = safeDecode(href.replace(/^\.\//, ''));
+              if (e.metaKey || e.ctrlKey) { openFile({ chatId, src: 'out', path: rel }); return; }
+              downloadWorkspaceFile(chatId, rel).catch(() => openFile({ chatId, src: 'out', path: rel }));
+            } : undefined;
             return <a href={target} target="_blank" rel="noreferrer noopener" onClick={open} {...props}>{children}</a>;
           },
           img({ src, alt, title }) {
