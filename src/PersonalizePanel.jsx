@@ -1,6 +1,5 @@
 import React, { useEffect, useState } from 'react';
 import { AudioLines, Brain, Check, Pencil, Play, Plus, Square, Trash2, UserRound, X } from 'lucide-react';
-import { Dialog } from './common.jsx';
 import { api } from './api.js';
 import { activeEngine, getVoicePrefs, setVoicePrefs, listBrowserVoices, loadVoiceCatalog, speak, stopSpeaking, speechSupported } from './speech.js';
 
@@ -75,7 +74,8 @@ function VoiceTab() {
   );
 }
 
-export default function PersonalizeModal({ onClose, notify }) {
+/** Configurações → Personalização e memória: instruções, memória e voz (na própria página das Configurações). */
+export default function PersonalizePanel({ notify }) {
   const [tab, setTab] = useState('instructions');
   const [prefs, setPrefs] = useState(null);
   const [memories, setMemories] = useState([]);
@@ -107,8 +107,7 @@ export default function PersonalizeModal({ onClose, notify }) {
   }
 
   return (
-    <Dialog title="Personalização" subtitle="O que a Cazia deve saber sobre você" icon={UserRound} onClose={onClose} wide
-      footer={tab === 'instructions' ? <><span className="muted">Valem para todas as suas conversas.</span><button className="primary-button" onClick={savePrefs} disabled={saved || !prefs}>Salvar</button></> : null}>
+    <section className="settings-section personalize-panel">
       <div className="settings-tabs inner">
         <button className={tab === 'instructions' ? 'active' : ''} onClick={() => setTab('instructions')}><UserRound size={14} /> Instruções</button>
         <button className={tab === 'memory' ? 'active' : ''} onClick={() => setTab('memory')}><Brain size={14} /> Memória <span className="count-pill">{memories.length}</span></button>
@@ -122,6 +121,7 @@ export default function PersonalizeModal({ onClose, notify }) {
           <label className="field"><span>Como você quer que eu responda?</span>
             <textarea className="text-area" rows={5} maxLength={3000} value={prefs.style} onChange={e => { setPrefs({ ...prefs, style: e.target.value }); setSaved(false); }}
               placeholder="Ex.: Respostas diretas, em português do Brasil, com exemplos numéricos. Sem enrolação no começo." /></label>
+          <div className="personalize-save"><span className="muted">Valem para todas as suas conversas.</span><button className="primary-button" onClick={savePrefs} disabled={saved || !prefs}>Salvar</button></div>
         </>
       ) : (
         <>
@@ -154,6 +154,6 @@ export default function PersonalizeModal({ onClose, notify }) {
           </div>
         </>
       )}
-    </Dialog>
+    </section>
   );
 }

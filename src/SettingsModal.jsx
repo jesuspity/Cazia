@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Bug, Copy, Globe, AlertCircle, Check, ChevronDown, ChevronRight, ExternalLink, Info, KeyRound, LoaderCircle,
-  BarChart3, CalendarClock, Plug, Plus, Save, Settings2, SlidersHorizontal, Trash2, X, LogIn, Users, UserRound, Brain, ChevronLeft, Gauge, Leaf
+  BarChart3, CalendarClock, Plug, Plus, Save, Settings2, SlidersHorizontal, Trash2, X, LogIn, Users, UserRound, Brain, ArrowLeft, Gauge, Leaf
 } from 'lucide-react';
 import TokenSaverPanel from './TokenSaverPanel.jsx';
 import UpdatesPanel from './UpdatesPanel.jsx';
@@ -11,6 +11,7 @@ import ModelsPanel from './ModelsPanel.jsx';
 import { AccountPanel } from './AccountModal.jsx';
 import { api } from './api.js';
 import UsersPanel from './UsersPanel.jsx';
+import PersonalizePanel from './PersonalizePanel.jsx';
 import ConnectorsPanel from './ConnectorsPanel.jsx';
 import UsagePanel from './UsagePanel.jsx';
 import SchedulesPanel from './SchedulesPanel.jsx';
@@ -307,12 +308,11 @@ const SECTIONS = [
   ] }
 ];
 
-export default function SettingsModal({ onClose, onSaved, status, notify, models, user, onUser, onOpenPersonalize, initialTab, onConnectorsChanged, onOpenChat, onUpdateInfo, onPendingChange }) {
+export default function SettingsModal({ onClose, onSaved, status, notify, models, user, onUser, initialTab, onConnectorsChanged, onOpenChat, onUpdateInfo, onPendingChange }) {
   const [tab, setTabState] = useState(initialTab || (user.admin ? 'providers' : 'account'));
   // No celular: primeiro a lista de seções, depois a seção escolhida (como nos Ajustes do iPhone).
   const [showNav, setShowNav] = useState(!initialTab);
   const setTab = id => {
-    if (id === 'personalize') { onOpenPersonalize?.(); return; }
     setTabState(id);
     setShowNav(false);
   };
@@ -407,9 +407,8 @@ export default function SettingsModal({ onClose, onSaved, status, notify, models
       <div className={`settings-modal settings-full ${showNav ? 'show-nav' : 'show-content'}`} role="dialog" aria-label="Configurações">
         <nav className="settings-nav" aria-label="Seções das configurações">
           <div className="settings-nav-head">
-            <div className="modal-icon"><Settings2 size={18} /></div>
+            <button className="icon-button settings-exit" onClick={close} aria-label="Sair das configurações" title="Sair das configurações (Esc)"><ArrowLeft size={19} /></button>
             <h2>Configurações</h2>
-            <button className="icon-button settings-close-mobile" onClick={close} aria-label="Fechar"><X size={18} /></button>
           </div>
           {sections.map(g => (
             <div className="settings-nav-group" key={g.group}>
@@ -424,12 +423,11 @@ export default function SettingsModal({ onClose, onSaved, status, notify, models
         </nav>
         <div className="settings-main">
         <div className="settings-header">
-          <button className="icon-button settings-back" onClick={() => setShowNav(true)} aria-label="Voltar às seções"><ChevronLeft size={20} /></button>
+          <button className="icon-button settings-back" onClick={() => setShowNav(true)} aria-label="Voltar às seções"><ArrowLeft size={19} /></button>
           <div><h2>{current?.label || 'Configurações'}</h2><small>{current?.hint || ''}</small></div>
-          <button className="icon-button" onClick={close} aria-label="Fechar"><X size={18} /></button>
         </div>
         <div className="settings-body">
-          {tab === 'account' ? <AccountPanel user={user} notify={notify} onUser={onUser} /> : tab === 'accounts' ? <MyAccountsPanel user={user} notify={notify} onChanged={onSaved} ChatGPTAccount={ChatGPTAccount} /> : tab === 'tokens' ? <TokenSaverPanel notify={notify} onChanged={onSaved} /> : tab === 'models' ? <ModelsPanel user={user} models={models} status={status} notify={notify} onChanged={onSaved} /> : tab === 'users' ? <UsersPanel me={user} notify={notify} onPendingChange={onPendingChange} /> : tab === 'usage' ? <UsagePanel user={user} notify={notify} /> : tab === 'schedules' ? <SchedulesPanel models={models} notify={notify} onOpenChat={onOpenChat} /> : tab === 'connectors' ? <ConnectorsPanel notify={notify} onChanged={onConnectorsChanged} /> : tab === 'errors' ? <ErrorLogPanel notify={notify} /> : !settings ? <div className="settings-loading"><LoaderCircle size={18} className="spin" /> Carregando…</div> : tab === 'providers' ? (
+          {tab === 'account' ? <AccountPanel user={user} notify={notify} onUser={onUser} /> : tab === 'personalize' ? <PersonalizePanel notify={notify} /> : tab === 'accounts' ? <MyAccountsPanel user={user} notify={notify} onChanged={onSaved} ChatGPTAccount={ChatGPTAccount} /> : tab === 'tokens' ? <TokenSaverPanel notify={notify} onChanged={onSaved} /> : tab === 'models' ? <ModelsPanel user={user} models={models} status={status} notify={notify} onChanged={onSaved} /> : tab === 'users' ? <UsersPanel me={user} notify={notify} onPendingChange={onPendingChange} /> : tab === 'usage' ? <UsagePanel user={user} notify={notify} /> : tab === 'schedules' ? <SchedulesPanel models={models} notify={notify} onOpenChat={onOpenChat} /> : tab === 'connectors' ? <ConnectorsPanel notify={notify} onChanged={onConnectorsChanged} /> : tab === 'errors' ? <ErrorLogPanel notify={notify} /> : !settings ? <div className="settings-loading"><LoaderCircle size={18} className="spin" /> Carregando…</div> : tab === 'providers' ? (
             <>
               <div className={`apis-file-banner ${settings.apisFileFound ? 'ok' : 'err'}`}>
                 {settings.apisFileFound ? <Check size={14} /> : <AlertCircle size={14} />}
@@ -522,7 +520,7 @@ export default function SettingsModal({ onClose, onSaved, status, notify, models
             </div>
           )}
         </div>
-        {!['account', 'accounts', 'tokens', 'models', 'users', 'connectors', 'usage', 'schedules', 'errors'].includes(tab) && <div className="settings-footer">
+        {!['account', 'personalize', 'accounts', 'tokens', 'models', 'users', 'connectors', 'usage', 'schedules', 'errors'].includes(tab) && <div className="settings-footer">
           <span className="muted">{dirty ? 'Alterações não salvas' : 'Tudo salvo'}</span>
           <button className="secondary-button" onClick={close}>Fechar</button>
           <button className="primary-button" onClick={save} disabled={saving || !dirty}>{saving ? <LoaderCircle size={14} className="spin" /> : <Save size={14} />} Salvar</button>

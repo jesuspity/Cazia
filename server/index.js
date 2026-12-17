@@ -173,7 +173,7 @@ app.post('/api/invites/accept', (req, res) => {
   try {
     const b = req.body || {};
     // Só estes campos: "admin" (ou qualquer permissão) vinda do formulário é ignorada; quem decide é o convite.
-    const session = acceptInvite({ token: String(b.token || ''), username: b.username, name: b.name, password: b.password });
+    const session = acceptInvite({ token: String(b.token || ''), username: b.username, name: b.name, email: b.email, password: b.password });
     console.log(`Cadastro: conta “${session.user.username}” criada por convite.`);
     res.json(session);
   } catch (error) { inviteFailure(req, error); res.status(error.status || 400).json({ error: error.message }); }
@@ -182,7 +182,7 @@ app.post('/api/access-requests', (req, res) => {
   if (signupBlocked(req, res, 'request', 3, 86400000)) return;
   try {
     const b = req.body || {};
-    const saved = submitAccessRequest({ username: b.username, name: b.name, password: b.password, reason: b.reason, website: b.website, startedAt: b.startedAt });
+    const saved = submitAccessRequest({ username: b.username, name: b.name, email: b.email, password: b.password, reason: b.reason, website: b.website, startedAt: b.startedAt });
     if (saved) console.log('Cadastro: novo pedido de acesso aguardando aprovação.');
     res.json({ ok: true, message: 'Pedido enviado. Aguarde a liberação.' });
   } catch (error) { res.status(error.status || 400).json({ error: error.message }); }

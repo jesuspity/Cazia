@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { AlertCircle, CheckCircle2, Eye, EyeOff, LoaderCircle, LogIn, Lock, MessageSquare, User, UserPlus } from 'lucide-react';
+import { AlertCircle, CheckCircle2, Eye, EyeOff, LoaderCircle, LogIn, Lock, Mail, MessageSquare, User, UserPlus } from 'lucide-react';
 import { api, setToken, IS_HOSTED, getServer } from './api.js';
 
 const inviteFromUrl = () => { try { return new URLSearchParams(window.location.search).get('convite') || ''; } catch { return ''; } };
@@ -27,6 +27,10 @@ function AccountFields({ form, setForm, show, setShow }) {
         <input autoComplete="name" placeholder="Seu nome" value={form.name} maxLength={60} onChange={e => set({ name: e.target.value })} />
       </label>
       <label className="login-field">
+        <Mail size={16} />
+        <input type="email" inputMode="email" autoComplete="email" autoCapitalize="none" placeholder="Seu e-mail" value={form.email} maxLength={120} onChange={e => set({ email: e.target.value.trim() })} />
+      </label>
+      <label className="login-field">
         <Lock size={16} />
         <input type={show ? 'text' : 'password'} autoComplete="new-password" placeholder="Senha (mín. 8 caracteres)" value={form.password} onChange={e => set({ password: e.target.value })} />
         <button type="button" className="icon-button small" onClick={() => setShow(s => !s)} aria-label={show ? 'Ocultar senha' : 'Mostrar senha'}>{show ? <EyeOff size={15} /> : <Eye size={15} />}</button>
@@ -40,6 +44,7 @@ function AccountFields({ form, setForm, show, setShow }) {
 }
 function accountProblem(form) {
   if (!USERNAME_RE.test(form.username)) return 'Usuário: 3 a 32 caracteres, só letras minúsculas, números, ponto, hífen ou sublinhado.';
+  if (!/^[^\s@]{1,64}@[^\s@]+\.[^\s@]{2,}$/.test(form.email)) return 'Informe um e-mail válido (ex.: nome@gmail.com).';
   if (form.password.length < 8) return 'A senha precisa ter pelo menos 8 caracteres.';
   if (form.password !== form.confirm) return 'As senhas não conferem.';
   return '';
@@ -56,7 +61,7 @@ export default function LoginScreen({ onLogin, message }) {
   const [view, setView] = useState(invite ? 'convite' : 'login');
   const [inviteInfo, setInviteInfo] = useState(null);
   const [requestsOn, setRequestsOn] = useState(false);
-  const [form, setForm] = useState({ username: '', name: '', password: '', confirm: '', reason: '', website: '' });
+  const [form, setForm] = useState({ username: '', name: '', email: '', password: '', confirm: '', reason: '', website: '' });
   const openedAt = useRef(0);
 
   useEffect(() => { api('/signup/config').then(c => setRequestsOn(Boolean(c.accessRequests))).catch(() => {}); }, []);
@@ -91,7 +96,7 @@ export default function LoginScreen({ onLogin, message }) {
     if (problem) { setError(problem); return; }
     setBusy(true); setError('');
     try {
-      const data = await api('/invites/accept', { method: 'POST', json: { token: invite, username: form.username, name: form.name, password: form.password } });
+      const data = await api('/invites/accept', { method: 'POST', json: { token: invite, username: form.username, name: form.name, email: form.email, password: form.password } });
       setToken(data.token);
       try { localStorage.setItem('casa-gpt-last-user', form.username); } catch { /* ignore */ }
       clearInviteFromUrl();
@@ -105,7 +110,7 @@ export default function LoginScreen({ onLogin, message }) {
     if (problem) { setError(problem); return; }
     setBusy(true); setError('');
     try {
-      await api('/access-requests', { method: 'POST', json: { username: form.username, name: form.name, password: form.password, reason: form.reason, website: form.website, startedAt: openedAt.current } });
+      await api('/access-requests', { method: 'POST', json: { username: form.username, name: form.name, email: form.email, password: form.password, reason: form.reason, website: form.website, startedAt: openedAt.current } });
       setView('enviado');
     } catch (err) { setError(err.message); } finally { setBusy(false); }
   }
@@ -159,7 +164,7 @@ export default function LoginScreen({ onLogin, message }) {
             </>
           ) : (
             <>
-              {header('Pedir acesso', 'Escolha seu usuário e senha. O administrador precisa aprovar antes de você entrar.')}
+              {header('Criar conta', 'Preencha seus dados. O administrador recebe o pedido e libera o acesso; depois é só entrar com o usuário e a senha que você escolheu.')}
               {errorBox}
               <AccountFields form={form} setForm={setForm} show={show} setShow={setShow} />
               <label className="login-field login-area">
@@ -196,9 +201,10 @@ export default function LoginScreen({ onLogin, message }) {
         <button className="primary-button login-submit" type="submit" disabled={busy || !username.trim() || !password}>
           {busy ? <LoaderCircle size={15} className="spin" /> : <LogIn size={15} />} Entrar
         </button>
+        <div className="login-divider"><span>Ainda não tem conta?</span></div>
         {requestsOn
-          ? <small className="login-hint">Ainda não tem conta? <button type="button" className="link-button" onClick={goRequest}>Pedir acesso</button></small>
-          : <small className="login-hint">Ainda não tem conta? Peça um convite ao administrador.</small>}
+          ? <button type="button" className="secondary-button login-submit" onClick={goRequest}><UserPlus size={15} /> Criar conta</button>
+          : <small className="login-hint">Peça um convite ao administrador: ele envia um link para você criar sua conta.</small>}
       </form>
     </div>
   );

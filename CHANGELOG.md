@@ -1,5 +1,13 @@
 # Histórico de versões
 
+## 5.17.2 — Configurações no celular, cadastro com e-mail e Personalização dentro das Configurações
+
+- **Configurações no celular corrigidas**: os grupos da lista não cortam mais itens (Economia de tokens, Minhas contas, Usuários, Conectores, Erros, Sobre aparecem inteiros). Caminhos longos e a tabela de Uso não alargam mais a página.
+- **Seta para voltar no canto esquerdo** no lugar do X: na lista, sai das Configurações; dentro de uma seção (celular), volta para a lista. Esc continua fechando.
+- **Personalização e memória abre dentro das Configurações**, como as outras seções (Instruções, Memória e Voz), em vez de uma janela à parte.
+- **Cadastro pela tela de login mais claro**: com os pedidos de acesso ligados, aparece o botão **Criar conta** logo abaixo de Entrar. Desligados, a tela explica que é preciso um convite.
+- **E-mail no cadastro**: convite e pedido de acesso pedem e-mail (obrigatório e único); ele aparece em Usuários e nos pedidos pendentes. O administrador também pode informar o e-mail ao criar um usuário.
+
 ## 5.17.1 — atualizar pelo botão reinicia sozinho também no Linux (VPS)
 
 - **Na VPS (systemd), o botão Atualizar reinicia sozinho** no fim, como no Mac com o serviço: o programa sai e o systemd sobe a versão nova (precisa de `Restart=on-failure` ou `Restart=always` no serviço, que já é o caso da VPS). A página recarrega sozinha na versão nova.

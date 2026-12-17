@@ -20,7 +20,6 @@ import Composer, { MAX_FILES, MAX_FILE_BYTES, ModeSwitch } from './Composer.jsx'
 import Palette from './Palette.jsx';
 import { SearchModal, ArtifactsModal } from './SideModals.jsx';
 import ProjectModal from './ProjectModal.jsx';
-import PersonalizeModal from './PersonalizeModal.jsx';
 import HelpModal from './HelpModal.jsx';
 import ApplyDialog from './ApplyDialog.jsx';
 import LibraryModal from './LibraryModal.jsx';
@@ -81,7 +80,6 @@ export default function App() {
   const [updateInfo, setUpdateInfo] = useState(null);
   const [pendingRequests, setPendingRequests] = useState(0);
   const [artifactsOpen, setArtifactsOpen] = useState(false);
-  const [personalizeOpen, setPersonalizeOpen] = useState(false);
   const [helpOpen, setHelpOpen] = useState(false);
   const [applyFor, setApplyFor] = useState(null);
   const [settingsTab, setSettingsTab] = useState('');
@@ -230,7 +228,7 @@ export default function App() {
     setChats([]); setProjects([]); setTags([]); setView(EMPTY_VIEW); setQuery('');
     setActiveId(null); setActiveMeta(null); setMessages([]); setDraft(''); setAttachments([]);
     setArtifactEdits({}); setArtifactId(null); stopSpeaking(); setVoiceChat(false);
-    setSettingsOpen(false); setPersonalizeOpen(false); setProjectModal(null); setPaletteOpen(false); setSearchOpen(false); setArtifactsOpen(false);
+    setSettingsOpen(false); setProjectModal(null); setPaletteOpen(false); setSearchOpen(false); setArtifactsOpen(false);
   }
 
   // Sessão expirada ou senha trocada: volta para o login.
@@ -802,7 +800,7 @@ export default function App() {
     { label: view.mode === 'archived' ? 'Mostrar conversas ativas' : 'Mostrar conversas arquivadas', keywords: 'arquivo', run: () => { setView(v => ({ ...v, mode: v.mode === 'archived' ? 'all' : 'archived' })); setSidebarOpen(true); } },
     { label: 'Assistentes e skills', keywords: 'biblioteca skill comando assistente modelos', run: () => setLibraryOpen('assistants') },
     ...library.assistants.slice(0, 10).map(a => ({ label: `Conversar com ${a.name}`, keywords: 'assistente novo chat', run: () => startAssistantChat(a) })),
-    { label: 'Personalização e memória', keywords: 'instrucoes lembrar sobre mim', run: () => setPersonalizeOpen(true) },
+    { label: 'Personalização e memória', keywords: 'instrucoes lembrar sobre mim', run: () => openSettings('personalize') },
     { label: 'Minha conta (foto e senha)', keywords: 'senha foto perfil avatar', run: () => openSettings('account') },
     { label: sidebarCollapsed ? 'Abrir o menu lateral' : 'Recolher o menu lateral', shortcut: `${MOD} B`, keywords: 'barra lateral sidebar', run: toggleSidebar },
     { label: user.admin ? 'Configurações' : 'Uso e agendamentos', shortcut: `${MOD} ,`, keywords: 'provedores usuarios chaves uso custo tokens agendar tarefas', run: openSettings },
@@ -821,7 +819,7 @@ export default function App() {
         chats={chats} tags={tags} projects={projects} view={view} onView={setView} query={query} onQuery={setQuery} activeId={activeId}
         onNewChat={newChat} onNewProjectChat={id => { newChat(id); setSidebarOpen?.(false); }} onOpenChat={openChat} onChatAction={chatAction} onNewProject={newProject} onEditProject={setProjectModal} onProjectAction={projectAction}
         onOpenSearch={() => { setSearchOpen(true); setSidebarOpen(false); }} onOpenArtifacts={() => { setArtifactsOpen(true); setSidebarOpen(false); }} onOpenSchedules={() => openSettings('schedules')} updateAvailable={Boolean(updateInfo?.available)} pendingRequests={pendingRequests}
-        onOpenSettings={openSettings} onOpenPersonalize={() => { setPersonalizeOpen(true); setSidebarOpen(false); }} onOpenAccount={() => openSettings('account')} onSignOut={signOut} collapsed={sidebarCollapsed} onToggleCollapse={toggleSidebar} onOpenHelp={() => { setHelpOpen(true); setSidebarOpen(false); }} onOpenLibrary={() => setLibraryOpen('assistants')} library={library} />
+        onOpenSettings={openSettings} onOpenPersonalize={() => { openSettings('personalize'); setSidebarOpen(false); }} onOpenAccount={() => openSettings('account')} onSignOut={signOut} collapsed={sidebarCollapsed} onToggleCollapse={toggleSidebar} onOpenHelp={() => { setHelpOpen(true); setSidebarOpen(false); }} onOpenLibrary={() => setLibraryOpen('assistants')} library={library} />
 
       {searchOpen && <SearchModal chats={chats} projects={projects} onOpenChat={openChat} onClose={() => setSearchOpen(false)} />}
       {artifactsOpen && <ArtifactsModal onOpenArtifact={(chatId, id) => openChat(chatId, { artifact: id })} onClose={() => setArtifactsOpen(false)} />}
@@ -928,7 +926,7 @@ export default function App() {
       {workspaceOpen && activeId && (
         <WorkspacePanel isAdmin={Boolean(user.admin)} chatId={activeId} version={filesVersion} refData={refData} onRefUpload={uploadRefFolder} onRefFiles={uploadRefFiles} onRefLocal={pickRefLocal} onRefClear={clearRefFolder} busy={sending && (mode === 'agent' || mode === 'work')} notify={notify} onClose={() => setWorkspaceOpen(false)} />
       )}
-      {settingsOpen && <SettingsModal initialTab={settingsTab} onUser={u => setUser(prev => ({ ...prev, ...u }))} onOpenPersonalize={() => setPersonalizeOpen(true)} status={status} models={status.models} user={user} notify={notify} onConnectorsChanged={refreshLibrary} onOpenChat={id => { setSettingsOpen(false); openChat(id); }} onClose={() => setSettingsOpen(false)} onSaved={() => refreshStatus(true)} onUpdateInfo={setUpdateInfo} onPendingChange={setPendingRequests} />}
+      {settingsOpen && <SettingsModal initialTab={settingsTab} onUser={u => setUser(prev => ({ ...prev, ...u }))} status={status} models={status.models} user={user} notify={notify} onConnectorsChanged={refreshLibrary} onOpenChat={id => { setSettingsOpen(false); openChat(id); }} onClose={() => setSettingsOpen(false)} onSaved={() => refreshStatus(true)} onUpdateInfo={setUpdateInfo} onPendingChange={setPendingRequests} />}
       {paletteOpen && (
         <Palette actions={paletteActions} projects={projects} models={status.models} chats={chats} onOpenChat={openChat}
           onOpenProject={openProject} onUseModel={m => { setSelectedModel(m.key); notify(`Modelo: ${m.name}`); }} onClose={() => setPaletteOpen(false)} />
@@ -939,7 +937,6 @@ export default function App() {
       )}
       {helpOpen && <HelpModal initialTopic={typeof helpOpen === 'string' ? helpOpen : 'start'} onClose={() => setHelpOpen(false)} />}
       {applyFor && activeId && <ApplyDialog chatId={activeId} text={applyFor.text || ''} notify={notify} onClose={() => setApplyFor(null)} onApplied={() => { setFilesVersion(v => v + 1); if (window.innerWidth > 1100) setWorkspaceOpen(true); }} />}
-      {personalizeOpen && <PersonalizeModal notify={notify} onClose={() => setPersonalizeOpen(false)} />}
       {projectModal && (
         <ProjectModal project={projectModal} notify={notify} onClose={() => setProjectModal(null)}
           onChanged={() => { refreshProjects(); refreshChats(); }}

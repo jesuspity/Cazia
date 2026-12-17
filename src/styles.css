@@ -822,7 +822,7 @@ a.icon-button { text-decoration: none; }
 .mini-check { display: inline-flex; align-items: center; gap: 5px; color: var(--muted); font-size: 12px; }
 .user-reset { display: flex; gap: 8px; width: 100%; }
 .user-add { display: flex; flex-direction: column; gap: 9px; padding: 12px; border: 1px dashed var(--border-strong); border-radius: 10px; font-size: 12px; }
-.user-add-grid { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 8px; }
+.user-add-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
 .user-add-foot { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; } .user-add-foot .primary-button { margin-left: auto; }
 
 .palette-backdrop { align-items: start; padding-top: 12vh; }
@@ -1256,7 +1256,10 @@ a.icon-button { text-decoration: none; }
 .settings-nav button small { font-size: 11px; color: var(--muted-2); overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .settings-nav button:hover { background: var(--sidebar-2); }
 .settings-nav button.active { background: var(--panel); color: var(--text); box-shadow: 0 1px 3px rgba(0,0,0,.12); }
-.settings-nav .nav-chevron, .settings-nav .settings-close-mobile, .settings-header .settings-back { display: none; }
+.settings-nav .nav-chevron, .settings-header .settings-back { display: none; }
+/* Os grupos da lista não encolhem (senão cortam itens no celular); a lista rola. */
+.settings-nav > * { flex-shrink: 0; }
+.settings-nav-head .settings-exit { margin-left: -4px; }
 .settings-main { display: flex; flex-direction: column; min-width: 0; min-height: 0; background: var(--panel); }
 .settings-full .settings-header { padding: max(18px, env(safe-area-inset-top)) 28px 14px; border-bottom: 1px solid var(--border); }
 .settings-full .settings-body { padding: 22px 28px 28px; }
@@ -1278,7 +1281,7 @@ a.icon-button { text-decoration: none; }
   .settings-full.show-nav .settings-main, .settings-full.show-content .settings-nav { display: none; }
   .settings-nav { border-right: 0; padding-left: max(14px, env(safe-area-inset-left)); padding-right: max(14px, env(safe-area-inset-right)); }
   .settings-nav-head h2 { font-size: 26px; }
-  .settings-nav .settings-close-mobile, .settings-header .settings-back { display: inline-flex; }
+  .settings-header .settings-back { display: inline-flex; }
   .settings-nav button { padding: 12px; min-height: 52px; background: var(--panel); border-radius: 0; }
   .settings-nav-group { gap: 0; border-radius: 12px; overflow: hidden; border: 1px solid var(--border); padding: 0; }
   .settings-nav-group button + button { border-top: 1px solid var(--border); }
@@ -1643,3 +1646,10 @@ button.message-file:hover { border-color: var(--accent); }
 .updates-note.warn { align-items: center; flex-wrap: wrap; border-color: rgba(224, 160, 32, .45); background: rgba(224, 160, 32, .08); }
 .updates-note.warn > svg { color: #c98a0b; }
 .updates-note.warn > span { flex: 1 1 240px; }
+.login-divider { display: flex; align-items: center; gap: 10px; margin-top: 6px; color: var(--muted); font-size: 12.5px; }
+.login-divider::before, .login-divider::after { content: ''; flex: 1; height: 1px; background: var(--border); }
+.personalize-save { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-top: 10px; flex-wrap: wrap; }
+/* Celular: caminhos longos quebram linha e tabelas largas rolam de lado, sem alargar a página. */
+.settings-body code { overflow-wrap: anywhere; }
+.lib-list:has(> .usage-table) { overflow-x: auto; }
+@media (max-width: 700px) { .usage-table { min-width: 480px; } }

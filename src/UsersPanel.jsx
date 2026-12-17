@@ -55,7 +55,7 @@ export function ProfileEditor({ value, onChange, providers, allowAdmin = false }
 /** Aba "Usuários" das Configurações (administradores). */
 export default function UsersPanel({ me, notify, onPendingChange }) {
   const [users, setUsers] = useState(null);
-  const [form, setForm] = useState({ username: '', name: '', password: '', admin: false, agent: false });
+  const [form, setForm] = useState({ username: '', name: '', email: '', password: '', admin: false, agent: false });
   const [resetting, setResetting] = useState(null);
   const [newPassword, setNewPassword] = useState('');
   const [providers, setProviders] = useState([]);
@@ -88,7 +88,7 @@ export default function UsersPanel({ me, notify, onPendingChange }) {
 
   async function create(event) {
     event.preventDefault();
-    try { await api('/users', { method: 'POST', json: { ...form, ...(signup ? { work: signup.defaults.work, ownAccounts: signup.defaults.ownAccounts, limits: signup.defaults.limits, providers: signup.defaults.providers } : {}), agent: form.agent } }); setForm({ username: '', name: '', password: '', admin: false, agent: false }); notify('Usuário criado.'); load(); } catch (e) { notify(e.message); }
+    try { await api('/users', { method: 'POST', json: { ...form, ...(signup ? { work: signup.defaults.work, ownAccounts: signup.defaults.ownAccounts, limits: signup.defaults.limits, providers: signup.defaults.providers } : {}), agent: form.agent } }); setForm({ username: '', name: '', email: '', password: '', admin: false, agent: false }); notify('Usuário criado.'); load(); } catch (e) { notify(e.message); }
   }
   async function patch(username, body, message) {
     try { await api(`/users/${username}`, { method: 'PATCH', json: body }); if (message) notify(message); load(); } catch (e) { notify(e.message); }
@@ -135,7 +135,7 @@ export default function UsersPanel({ me, notify, onPendingChange }) {
         {users.map(u => (
           <div className="user-row" key={u.username}>
             <div className="user-row-main">
-              <strong>{u.name}</strong><small>{u.username}</small>
+              <strong>{u.name}</strong><small>{u.username}{u.email ? ` · ${u.email}` : ''}</small>
               {u.admin && <span className="badge">admin</span>}
               {u.agent && !u.admin && <span className="badge">agente</span>}
               {u.work && !u.admin && <span className="badge">trabalho</span>}
@@ -188,6 +188,7 @@ export default function UsersPanel({ me, notify, onPendingChange }) {
         <div className="user-add-grid">
           <input className="text-input" placeholder="usuário (ex.: maria)" value={form.username} onChange={e => setForm({ ...form, username: e.target.value })} autoComplete="off" />
           <input className="text-input" placeholder="Nome (ex.: Maria)" value={form.name} onChange={e => setForm({ ...form, name: e.target.value })} autoComplete="off" />
+          <input className="text-input" type="email" placeholder="E-mail (opcional)" value={form.email} onChange={e => setForm({ ...form, email: e.target.value.trim() })} autoComplete="off" />
           <input className="text-input" type="text" placeholder="Senha (mín. 6 caracteres)" value={form.password} onChange={e => setForm({ ...form, password: e.target.value })} autoComplete="off" />
         </div>
         <div className="user-add-foot">
@@ -248,7 +249,7 @@ export default function UsersPanel({ me, notify, onPendingChange }) {
         <small className="muted">Com a opção ligada, a tela de login mostra “Pedir acesso”. A pessoa escolhe usuário e senha e espera você aprovar. Pedidos pendentes expiram em 14 dias.</small>
         {requests.map(r => (
           <div className="invite-row" key={r.id}>
-            <div><strong>{r.name} <small>({r.username})</small></strong><small>{r.reason || 'Sem motivo informado'} · {fmtDate(r.createdAt)}</small></div>
+            <div><strong>{r.name} <small>({r.username})</small></strong><small>{r.email ? `${r.email} · ` : ''}{r.reason || 'Sem motivo informado'} · {fmtDate(r.createdAt)}</small></div>
             <span />
             <button className="primary-button small" onClick={() => setApproving({ ...r, profile: { ...(signup?.defaults || {}), admin: false } })}><UserCheck size={13} /> Aprovar</button>
             <button className="secondary-button small" onClick={() => reject(r)}><UserX size={13} /> Recusar</button>

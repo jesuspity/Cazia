@@ -78,7 +78,8 @@ export function loadUsers() {
             // Pode conectar contas próprias (Minhas contas). Padrão: sim.
             ownAccounts: Boolean(u.admin || (u.contasProprias ?? u.ownAccounts ?? true)),
             // Limites de uso (0 = sem limite). Administradores não têm limite.
-            limits: u.admin ? null : cleanLimits(u.limites ?? u.limits)
+            limits: u.admin ? null : cleanLimits(u.limites ?? u.limits),
+            email: cleanEmail(u.email)
           }))
           .filter(u => u.username && u.password)
       };
@@ -195,7 +196,18 @@ function avatarVersion(username) {
 }
 
 export function publicUser(user) {
-  return { username: user.username, name: user.name || user.username, admin: user.admin, agent: Boolean(user.agent), work: Boolean(user.work ?? user.agent), ownAccounts: user.ownAccounts !== false, limits: user.limits || null, providers: Array.isArray(user.providers) ? user.providers : null, avatar: avatarVersion(user.username) };
+  return { username: user.username, name: user.name || user.username, admin: user.admin, agent: Boolean(user.agent), work: Boolean(user.work ?? user.agent), ownAccounts: user.ownAccounts !== false, limits: user.limits || null, providers: Array.isArray(user.providers) ? user.providers : null, email: user.email || '', avatar: avatarVersion(user.username) };
+}
+
+/** E-mail em minúsculas, ou '' se não parecer um e-mail. */
+export function cleanEmail(value) {
+  const email = String(value || '').trim().toLowerCase();
+  return email.length <= 120 && /^[^\s@]{1,64}@[^\s@]+\.[^\s@]{2,}$/.test(email) ? email : '';
+}
+/** Já existe um usuário com este e-mail? */
+export function emailInUse(email) {
+  const clean = cleanEmail(email);
+  return Boolean(clean) && readUsersFile().list.some(u => cleanEmail(u.email) === clean);
 }
 
 /** Limites de uso por usuário: mensagens e tokens por dia, custo estimado por mês (US$). 0 = sem limite. */
@@ -256,7 +268,7 @@ export function userExists(username) {
  * Cria um usuário. "passwordHash" serve para pedidos de acesso aprovados (a senha já chegou em hash).
  * Campos novos (5.17): work (modo Trabalho), ownAccounts (Minhas contas) e limits.
  */
-export function createUser({ username, name, password, passwordHash = '', admin = false, agent = false, work, ownAccounts, limits = null, providers = null }) {
+export function createUser({ username, name, email = '', password, passwordHash = '', admin = false, agent = false, work, ownAccounts, limits = null, providers = null }) {
   const login = String(username || '').trim().toLowerCase();
   if (!USERNAME_RE.test(login)) throw fail('Usuário: 2 a 32 letras minúsculas, números, ponto, hífen ou sublinhado.');
   if (!(passwordHash && isHashed(passwordHash))) {
@@ -266,7 +278,10 @@ export function createUser({ username, name, password, passwordHash = '', admin 
   const { json, list } = readUsersFile();
   if (findRaw(list, login)) throw fail('Já existe um usuário com esse nome.', 409);
   const isAdmin = Boolean(admin);
+  if (String(email || '').trim() && !cleanEmail(email)) throw fail('E-mail inválido.');
+  if (cleanEmail(email) && emailInUse(email)) throw fail('Já existe um usuário com esse e-mail.', 409);
   const entry = { usuario: login, senha: passwordHash && isHashed(passwordHash) ? passwordHash : hashPassword(password), nome: String(name || login).trim().slice(0, 60) || login, admin: isAdmin, agente: Boolean(agent || isAdmin) };
+  if (cleanEmail(email)) entry.email = cleanEmail(email);
   if (!isAdmin) {
     if (work !== undefined) entry.trabalho = Boolean(work);
     if (ownAccounts !== undefined) entry.contasProprias = Boolean(ownAccounts);
@@ -292,6 +307,12 @@ export function updateUser(username, patch, { actor } = {}) {
   if (patch.agent !== undefined) raw.agente = Boolean(patch.agent);
   if (patch.work !== undefined) raw.trabalho = Boolean(patch.work);
   if (patch.ownAccounts !== undefined) raw.contasProprias = Boolean(patch.ownAccounts);
+  if (patch.email !== undefined) {
+    const email = cleanEmail(patch.email);
+    if (String(patch.email || '').trim() && !email) throw fail('E-mail inválido.');
+    if (email && email !== cleanEmail(raw.email) && emailInUse(email)) throw fail('Já existe um usuário com esse e-mail.', 409);
+    if (email) raw.email = email; else delete raw.email;
+  }
   if (patch.limits !== undefined) {
     delete raw.limits;
     const limits = cleanLimits(patch.limits);

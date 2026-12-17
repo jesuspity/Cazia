@@ -8,7 +8,7 @@ import crypto from 'node:crypto';
 import path from 'node:path';
 import { DATA_DIR, readJSON, writeJSON, newId } from './storage.js';
 import { getSettings, saveSettings } from './settings.js';
-import { createUser, userExists, startSession, cleanLimits, cleanProviderList, defaultPasswords } from './auth.js';
+import { createUser, userExists, startSession, cleanLimits, cleanProviderList, defaultPasswords, cleanEmail, emailInUse } from './auth.js';
 import { hashPassword, validateSignupPassword } from './passwords.js';
 
 const INVITES_FILE = path.join(DATA_DIR, 'invites.json');
@@ -63,14 +63,16 @@ export function allowAttempt(scope, ip, max, windowMs, now = Date.now()) {
 export function resetAttemptsForTests() { buckets.clear(); }
 
 // ---------- Campos do formulário público ----------
-function checkAccountFields({ username, name, password }) {
+function checkAccountFields({ username, name, email, password }) {
   const login = String(username || '').trim().toLowerCase();
   if (!USERNAME_RE.test(login)) throw fail('Usuário: 3 a 32 caracteres, só letras minúsculas, números, ponto, hífen ou sublinhado.');
   const display = String(name || '').trim();
   if (display.length > 60) throw fail('O nome pode ter no máximo 60 caracteres.');
+  const mail = cleanEmail(email);
+  if (!mail) throw fail('Informe um e-mail válido (ex.: nome@gmail.com).');
   const problem = validateSignupPassword(password, { username: login, banned: [...defaultPasswords()] });
   if (problem) throw fail(problem);
-  return { login, display: display || login };
+  return { login, display: display || login, mail };
 }
 
 // ---------- Convites ----------
@@ -137,14 +139,15 @@ export function checkInvite(token, now = Date.now()) {
 }
 
 /** Cria a conta pelo convite e devolve a sessão (mesmo formato do login). */
-export function acceptInvite({ token, username, name, password } = {}, now = Date.now()) {
+export function acceptInvite({ token, username, name, email, password } = {}, now = Date.now()) {
   const data = readInvites();
   const inv = findByToken(data.invites, token);
   if (!inv || inviteState(inv, now) !== 'ativo') throw fail(INVALID, 404, { invalidInvite: true });
-  const { login, display } = checkAccountFields({ username, name, password });
+  const { login, display, mail } = checkAccountFields({ username, name, email, password });
   if (userExists(login)) throw fail('Esse nome de usuário já está em uso. Escolha outro.', 409);
+  if (emailInUse(mail)) throw fail('Esse e-mail já está cadastrado. Se a conta é sua, entre pelo login.', 409);
   const p = inv.profile || cleanProfile({});
-  createUser({ username: login, name: display, password, admin: Boolean(p.admin), agent: p.agent, work: p.work, ownAccounts: p.ownAccounts, limits: p.limits, providers: p.providers });
+  createUser({ username: login, name: display, email: mail, password, admin: Boolean(p.admin), agent: p.agent, work: p.work, ownAccounts: p.ownAccounts, limits: p.limits, providers: p.providers });
   inv.uses += 1;
   inv.usedBy = [...(inv.usedBy || []), { username: login, at: now }].slice(-50);
   writeInvites(data);
@@ -157,7 +160,7 @@ function writeRequests(data, now = Date.now()) {
   data.requests = data.requests.filter(r => r.expiresAt > now);
   writeJSON(REQUESTS_FILE, data);
 }
-const publicRequest = r => ({ id: r.id, username: r.username, name: r.name, reason: r.reason, createdAt: r.createdAt, expiresAt: r.expiresAt });
+const publicRequest = r => ({ id: r.id, username: r.username, name: r.name, email: r.email || '', reason: r.reason, createdAt: r.createdAt, expiresAt: r.expiresAt });
 
 export function listAccessRequests(now = Date.now()) {
   return readRequests().requests.filter(r => r.expiresAt > now).map(publicRequest).sort((a, b) => a.createdAt - b.createdAt);
@@ -167,18 +170,18 @@ export function listAccessRequests(now = Date.now()) {
  * Pedido de acesso pelo formulário da tela de login. A resposta para a pessoa é sempre a mesma
  * (não revela se o usuário já existe). Devolve true quando o pedido foi guardado.
  */
-export function submitAccessRequest({ username, name, password, reason, website, startedAt } = {}, now = Date.now()) {
+export function submitAccessRequest({ username, name, email, password, reason, website, startedAt } = {}, now = Date.now()) {
   if (!accessRequestsEnabled()) throw fail('Pedidos de acesso estão desligados. Peça um convite ao administrador.', 403);
   // Robôs costumam preencher o campo escondido ou enviar na hora.
   if (website) return false;
   if (!Number.isFinite(Number(startedAt)) || now - Number(startedAt) < MIN_FILL_MS) return false;
-  const { login, display } = checkAccountFields({ username, name, password });
+  const { login, display, mail } = checkAccountFields({ username, name, email, password });
   const text = String(reason || '').trim().slice(0, 200);
   const data = readRequests();
   data.requests = data.requests.filter(r => r.expiresAt > now);
-  if (userExists(login) || data.requests.some(r => r.username === login)) return false;
+  if (userExists(login) || emailInUse(mail) || data.requests.some(r => r.username === login || r.email === mail)) return false;
   if (data.requests.length >= MAX_PENDING) return false;
-  data.requests.push({ id: newId('req-'), username: login, name: display, reason: text, passwordHash: hashPassword(password), createdAt: now, expiresAt: now + REQUEST_DAYS * DAY });
+  data.requests.push({ id: newId('req-'), username: login, name: display, email: mail, reason: text, passwordHash: hashPassword(password), createdAt: now, expiresAt: now + REQUEST_DAYS * DAY });
   writeRequests(data, now);
   return true;
 }
@@ -188,7 +191,7 @@ export function approveAccessRequest(id, profile, now = Date.now()) {
   const req = data.requests.find(r => r.id === id && r.expiresAt > now);
   if (!req) throw fail('Pedido não encontrado (pode ter expirado).', 404);
   const p = cleanProfile(profile || getNewUserDefaults(), { allowAdmin: true });
-  const user = createUser({ username: req.username, name: req.name, passwordHash: req.passwordHash, admin: p.admin, agent: p.agent, work: p.work, ownAccounts: p.ownAccounts, limits: p.limits, providers: p.providers });
+  const user = createUser({ username: req.username, name: req.name, email: req.email || '', passwordHash: req.passwordHash, admin: p.admin, agent: p.agent, work: p.work, ownAccounts: p.ownAccounts, limits: p.limits, providers: p.providers });
   data.requests = data.requests.filter(r => r.id !== id);
   writeRequests(data, now);
   return user;
