@@ -72,7 +72,13 @@ export function loadUsers() {
             // Modo Agente (arquivos e comandos): administradores por padrão; outros só com "agente": true.
             agent: Boolean(u.agente ?? u.agent ?? u.admin),
             // Provedores liberados: lista de ids em "provedores"; ausente ou vazia = todos. Administradores sempre têm todos.
-            providers: u.admin || !Array.isArray(u.provedores ?? u.providers) || !(u.provedores ?? u.providers).length ? null : (u.provedores ?? u.providers).map(String).slice(0, 100)
+            providers: u.admin || !Array.isArray(u.provedores ?? u.providers) || !(u.provedores ?? u.providers).length ? null : (u.provedores ?? u.providers).map(String).slice(0, 100),
+            // Modo Trabalho: quem não tem a opção própria segue o Agente (como antes da 5.17).
+            work: Boolean(u.admin || (u.trabalho ?? u.work ?? u.agente ?? u.agent)),
+            // Pode conectar contas próprias (Minhas contas). Padrão: sim.
+            ownAccounts: Boolean(u.admin || (u.contasProprias ?? u.ownAccounts ?? true)),
+            // Limites de uso (0 = sem limite). Administradores não têm limite.
+            limits: u.admin ? null : cleanLimits(u.limites ?? u.limits)
           }))
           .filter(u => u.username && u.password)
       };
@@ -97,7 +103,7 @@ function persist() {
 }
 
 // Senhas de exemplo publicadas no GitHub: não valem para acesso de fora.
-function defaultPasswords() {
+export function defaultPasswords() {
   try {
     const json = JSON.parse(fs.readFileSync(EXAMPLE_FILE, 'utf8'));
     return new Set((json.usuarios || []).map(u => String(u.senha || '')).filter(Boolean));
@@ -189,8 +195,21 @@ function avatarVersion(username) {
 }
 
 export function publicUser(user) {
-  return { username: user.username, name: user.name || user.username, admin: user.admin, agent: Boolean(user.agent), providers: Array.isArray(user.providers) ? user.providers : null, avatar: avatarVersion(user.username) };
+  return { username: user.username, name: user.name || user.username, admin: user.admin, agent: Boolean(user.agent), work: Boolean(user.work ?? user.agent), ownAccounts: user.ownAccounts !== false, limits: user.limits || null, providers: Array.isArray(user.providers) ? user.providers : null, avatar: avatarVersion(user.username) };
 }
+
+/** Limites de uso por usuário: mensagens e tokens por dia, custo estimado por mês (US$). 0 = sem limite. */
+export function cleanLimits(value) {
+  if (!value || typeof value !== 'object') return null;
+  const int = (v, max) => Math.min(max, Math.max(0, Math.floor(Number(v) || 0)));
+  const out = {
+    messagesPerDay: int(value.messagesPerDay ?? value.mensagensDia, 100000),
+    tokensPerDay: int(value.tokensPerDay ?? value.tokensDia, 1e10),
+    costPerMonth: Math.min(100000, Math.max(0, Math.round((Number(value.costPerMonth ?? value.custoMes) || 0) * 100) / 100))
+  };
+  return out.messagesPerDay || out.tokensPerDay || out.costPerMonth ? out : null;
+}
+const rawLimits = limits => (limits ? { mensagensDia: limits.messagesPerDay, tokensDia: limits.tokensPerDay, custoMes: limits.costPerMonth } : null);
 
 export function tokenFrom(req) {
   const header = req.headers.authorization || '';
@@ -227,14 +246,34 @@ export function canUseProvider(user, providerID) {
   return !user || !Array.isArray(user.providers) || user.providers.includes(providerID);
 }
 
-export function createUser({ username, name, password, admin = false, agent = false, providers = null }) {
+/** O nome de usuário já existe (sem diferenciar maiúsculas)? */
+export function userExists(username) {
+  const login = String(username || '').trim().toLowerCase();
+  return Boolean(findRaw(readUsersFile().list, login));
+}
+
+/**
+ * Cria um usuário. "passwordHash" serve para pedidos de acesso aprovados (a senha já chegou em hash).
+ * Campos novos (5.17): work (modo Trabalho), ownAccounts (Minhas contas) e limits.
+ */
+export function createUser({ username, name, password, passwordHash = '', admin = false, agent = false, work, ownAccounts, limits = null, providers = null }) {
   const login = String(username || '').trim().toLowerCase();
   if (!USERNAME_RE.test(login)) throw fail('Usuário: 2 a 32 letras minúsculas, números, ponto, hífen ou sublinhado.');
-  const problem = validateNewPassword(password);
-  if (problem) throw fail(problem);
+  if (!(passwordHash && isHashed(passwordHash))) {
+    const problem = validateNewPassword(password);
+    if (problem) throw fail(problem);
+  }
   const { json, list } = readUsersFile();
   if (findRaw(list, login)) throw fail('Já existe um usuário com esse nome.', 409);
-  list.push({ usuario: login, senha: hashPassword(password), nome: String(name || login).trim().slice(0, 60) || login, admin: Boolean(admin), agente: Boolean(agent || admin), ...(cleanProviderList(providers) && !admin ? { provedores: cleanProviderList(providers) } : {}) });
+  const isAdmin = Boolean(admin);
+  const entry = { usuario: login, senha: passwordHash && isHashed(passwordHash) ? passwordHash : hashPassword(password), nome: String(name || login).trim().slice(0, 60) || login, admin: isAdmin, agente: Boolean(agent || isAdmin) };
+  if (!isAdmin) {
+    if (work !== undefined) entry.trabalho = Boolean(work);
+    if (ownAccounts !== undefined) entry.contasProprias = Boolean(ownAccounts);
+    if (cleanProviderList(providers)) entry.provedores = cleanProviderList(providers);
+    if (cleanLimits(limits)) entry.limites = rawLimits(cleanLimits(limits));
+  }
+  list.push(entry);
   writeUsersFile(json);
   return publicUser(loadUsers().find(u => u.username === login));
 }
@@ -251,6 +290,13 @@ export function updateUser(username, patch, { actor } = {}) {
     raw.admin = Boolean(patch.admin);
   }
   if (patch.agent !== undefined) raw.agente = Boolean(patch.agent);
+  if (patch.work !== undefined) raw.trabalho = Boolean(patch.work);
+  if (patch.ownAccounts !== undefined) raw.contasProprias = Boolean(patch.ownAccounts);
+  if (patch.limits !== undefined) {
+    delete raw.limits;
+    const limits = cleanLimits(patch.limits);
+    if (limits) raw.limites = rawLimits(limits); else delete raw.limites;
+  }
   if (patch.providers !== undefined) {
     const ids = cleanProviderList(patch.providers);
     delete raw.providers;

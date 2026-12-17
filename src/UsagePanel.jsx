@@ -12,6 +12,8 @@ export default function UsagePanel({ user, notify }) {
   const [data, setData] = useState(null);
   const [prices, setPrices] = useState({});
   const [dirty, setDirty] = useState(false);
+  const [limits, setLimits] = useState(null);
+  useEffect(() => { api('/limits').then(setLimits).catch(() => {}); }, []);
 
   async function load() {
     try {
@@ -32,6 +34,7 @@ export default function UsagePanel({ user, notify }) {
     <div className="lib-list">
       <div className="agent-settings-head"><strong>Uso e custo</strong>
         <small>Soma os tokens de cada resposta{data.scope === 'all' ? ' de todos os usuários' : ' das suas conversas'}. Quando o provedor não informa a contagem, o programa estima (≈ 4 caracteres por token). O ChatGPT pela conta entra na sua assinatura (sem custo por token). O custo é uma estimativa com os preços que você informar abaixo.</small></div>
+      {limits && <LimitsCard data={limits} admin={user.admin} />}
       <div className="field-row">
         <label className="field"><span>Período</span>
           <select value={days} onChange={e => setDays(Number(e.target.value))}>{[7, 30, 90, 365].map(d => <option key={d} value={d}>Últimos {d} dias</option>)}</select>
@@ -62,6 +65,46 @@ export default function UsagePanel({ user, notify }) {
         </table>
       ) : <div className="lib-empty">Ainda não há respostas neste período.</div>}
       {user.admin && dirty && <div className="lib-actions"><button className="primary-button" onClick={savePrices}>Salvar preços</button></div>}
+    </div>
+  );
+}
+
+/** Barra de consumo de um limite (verde, amarela a partir de 80%, vermelha no limite). */
+function LimitLine({ label, used, limit, money = false }) {
+  const pct = Math.min(100, Math.round((used / limit) * 100));
+  const show = v => (money ? `US$ ${Number(v).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}` : fmt(v));
+  return (
+    <div className="limit-line">
+      <span>{label}</span>
+      <div className="limit-bar" role="progressbar" aria-valuenow={pct} aria-valuemin={0} aria-valuemax={100} aria-label={label}><i className={pct >= 100 ? 'full' : pct >= 80 ? 'warn' : ''} style={{ width: `${pct}%` }} /></div>
+      <span>{show(used)} de {show(limit)}</span>
+    </div>
+  );
+}
+function limitLines(limits, used) {
+  if (!limits) return null;
+  return (
+    <>
+      {limits.messagesPerDay > 0 && <LimitLine label="Mensagens hoje" used={used.messages} limit={limits.messagesPerDay} />}
+      {limits.tokensPerDay > 0 && <LimitLine label="Tokens hoje" used={used.tokens} limit={limits.tokensPerDay} />}
+      {limits.costPerMonth > 0 && <LimitLine label="Custo do mês" used={used.cost} limit={limits.costPerMonth} money />}
+    </>
+  );
+}
+/** Configurações → Uso: o próprio limite e consumo (e, para o administrador, o de todos). */
+function LimitsCard({ data, admin }) {
+  const others = (data.all || []).filter(u => !u.admin && u.limits);
+  return (
+    <div className="limit-card">
+      <strong>Limites de uso</strong>
+      {admin
+        ? <small className="muted">Administradores não têm limite. O uso de contas próprias (Minhas contas) não conta para ninguém. Mensagens e tokens renovam à meia-noite; o custo, no dia 1º.</small>
+        : data.mine.limits
+          ? <>{limitLines(data.mine.limits, data.mine.used)}<small className="muted">Renova à meia-noite (custo: no dia 1º). O uso das suas contas próprias (Minhas contas) não conta.</small></>
+          : <small className="muted">Seu usuário não tem limite de uso.</small>}
+      {admin && (others.length
+        ? others.map(u => <div key={u.username} className="limit-user"><b>{u.name} <small>({u.username})</small></b>{limitLines(u.limits, u.used)}</div>)
+        : <small className="muted">Nenhum usuário tem limite definido (Configurações → Usuários → Limites).</small>)}
     </div>
   );
 }

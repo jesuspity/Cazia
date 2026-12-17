@@ -7,7 +7,7 @@ import { DATA_DIR } from './storage.js';
 export const LOG_DIR = path.join(DATA_DIR, 'logs');
 export const ERROR_LOG = path.join(LOG_DIR, 'erros.jsonl');
 const MAX_BYTES = 5 * 1024 * 1024;
-const KINDS = new Set(['modelo', 'ferramenta', 'servidor', 'interface', 'atualizacao']);
+const KINDS = new Set(['modelo', 'ferramenta', 'servidor', 'interface', 'atualizacao', 'cadastro']);
 
 const clip = (value, max) => (value === undefined || value === null ? undefined : String(value).slice(0, max));
 // Nunca grava segredos: tokens, chaves e senhas são mascarados.

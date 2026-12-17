@@ -4,11 +4,12 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { ArrowDown, ArrowUp, ExternalLink, LoaderCircle, Plus, RefreshCw, Save, X } from 'lucide-react';
 import { api } from './api.js';
 import { IntelBadge, QuotaCell, costLabel, costTitle } from './ModelPicker.jsx';
+import { valueExplain, valueScore, DEFAULT_SUBSCRIPTION_COST } from './ranking.js';
 
 const STRATEGY_TEXT = {
-  value: ['Custo-benefício', 'Divide o índice de inteligência pelo custo por milhão de tokens. Modelos grátis contam com um custo mínimo, para a inteligência ainda pesar.'],
-  smart: ['Maior inteligência', 'Só o índice de inteligência, do maior para o menor.'],
-  cheap: ['Econômico', 'Primeiro o menor custo; entre modelos de mesmo custo, o mais inteligente.'],
+  value: ['Custo-benefício', 'Inteligência ÷ custo (US$ por milhão de tokens). Modelos grátis contam como custo 0,0001, então os grátis de nota alta ficam no topo; assinaturas (ChatGPT) contam com o custo definido abaixo. Pagos sem preço conhecido vão para o fim.'],
+  smart: ['Maior inteligência', 'Só a inteligência, da maior para a menor; entre notas iguais, o mais barato.'],
+  cheap: ['Econômico', 'Menor custo primeiro (todos os grátis empatam) e, entre custos iguais, o mais inteligente. Pagos sem preço vão para o fim.'],
   custom: ['Minha ordem', 'Exatamente a ordem que você montar abaixo.']
 };
 
@@ -24,6 +25,7 @@ export default function ModelsPanel({ user, models, notify, onChanged }) {
   const [overrides, setOverrides] = useState({});
   const [filter, setFilter] = useState('');
   const [quota, setQuota] = useState(null);
+  const [subCost, setSubCost] = useState('');
   const loadQuota = () => api('/models/quota').then(setQuota).catch(() => setQuota({}));
 
   const loadPreview = () => api('/auto-model/preview').then(setPreview).catch(e => notify(e.message));
@@ -31,7 +33,7 @@ export default function ModelsPanel({ user, models, notify, onChanged }) {
     api('/auto-model').then(setConfig).catch(e => notify(e.message));
     loadPreview();
     api('/models/intel').then(setIntel).catch(() => {});
-    if (user.admin) api('/settings').then(s => setOverrides(s.modelIntel || {})).catch(() => {});
+    if (user.admin) api('/settings').then(s => { setOverrides(s.modelIntel || {}); setSubCost(String(s.rankingSubscriptionCost ?? DEFAULT_SUBSCRIPTION_COST)); }).catch(() => {});
     if (user.admin) loadQuota();
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -48,6 +50,9 @@ export default function ModelsPanel({ user, models, notify, onChanged }) {
     setBusy(true);
     try { setIntel(await api('/models/intel/refresh', { method: 'POST' })); onChanged?.(); loadPreview(); } catch (e) { notify(e.message); } finally { setBusy(false); }
   }
+  async function saveSubCost() {
+    try { await api('/settings', { method: 'PUT', json: { rankingSubscriptionCost: Number(String(subCost).replace(',', '.')) } }); notify('Custo das assinaturas salvo.'); onChanged?.(); loadPreview(); } catch (e) { notify(e.message); }
+  }
   async function saveOverrides() {
     try { await api('/models/intel/overrides', { method: 'PUT', json: { overrides } }); notify('Notas salvas.'); onChanged?.(); loadPreview(); } catch (e) { notify(e.message); }
   }
@@ -59,13 +64,18 @@ export default function ModelsPanel({ user, models, notify, onChanged }) {
     <div className="models-panel">
       <section className="settings-section">
         <h3>Modelo Automático</h3>
-        <p className="muted">No seletor de modelos, o grupo <strong>Automático</strong> tem quatro opções. A Cazia escolhe o melhor modelo disponível pela estratégia e, se ele falhar antes de responder (limite de uso, fora do ar), passa sozinha para o próximo da lista. Modelos com falha ficam de fora e os instáveis vão para o fim. A resposta mostra qual modelo atendeu.</p>
+        <p className="muted">No seletor de modelos, o grupo <strong>Automático</strong> tem quatro opções. A Cazia escolhe o melhor modelo disponível pela estratégia e, se ele falhar antes de responder (limite de uso, fora do ar), passa sozinha para o próximo da lista. A resposta mostra qual modelo atendeu.</p>
+        <p className="muted">Regras em todas as estratégias: modelos com falha permanente ficam de fora; instáveis ou sem cota (Restante 0%) vão para o fim; notas estimadas pelo nome (≈) valem 10% menos. A ordenação do seletor de modelos usa exatamente a mesma conta.</p>
         <div className="strategy-grid">
           {Object.entries(STRATEGY_TEXT).map(([id, [title, text]]) => (
             <div className="strategy-card" key={id}>
               <strong>{title}</strong>
               <small>{text}</small>
-              <ol>{(preview?.[id] || []).map(m => <li key={m.key}><span>{m.name}</span> <IntelBadge intel={m.intel} /> <em>{m.providerName} · {costLabel(m.intel)}</em></li>)}</ol>
+              <ol>{(preview?.[id] || []).map(m => (
+                <li key={m.key}><span>{m.name}</span> <IntelBadge intel={m.intel} /> <em>{m.providerName} · {costLabel(m.intel)}</em>
+                  {id !== 'custom' && <small className="strategy-math" title="Conta usada no ranking (inteligência ÷ custo efetivo)">{valueExplain(m.intel, preview?._opts)}{m.health === 'limited' ? ' · instável' : ''}{m.quota === 0 ? ' · sem cota' : ''}</small>}
+                </li>
+              ))}</ol>
               {preview && !preview[id]?.length && <small className="muted">Nenhum modelo.</small>}
             </div>
           ))}
@@ -119,16 +129,24 @@ export default function ModelsPanel({ user, models, notify, onChanged }) {
             <button className="secondary-button" onClick={refresh} disabled={busy || !intel?.hasKey}><RefreshCw size={13} className={busy ? 'spin' : ''} /> Atualizar agora</button>
           </div>
 
+          <h4>Custo considerado para assinaturas</h4>
+          <p className="muted">O ChatGPT pela conta não cobra por token. Para o ranking, ele entra com este custo (US$ por milhão de tokens): fica depois dos grátis e à frente de pagos mais caros. Padrão: 0,05.</p>
+          <div className="order-add">
+            <input className="text-input sub-cost" type="number" min="0" max="10" step="0.01" value={subCost} onChange={e => setSubCost(e.target.value)} aria-label="Custo considerado para assinaturas (ChatGPT), em US$ por milhão de tokens" />
+            <button className="secondary-button" onClick={saveSubCost}><Save size={13} /> Salvar</button>
+          </div>
+
           <h4>Notas por modelo</h4>
           <p className="muted">Corrija a nota quando a ligação automática errar ou não achar o modelo (0 a 100; vazio = automático).</p>
           <input className="text-input" value={filter} onChange={e => setFilter(e.target.value)} placeholder="Filtrar modelos" />
           <div className="intel-table">
-            <div className="intel-row head"><span>Modelo · na Artificial Analysis</span><span>Nota</span><span>Custo</span><span title="Quanto ainda resta da cota do modelo. Passe o mouse para ver os detalhes.">Restante <button className="icon-button quota-refresh" onClick={() => { setQuota(null); loadQuota(); }} title="Atualizar" aria-label="Atualizar restante"><RefreshCw size={11} /></button></span><span>Corrigir</span></div>
+            <div className="intel-row head"><span>Modelo · na Artificial Analysis</span><span>Nota</span><span>Custo</span><span title="Custo-benefício: inteligência ÷ custo efetivo (grátis = 0,0001)">Custo-benefício</span><span title="Quanto ainda resta da cota do modelo. Passe o mouse para ver os detalhes.">Restante <button className="icon-button quota-refresh" onClick={() => { setQuota(null); loadQuota(); }} title="Atualizar" aria-label="Atualizar restante"><RefreshCw size={11} /></button></span><span>Corrigir</span></div>
             {table.slice(0, 300).map(m => (
               <div className="intel-row" key={m.key}>
                 <span><strong>{m.name}</strong><small>{m.providerName} · {m.intel?.aaName ? `AA: ${m.intel.aaName}` : m.intel?.source === 'manual' ? 'nota manual' : 'não encontrado (estimado)'}</small></span>
                 <span><IntelBadge intel={m.intel} /></span>
                 <span title={costTitle(m.intel)}>{costLabel(m.intel)}</span>
+                <span className="value-cell" title={valueExplain(m.intel, preview?._opts)}>{(() => { const v = m.intel ? valueScore(m.intel, preview?._opts) : null; return v === null ? '—' : Math.round(v).toLocaleString('pt-BR'); })()}</span>
                 <QuotaCell quota={quota ? quota[m.key] || { percent: null, label: '—', detail: '' } : null} />
                 <span><input type="number" min="0" max="100" value={overrides[m.key]?.index ?? ''} onChange={e => setOverrides(o => ({ ...o, [m.key]: { ...(o[m.key] || {}), index: e.target.value === '' ? '' : Number(e.target.value) } }))} aria-label={`Nota de ${m.name}`} /></span>
               </div>

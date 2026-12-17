@@ -1,5 +1,15 @@
 # Histórico de versões
 
+## 5.17.0 — convites, pedidos de acesso, limites de uso e ranking do Automático corrigido
+
+- **Convidar pessoas** (Configurações → Usuários): “Criar convite” gera um link com permissões, validade (1–30 dias) e número de usos (1–50). O link aparece uma vez só; a pessoa escolhe usuário e senha e já entra. Convites ativos, expirados, esgotados e revogados, com **Revogar**. Só o hash do link fica guardado.
+- **Pedidos de acesso** (opcional, desligado por padrão): “Pedir acesso” na tela de login, com proteção contra spam (3 por IP por dia, até 20 pendentes, campo escondido contra robôs, tempo mínimo). O administrador aprova escolhendo o perfil ou recusa; um número vermelho no ícone de Configurações avisa. Pedidos expiram em 14 dias.
+- **Perfil padrão de novos usuários**: provedores, Agente, Trabalho (agora separado do Agente), contas próprias e limites. Novos usuários nunca são administradores sem você marcar.
+- **Limites de uso** por usuário: mensagens/dia, tokens/dia e custo estimado/mês. Valem para conversas, agendamentos e subagentes; contas próprias não contam; administradores não têm limite. Configurações → Uso mostra o consumo com barra.
+- **Ranking do Automático corrigido** (`src/ranking.js`, o mesmo no servidor e no seletor de modelos): grátis contam como custo 0,0001 e ficam no topo do Custo-benefício (ex.: GPT-6 Astra do FreeModel); a assinatura do ChatGPT conta como 0,05 (ajustável); pagos sem preço vão para o fim no Custo-benefício e no Econômico; notas estimadas valem 10% menos; instáveis ou sem cota vão para o fim. A prévia mostra a conta (“57 ÷ 0,0001”) e a tabela de notas ganhou a coluna **Custo-benefício**. Mais provedores reconhecidos como grátis (Groq, Google AI Studio, FreeModel, Ollama, endereços locais, `:free` do OpenRouter).
+- **Modo Programador removido**: ficam Chat, Trabalho e Agente, centralizados no topo. Conversas antigas no Programador abrem como Chat (pedir código no Chat continua funcionando, e “Aplicar na pasta” segue disponível).
+- Instalador do serviço do macOS: espera o serviço antigo sair antes de reinstalar (corrige “Bootstrap failed: 5”).
+
 ## 5.16.0 — botão Atualizar, serviço com vigia e link temporário que não muda
 
 - **Atualizar pelo botão** (Configurações → Sobre → Atualizações, só administradores): verifica o GitHub, mostra as novidades e atualiza com um clique. Baixa a versão nova, instala as dependências se elas mudaram, compila, roda os testes e reinicia, com as etapas na tela; a página recarrega sozinha na versão nova. Verifica sozinho uma vez por dia; um ponto vermelho no ícone de Configurações avisa.

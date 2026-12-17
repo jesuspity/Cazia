@@ -7,7 +7,7 @@ import { ROOT, UPLOADS_DIR, listChats, listTags, getChat, saveChat, createChat, 
 import { getSettings, saveSettings, publicSettings, resolveKey, PROVIDER_PRESETS } from './lib/settings.js';
 import { listAllModels, listProviderModels, clearModelCache, streamChat, isLocalProvider } from './lib/providers.js';
 import { quotaFor } from './lib/quota.js';
-import { withIntel, autoModels, rankModels, getAutoConfig, setAutoConfig, intelStatus, refreshIntel, STRATEGIES } from './lib/intelligence.js';
+import { withIntel, autoModels, rankModels, getAutoConfig, setAutoConfig, intelStatus, refreshIntel, STRATEGIES, describeModel, subscriptionCost } from './lib/intelligence.js';
 import { normalizeEffort } from './lib/effort.js';
 import { WEB_PROMPT } from './lib/web.js';
 import { FORMAT_PROMPT } from './lib/formatPrompt.js';
@@ -15,6 +15,8 @@ import { sanitizeEdits, userEditNotes, extractArtifacts, ARTIFACT_TYPES } from '
 import { runResearch } from './lib/research.js';
 import { generateImage, imageConfig } from './lib/images.js';
 import { usageReport } from './lib/usage.js';
+import { checkLimit, recordUse, limitsReport, usageOf } from './lib/limits.js';
+import { getNewUserDefaults, setNewUserDefaults, accessRequestsEnabled, setAccessRequestsEnabled, allowAttempt, listInvites, createInvite, revokeInvite, checkInvite, acceptInvite, listAccessRequests, submitAccessRequest, approveAccessRequest, rejectAccessRequest } from './lib/signup.js';
 import { healthMap, recordHealth, startTest, testJob } from './lib/health.js';
 import { withRecovery, errorHint, failureKind } from './lib/recovery.js';
 import { logError, readErrors, summarizeErrors, clearErrors, ERROR_LOG } from './lib/errorlog.js';
@@ -145,6 +147,47 @@ app.post('/api/auth/login', (req, res) => {
   }
 });
 
+// ---------- Cadastro: convite e pedido de acesso (rotas públicas, com limite de tentativas) ----------
+// Mensagens genéricas, sem revelar quais usuários existem; o token do convite nunca vai para os registros.
+function signupBlocked(req, res, scope, max, windowMs) {
+  const { ip } = clientInfo(req);
+  if (allowAttempt(scope, ip, max, windowMs)) return false;
+  console.warn(`Cadastro: muitas tentativas (${scope}) de ${ip}.`);
+  logError({ kind: 'cadastro', message: `Muitas tentativas (${scope === 'invite' ? 'convite' : 'pedido de acesso'}) bloqueadas pelo limite.`, hint: `IP ${ip}` });
+  res.status(429).json({ error: 'Muitas tentativas. Aguarde alguns minutos e tente de novo.' });
+  return true;
+}
+function inviteFailure(req, error) {
+  if (!error.invalidInvite) return;
+  const { ip } = clientInfo(req);
+  console.warn(`Cadastro: convite inválido ou expirado usado por ${ip}.`);
+  logError({ kind: 'cadastro', message: 'Tentativa com convite inválido, expirado, esgotado ou revogado.', hint: `IP ${ip}` });
+}
+app.get('/api/signup/config', (_req, res) => res.json({ accessRequests: accessRequestsEnabled() }));
+app.get('/api/invites/check', (req, res) => {
+  if (signupBlocked(req, res, 'invite', 10, 15 * 60000)) return;
+  try { res.json(checkInvite(String(req.query.token || ''))); } catch (error) { inviteFailure(req, error); res.status(error.status || 400).json({ error: error.message }); }
+});
+app.post('/api/invites/accept', (req, res) => {
+  if (signupBlocked(req, res, 'invite', 10, 15 * 60000)) return;
+  try {
+    const b = req.body || {};
+    // Só estes campos: "admin" (ou qualquer permissão) vinda do formulário é ignorada; quem decide é o convite.
+    const session = acceptInvite({ token: String(b.token || ''), username: b.username, name: b.name, password: b.password });
+    console.log(`Cadastro: conta “${session.user.username}” criada por convite.`);
+    res.json(session);
+  } catch (error) { inviteFailure(req, error); res.status(error.status || 400).json({ error: error.message }); }
+});
+app.post('/api/access-requests', (req, res) => {
+  if (signupBlocked(req, res, 'request', 3, 86400000)) return;
+  try {
+    const b = req.body || {};
+    const saved = submitAccessRequest({ username: b.username, name: b.name, password: b.password, reason: b.reason, website: b.website, startedAt: b.startedAt });
+    if (saved) console.log('Cadastro: novo pedido de acesso aguardando aprovação.');
+    res.json({ ok: true, message: 'Pedido enviado. Aguarde a liberação.' });
+  } catch (error) { res.status(error.status || 400).json({ error: error.message }); }
+});
+
 // Daqui em diante, toda rota /api exige um usuário autenticado.
 app.use('/api', (req, res, next) => {
   // O agendador chama a própria API pelo endereço local, com um segredo que só existe neste processo.
@@ -221,6 +264,39 @@ app.get('/api/users', requireAdmin, userRoute(() => ({ users: listUsersAdmin() }
 app.post('/api/users', requireAdmin, userRoute(req => ({ user: createUser(req.body || {}) })));
 app.patch('/api/users/:username', requireAdmin, userRoute(req => ({ user: updateUser(req.params.username, req.body || {}, { actor: req.user.username }) })));
 app.delete('/api/users/:username', requireAdmin, userRoute(req => ({ ok: deleteUser(req.params.username, { actor: req.user.username }) })));
+
+// Cadastro (administradores): perfil padrão, convites e pedidos de acesso.
+app.get('/api/signup/settings', requireAdmin, userRoute(() => ({ defaults: getNewUserDefaults(), accessRequests: accessRequestsEnabled() })));
+app.put('/api/signup/settings', requireAdmin, userRoute(req => {
+  const b = req.body || {};
+  if (b.defaults) setNewUserDefaults(b.defaults);
+  if (b.accessRequests !== undefined) setAccessRequestsEnabled(b.accessRequests);
+  return { defaults: getNewUserDefaults(), accessRequests: accessRequestsEnabled() };
+}));
+/** Endereço para o link do convite: o mesmo por onde o administrador acessa; no computador (ou pelo site), o endereço fixo. */
+function inviteBase(req) {
+  const origin = String(req.headers.origin || '');
+  const host = req.headers.host || '';
+  const own = origin && !/github\.io$/i.test(new URL(origin).hostname) ? origin : `${req.headers['x-forwarded-proto'] === 'https' || req.headers['cf-connecting-ip'] ? 'https' : 'http'}://${host}`;
+  const local = /^https?:\/\/(127\.0\.0\.1|localhost|\[::1\])(:\d+)?$/i.test(own) || /github\.io$/i.test(origin);
+  if (!local) return own;
+  return FIXED_URL || tunnelState().url || own;
+}
+app.get('/api/invites', requireAdmin, userRoute(() => ({ invites: listInvites() })));
+app.post('/api/invites', requireAdmin, userRoute(req => {
+  const { invite, token } = createInvite(req.body || {}, { createdBy: req.user.username });
+  return { invite, url: `${inviteBase(req)}/?convite=${encodeURIComponent(token)}` };
+}));
+app.delete('/api/invites/:id', requireAdmin, userRoute(req => ({ invite: revokeInvite(req.params.id) })));
+app.get('/api/access-requests', requireAdmin, userRoute(() => ({ requests: listAccessRequests(), enabled: accessRequestsEnabled() })));
+app.post('/api/access-requests/:id/approve', requireAdmin, userRoute(req => ({ user: approveAccessRequest(req.params.id, req.body?.profile) })));
+app.delete('/api/access-requests/:id', requireAdmin, userRoute(req => ({ ok: rejectAccessRequest(req.params.id) })));
+
+// Limites de uso: cada pessoa vê o próprio consumo; o administrador vê o de todos.
+app.get('/api/limits', userRoute(req => ({
+  mine: { limits: req.user.admin ? null : req.user.limits || null, used: usageOf(req.user.username) },
+  all: req.user.admin ? limitsReport(loadUsers()) : undefined
+})));
 
 // ---------- Memória e instruções personalizadas ----------
 app.get('/api/memory', userRoute(req => ({ memories: listMemories(req.user.username), prefs: getPrefs(req.user.username) })));
@@ -362,13 +438,6 @@ const upload = multer({
   defParamCharset: 'utf8'
 });
 
-const CODE_MODE_PROMPT = `MODO PROGRAMADOR ATIVO. Atue como engenheiro de software sênior.
-- Entregue código completo e funcional, pronto para rodar: nunca omita trechos com "...", "resto igual" ou "implemente aqui".
-- Em projetos com vários arquivos, escreva cada arquivo em um bloco de código separado e, na linha imediatamente anterior a cada bloco, escreva o caminho do arquivo em negrito com crases, por exemplo: **\`src/main.py\`**. O usuário baixa os arquivos com esses nomes (e o projeto inteiro em .zip).
-- Inclua README.md com requisitos, instalação e como executar, e os arquivos de dependências (package.json, requirements.txt etc.) quando houver.
-- Prefira soluções robustas: tratamento de erros, validação de entrada e comentários onde ajudarem.
-- Ao alterar um arquivo já entregue, reenvie o arquivo inteiro com o mesmo caminho.`;
-
 const wrap = fn => (req, res) => Promise.resolve(fn(req, res)).catch(error => {
   console.error(error);
   if (!error.status || error.status >= 500) logError({ kind: 'servidor', user: req.user?.username, message: error.message, stack: error.stack, route: `${req.method} ${req.route?.path || req.path}` });
@@ -451,7 +520,7 @@ app.get('/api/status', wrap(async (req, res) => {
   const defaultModel = canUse(req.user, parseModelKey(settings.defaultModel).providerID) ? settings.defaultModel : '';
   refreshIntel().catch(() => {});
   const rich = withIntel(models.map(m => (health[m.key] ? { ...m, health: health[m.key] } : m)), providers, settings);
-  res.json({ version: VERSION, builtinOrigins: BUILTIN_ORIGINS, models: [...autoModels(), ...rich], providers, defaultModel, favorites: settings.favorites || [], intel: intelStatus(), autoConfig: getAutoConfig(req.user.username), codeAvailable: codeAvailable(), tokenSaver: getTokenSaver(req.user.username) });
+  res.json({ version: VERSION, builtinOrigins: BUILTIN_ORIGINS, models: [...autoModels(), ...rich], providers, defaultModel, favorites: settings.favorites || [], intel: intelStatus(), autoConfig: getAutoConfig(req.user.username), rankingOpts: { subscriptionCost: subscriptionCost(settings) }, quotaHint: recentQuota(), codeAvailable: codeAvailable(), tokenSaver: getTokenSaver(req.user.username) });
 }));
 
 // Modelo Automático (preferências de cada usuário) e índice de inteligência.
@@ -459,13 +528,36 @@ app.get('/api/token-saver', (req, res) => res.json({ options: TOKEN_OPTIONS, con
 app.put('/api/token-saver', (req, res) => res.json({ options: TOKEN_OPTIONS, config: setTokenSaver(req.user.username, req.body || {}) }));
 app.get('/api/auto-model', (req, res) => res.json({ ...getAutoConfig(req.user.username), strategies: STRATEGIES }));
 app.put('/api/auto-model', (req, res) => res.json(setAutoConfig(req.user.username, req.body || {})));
+/**
+ * Cota de cada modelo para o ranking (quem está sem cota vai para o fim). Usa o último resultado de até
+ * 5 min e atualiza em segundo plano, sem atrasar a resposta. Sem dado recente, o ranking ignora a cota.
+ */
+const quotaCache = { at: 0, data: {}, busy: null };
+function recentQuota() {
+  if (Date.now() - quotaCache.at > 5 * 60000 && !quotaCache.busy) {
+    quotaCache.busy = (async () => {
+      try {
+        const all = await listAllModels({});
+        const settings = getSettings();
+        quotaCache.data = await quotaFor(all.models, (settings.providers || []).filter(p => p.enabled !== false), settings);
+        quotaCache.at = Date.now();
+      } catch { /* sem cota, o ranking segue sem ela */ } finally { quotaCache.busy = null; }
+    })();
+  }
+  return Date.now() - quotaCache.at <= 10 * 60000 ? quotaCache.data : {};
+}
 app.get('/api/auto-model/preview', wrap(async (req, res) => {
   const all = await listAllModels({});
-  const usable = withIntel(all.models.filter(m => canUse(req.user, m.providerID)), all.providers, getSettings());
+  const settings = getSettings();
+  const usable = withIntel(all.models.filter(m => canUse(req.user, m.providerID)), all.providers, settings);
   const config = getAutoConfig(req.user.username);
   const health = healthMap();
-  const pick = m => ({ key: m.key, name: m.name, providerName: m.providerName, intel: m.intel });
-  res.json(Object.fromEntries(Object.keys(STRATEGIES).map(id => [id, rankModels(usable, id, { order: config.order, health }).slice(0, 6).map(pick)])));
+  const quota = recentQuota();
+  const pick = m => ({ key: m.key, name: m.name, providerName: m.providerName, intel: m.intel, health: health[m.key]?.status || '', quota: quota[m.key]?.percent ?? null });
+  res.json({
+    ...Object.fromEntries(Object.keys(STRATEGIES).map(id => [id, rankModels(usable, id, { order: config.order, health, quota, settings }).slice(0, 6).map(pick)])),
+    _opts: { subscriptionCost: subscriptionCost(settings) }
+  });
 }));
 app.get('/api/models/intel', (_req, res) => res.json(intelStatus()));
 // Quanto ainda resta de cada modelo (limites do provedor, cota grátis do OpenRouter, uso da assinatura do ChatGPT).
@@ -533,11 +625,16 @@ app.put('/api/settings', wrap(async (req, res) => {
     saveSettings({ favorites: Array.isArray(req.body.favorites) ? req.body.favorites.map(String) : [] });
     return res.json({ ok: true });
   }
-  const allowed = ['apisFile', 'systemPrompt', 'temperature', 'maxTokens', 'historyLimit', 'defaultModel', 'favorites', 'providers', 'allowedOrigins', 'agentCommands', 'agentNetwork', 'chatCode', 'imageProviderId', 'imageModel', 'ttsProviderId', 'ttsModel', 'ttsVoice'];
+  const allowed = ['rankingSubscriptionCost', 'apisFile', 'systemPrompt', 'temperature', 'maxTokens', 'historyLimit', 'defaultModel', 'favorites', 'providers', 'allowedOrigins', 'agentCommands', 'agentNetwork', 'chatCode', 'imageProviderId', 'imageModel', 'ttsProviderId', 'ttsModel', 'ttsVoice'];
   const patch = Object.fromEntries(Object.entries(req.body || {}).filter(([key]) => allowed.includes(key)));
   for (const key of ['imageProviderId', 'imageModel', 'ttsProviderId', 'ttsModel', 'ttsVoice']) if (patch[key] !== undefined) patch[key] = String(patch[key] || '').trim().slice(0, 200);
   if (patch.apisFile) patch.apisFile = path.resolve(String(patch.apisFile).trim());
   for (const key of ['agentCommands', 'agentNetwork', 'chatCode']) if (patch[key] !== undefined) patch[key] = Boolean(patch[key]);
+  if (patch.rankingSubscriptionCost !== undefined) {
+    const v = Number(patch.rankingSubscriptionCost);
+    if (!Number.isFinite(v) || v < 0 || v > 10) return res.status(400).json({ error: 'Custo das assinaturas: um número de 0 a 10 (US$ por milhão de tokens).' });
+    patch.rankingSubscriptionCost = v;
+  }
   if (patch.allowedOrigins !== undefined) {
     patch.allowedOrigins = (Array.isArray(patch.allowedOrigins) ? patch.allowedOrigins : String(patch.allowedOrigins).split(/[\s,]+/))
       .map(o => String(o).trim().replace(/\/+$/, '')).filter(o => /^https?:\/\/[^/]+$/.test(o));
@@ -594,6 +691,7 @@ app.get('/api/my-providers', (req, res) => {
 app.post('/api/my-providers', wrap(async (req, res) => {
   const body = req.body || {};
   const all = getSettings().providers;
+  if (!req.user.admin && req.user.ownAccounts === false) return res.status(403).json({ error: 'Seu usuário não pode conectar contas próprias. Peça ao administrador.' });
   if (all.filter(p => p.owner === req.user.username).length >= MY_LIMIT) return res.status(400).json({ error: `Limite de ${MY_LIMIT} contas particulares.` });
   const id = `u-${userSlug(req.user.username)}-${Math.random().toString(36).slice(2, 8)}`;
   const who = req.user.name || req.user.username;
@@ -725,7 +823,7 @@ app.post('/api/chats/:id/branch', wrap(async (req, res) => {
   if (index < 0) return res.status(404).json({ error: 'Mensagem não encontrada.' });
   const title = `${chat.title.replace(/ \(ramificação\)$/, '')} (ramificação)`.slice(0, 100);
   const copy = createChat(title, req.user.username, {
-    projectId: chat.projectId || '', assistantId: chat.assistantId || '', tags: chat.tags || [], mode: ['agent', 'work'].includes(chat.mode) ? 'chat' : (chat.mode || 'chat'), model: chat.model || '',
+    projectId: chat.projectId || '', assistantId: chat.assistantId || '', tags: chat.tags || [], mode: 'chat', model: chat.model || '',
     messages: structuredClone(chat.messages.slice(0, index + 1)),
     artifactEdits: structuredClone(chat.artifactEdits || {})
   });
@@ -790,7 +888,7 @@ app.get('/api/chats/:id/ref', (req, res) => {
   if (!chat) return res.status(404).json({ error: 'Conversa não encontrada.' });
   const root = refRoot(chat);
   // Sugestões do @: também os arquivos da pasta do Agente/Trabalho e os anexos já enviados.
-  const workspace = ['agent', 'work'].includes(chat.mode) && req.user.agent ? listRefFiles(agentRoot(chat).root, 1000) : [];
+  const workspace = (chat.mode === 'agent' ? req.user.agent : chat.mode === 'work' && req.user.work) ? listRefFiles(agentRoot(chat).root, 1000) : [];
   const attached = [...new Set(chat.messages.flatMap(m => (m.files || []).map(f => f.name)))].slice(-100);
   const attachedFiles = chat.messages.flatMap(m => (m.files || []).filter(f => f.stored).map(f => ({ name: f.name, stored: f.stored, size: f.size || 0 }))).slice(-100);
   res.json({ folder: refInfo(chat), files: root ? listRefFiles(root) : [], workspace, attached, attachedFiles });
@@ -928,7 +1026,7 @@ function ownWorkspace(req, res, { read = false } = {}) {
   if (!chat) { res.status(404).json({ error: 'Conversa não encontrada.' }); return null; }
   // Conversas de Chat com "Executar código": só leitura dos arquivos (gráficos) da própria conversa.
   if (read && !['agent', 'work'].includes(chat.mode)) return workspaceDir(chat.id);
-  if (!req.user.agent) { res.status(403).json({ error: 'Seu usuário não tem o modo Agente liberado (peça ao administrador: "agente": true no users.json).' }); return null; }
+  if (!(chat.mode === 'work' ? req.user.work : req.user.agent)) { res.status(403).json({ error: `Seu usuário não tem o modo ${chat.mode === 'work' ? 'Trabalho' : 'Agente'} liberado (peça ao administrador em Configurações → Usuários).` }); return null; }
   return agentRoot(chat).root;
 }
 
@@ -1288,7 +1386,7 @@ app.post('/api/chats/:id/messages', uploadFiles, wrap(async (req, res) => {
     const usable = withIntel(all.models.filter(m => canUse(req.user, m.providerID)), all.providers, getSettings());
     const config = getAutoConfig(req.user.username);
     const strategy = STRATEGIES[modelID] ? modelID : config.strategy;
-    const candidates = rankModels(usable, strategy, { order: config.order, health: healthMap() }).slice(0, 6);
+    const candidates = rankModels(usable, strategy, { order: config.order, health: healthMap(), quota: recentQuota() }).slice(0, 6);
     if (!candidates.length) return res.status(400).json({ error: 'Nenhum modelo disponível para o modo Automático. Confira os provedores ou a sua ordem de modelos.' });
     auto = { strategy, candidates, index: 0 };
     ({ providerID, modelID } = parseModelKey(candidates[0].key));
@@ -1303,8 +1401,11 @@ app.post('/api/chats/:id/messages', uploadFiles, wrap(async (req, res) => {
   const connectorsWanted = req.body?.connectors === '1' && req.user.admin;
   const connectors = connectorsWanted ? enabledConnectors() : [];
   const text = String(req.body?.text || '').trim();
-  if (req.body?.mode !== undefined) chat.mode = ['code', 'agent', 'work'].includes(req.body.mode) ? req.body.mode : 'chat';
-  if (['agent', 'work'].includes(chat.mode) && !req.user.agent) return res.status(403).json({ error: 'Seu usuário não tem o modo Agente liberado (peça ao administrador: "agente": true no users.json).' });
+  if (req.body?.mode !== undefined) chat.mode = ['agent', 'work'].includes(req.body.mode) ? req.body.mode : 'chat';
+  if (chat.mode === 'agent' && !req.user.agent) return res.status(403).json({ error: 'Seu usuário não tem o modo Agente liberado (peça ao administrador em Configurações → Usuários).' });
+  if (chat.mode === 'work' && !req.user.work) return res.status(403).json({ error: 'Seu usuário não tem o modo Trabalho liberado (peça ao administrador em Configurações → Usuários).' });
+  // Limite de uso (não vale para administradores nem para contas próprias em Minhas contas).
+  try { checkLimit(req.user, provider); } catch (error) { return res.status(error.status || 429).json({ error: error.message, limit: true }); }
 
   let previousAnswer = null;
   if (regenerate) {
@@ -1404,7 +1505,6 @@ app.post('/api/chats/:id/messages', uploadFiles, wrap(async (req, res) => {
       saver.shortPrompt ? SHORT_FORMAT_PROMPT({ agent: agentMode }) : FORMAT_PROMPT({ agent: agentMode }),
       saver.concise ? CONCISE_PROMPT : '',
       agentMode ? '' : userEditNotes(history, chat.artifactEdits),
-      chat.mode === 'code' ? CODE_MODE_PROMPT : '',
       agentMode ? (workMode ? WORK_PROMPT : AGENT_PROMPT) : '',
       agentMode && autonomy === 'ask' ? APPROVAL_NOTE : '',
       planMode ? PLAN_PROMPT : '',
@@ -1495,7 +1595,8 @@ app.post('/api/chats/:id/messages', uploadFiles, wrap(async (req, res) => {
     } else if (agentMode) {
       const gate = createGate({ autonomy, chatId: chat.id, username: req.user.username, emit: onEvent, signal: controller.signal });
       const network = settings.agentNetwork !== false;
-      const actions = makeActions({ owner: req.user.username, provider, model: modelID, root, scratch, network, webAllowed: network && web, signal: controller.signal, onEvent, effort });
+      const actions = makeActions({ owner: req.user.username, provider, model: modelID, root, scratch, network, webAllowed: network && web, signal: controller.signal, onEvent, effort,
+        beforeDelegate: () => checkLimit(req.user, provider), afterDelegate: chars => recordUse(req.user, provider, { messages: 0, tokens: Math.ceil(chars / 4) }) });
       const ctx = { root, scratch, refRoot: refRoot(chat) || undefined, network, allowCommands: !workMode && settings.agentCommands !== false, gate, actions };
       if (provider.type === 'chatgpt') {
         const channel = openChannel(gate, actions);
@@ -1595,6 +1696,16 @@ app.post('/api/chats/:id/messages', uploadFiles, wrap(async (req, res) => {
   if (linked) assistant.folderName = path.basename(root);
   assistant.text = assistant.text.trim();
   assistant.durationMs = Date.now() - started;
+  // Conta para o limite de uso de quem não é administrador (respostas com erro não contam).
+  if (!assistant.error) {
+    try {
+      const u = assistant.usage || {};
+      const counted = (Number(u.prompt_tokens ?? u.input_tokens) || 0) + (Number(u.completion_tokens ?? u.output_tokens) || 0);
+      const tokens = counted || Math.ceil((JSON.stringify(messages).length + assistant.text.length) / 4);
+      const intel = describeModel({ key: `${providerID}::${modelID}`, id: modelID, name: modelID }, provider);
+      recordUse(req.user, provider, { tokens, costPerM: intel.billing === 'paid' ? intel.cost : null });
+    } catch { /* o limite é só uma conta auxiliar */ }
+  }
   // Refazer guarda a resposta anterior como outra versão (dá para voltar a ela ou comparar).
   if (previousAnswer) {
     const { versions: older = [], ...rest } = previousAnswer;

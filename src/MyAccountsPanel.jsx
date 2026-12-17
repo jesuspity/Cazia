@@ -70,7 +70,8 @@ export default function MyAccountsPanel({ user, notify, onChanged, ChatGPTAccoun
         {data.providers.length === 0 && <div className="ws-empty">Você ainda não conectou nenhuma conta particular.</div>}
         {data.providers.map(a => <AccountCard key={a.id} account={a} ChatGPTAccount={ChatGPTAccount} notify={notify} onChanged={changed} />)}
       </div>
-      {!adding && (
+      {!user.admin && user.ownAccounts === false && <div className="ws-empty">O administrador não liberou contas próprias para o seu usuário.</div>}
+      {!adding && (user.admin || user.ownAccounts !== false) && (
         <div className="my-account-add">
           <button className="secondary-button" disabled={full || !data.chatgptAvailable} onClick={() => add('chatgpt')} title={data.chatgptAvailable ? 'Usa o login da sua assinatura do ChatGPT (Plus, Pro, Business…)' : 'O Codex não está instalado neste computador.'}><Plus size={14} /> Conta do ChatGPT</button>
           <button className="secondary-button" disabled={full} onClick={() => setAdding('api')}><Plus size={14} /> Chave de API</button>

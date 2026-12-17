@@ -43,3 +43,18 @@ export function validateNewPassword(password) {
   if (value.length > 200) return 'A senha é longa demais.';
   return '';
 }
+
+// Senhas fáceis demais para contas criadas por convite ou pedido de acesso (além das senhas de exemplo).
+const WEAK = new Set(['12345678', '123456789', '1234567890', '87654321', '11111111', '00000000', '12341234', 'password', 'password1', 'senha123', 'senha1234', 'senhasenha', 'qwertyui', 'qwerty123', 'abcdefgh', 'abc12345', 'iloveyou', 'admin123', 'cazia123', 'casagpt1', 'mudar123', 'brasil123', 'trocar123']);
+const WEAK_RE = /^(.)\1+$|^(0123456789|1234567890|abcdefghij)/;
+
+/** Regras para quem cria a própria conta: pelo menos 8 caracteres, sem senhas óbvias nem igual ao usuário. */
+export function validateSignupPassword(password, { username = '', banned = [] } = {}) {
+  const value = String(password ?? '');
+  if (value.length < 8) return 'A senha precisa ter pelo menos 8 caracteres.';
+  if (value.length > 200) return 'A senha é longa demais.';
+  const lower = value.toLowerCase();
+  if (WEAK.has(lower) || WEAK_RE.test(lower) || banned.includes(value)) return 'Essa senha é fácil demais de adivinhar. Escolha outra.';
+  if (username && lower.includes(String(username).toLowerCase())) return 'A senha não pode conter o nome de usuário.';
+  return '';
+}

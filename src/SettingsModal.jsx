@@ -307,7 +307,7 @@ const SECTIONS = [
   ] }
 ];
 
-export default function SettingsModal({ onClose, onSaved, status, notify, models, user, onUser, onOpenPersonalize, initialTab, onConnectorsChanged, onOpenChat, onUpdateInfo }) {
+export default function SettingsModal({ onClose, onSaved, status, notify, models, user, onUser, onOpenPersonalize, initialTab, onConnectorsChanged, onOpenChat, onUpdateInfo, onPendingChange }) {
   const [tab, setTabState] = useState(initialTab || (user.admin ? 'providers' : 'account'));
   // No celular: primeiro a lista de seções, depois a seção escolhida (como nos Ajustes do iPhone).
   const [showNav, setShowNav] = useState(!initialTab);
@@ -429,7 +429,7 @@ export default function SettingsModal({ onClose, onSaved, status, notify, models
           <button className="icon-button" onClick={close} aria-label="Fechar"><X size={18} /></button>
         </div>
         <div className="settings-body">
-          {tab === 'account' ? <AccountPanel user={user} notify={notify} onUser={onUser} /> : tab === 'accounts' ? <MyAccountsPanel user={user} notify={notify} onChanged={onSaved} ChatGPTAccount={ChatGPTAccount} /> : tab === 'tokens' ? <TokenSaverPanel notify={notify} onChanged={onSaved} /> : tab === 'models' ? <ModelsPanel user={user} models={models} status={status} notify={notify} onChanged={onSaved} /> : tab === 'users' ? <UsersPanel me={user} notify={notify} /> : tab === 'usage' ? <UsagePanel user={user} notify={notify} /> : tab === 'schedules' ? <SchedulesPanel models={models} notify={notify} onOpenChat={onOpenChat} /> : tab === 'connectors' ? <ConnectorsPanel notify={notify} onChanged={onConnectorsChanged} /> : tab === 'errors' ? <ErrorLogPanel notify={notify} /> : !settings ? <div className="settings-loading"><LoaderCircle size={18} className="spin" /> Carregando…</div> : tab === 'providers' ? (
+          {tab === 'account' ? <AccountPanel user={user} notify={notify} onUser={onUser} /> : tab === 'accounts' ? <MyAccountsPanel user={user} notify={notify} onChanged={onSaved} ChatGPTAccount={ChatGPTAccount} /> : tab === 'tokens' ? <TokenSaverPanel notify={notify} onChanged={onSaved} /> : tab === 'models' ? <ModelsPanel user={user} models={models} status={status} notify={notify} onChanged={onSaved} /> : tab === 'users' ? <UsersPanel me={user} notify={notify} onPendingChange={onPendingChange} /> : tab === 'usage' ? <UsagePanel user={user} notify={notify} /> : tab === 'schedules' ? <SchedulesPanel models={models} notify={notify} onOpenChat={onOpenChat} /> : tab === 'connectors' ? <ConnectorsPanel notify={notify} onChanged={onConnectorsChanged} /> : tab === 'errors' ? <ErrorLogPanel notify={notify} /> : !settings ? <div className="settings-loading"><LoaderCircle size={18} className="spin" /> Carregando…</div> : tab === 'providers' ? (
             <>
               <div className={`apis-file-banner ${settings.apisFileFound ? 'ok' : 'err'}`}>
                 {settings.apisFileFound ? <Check size={14} /> : <AlertCircle size={14} />}
@@ -460,7 +460,7 @@ export default function SettingsModal({ onClose, onSaved, status, notify, models
               <div className="agent-settings">
                 <div className="agent-settings-head"><strong>Modo Agente</strong><small>A IA trabalha numa pasta exclusiva de cada conversa (fica em <code>~/.casagpt/workspaces</code>). Liberado para administradores e para quem tiver <code>"agente": true</code> no users.json.</small></div>
                 <GoogleDriveConfig notify={notify} />
-                <label className="check-line"><input type="checkbox" checked={settings.chatCode !== false} onChange={e => patch({ chatCode: e.target.checked })} /><span><strong>Executar código no Chat</strong><small>Mostra o botão “Código” no Chat e no Programador: o modelo roda Python (numpy, pandas, matplotlib) no mesmo sandbox, sem internet, numa pasta só da conversa. Precisa do Python da Cazia (npm run setup:python).</small></span></label>
+                <label className="check-line"><input type="checkbox" checked={settings.chatCode !== false} onChange={e => patch({ chatCode: e.target.checked })} /><span><strong>Executar código no Chat</strong><small>Mostra o botão “Código” no Chat: o modelo roda Python (numpy, pandas, matplotlib) no mesmo sandbox, sem internet, numa pasta só da conversa. Precisa do Python da Cazia (npm run setup:python).</small></span></label>
                 <label className="check-line"><input type="checkbox" checked={settings.agentCommands !== false} onChange={e => patch({ agentCommands: e.target.checked })} /><span><strong>Executar comandos e programas</strong><small>Python, Node, npm, git… dentro de um sandbox do macOS: só escreve na pasta da conversa, não lê suas outras pastas, não abre apps e não acessa serviços locais.</small></span></label>
                 <label className="check-line"><input type="checkbox" checked={settings.agentNetwork !== false} onChange={e => patch({ agentNetwork: e.target.checked })} /><span><strong>Acesso à internet</strong><small>Permite instalar pacotes (pip, npm) e baixar arquivos. Endereços da sua rede local continuam bloqueados.</small></span></label>
               </div>

@@ -64,6 +64,16 @@ Administradores: **Configurações → Sobre → Atualizações**.
 - **Sem o serviço instalado**, a atualização é instalada e compilada, mas é preciso fechar e abrir o programa para concluir.
 - Nunca mexe em `data/`, `users.json`, `apis.json` nem nas pastas de login; não usa `reset --hard`, `stash` nem `clean`.
 
+## Cadastrar usuários (convites e pedidos de acesso)
+
+Em **Configurações → Usuários** (só administradores):
+
+- **Criar convite**: escolha as permissões (provedores, Agente, Trabalho, contas próprias, limites), a validade (1 a 30 dias, padrão 7) e o número de usos (1 a 50, padrão 1). O link aparece **uma vez só**, com botão Copiar; a Cazia guarda só o hash dele (`data/invites.json`). A pessoa abre o link, escolhe usuário (3 a 32 caracteres: letras minúsculas, números, `.`, `_`, `-`), nome e senha (mínimo 8, senhas fáceis são recusadas) e já entra. A lista mostra cada convite como ativo, expirado, esgotado ou revogado, com **Revogar**. O link usa o endereço aberto no navegador (ou o endereço fixo, quando você está no próprio computador) e funciona também pelo site do GitHub Pages.
+- **Pedidos de acesso** (desligado por padrão): com “Permitir pedidos de acesso na tela de login”, aparece **Pedir acesso** no login (usuário, nome, senha e motivo). A resposta é sempre “Pedido enviado. Aguarde a liberação” e nunca diz se o usuário já existe. Os pedidos ficam em `data/access-requests.json` (senha só em hash), aparecem em Usuários com **Aprovar** (escolhendo o perfil; a pessoa mantém a senha que escolheu) e **Recusar**, e expiram em 14 dias. Um número vermelho no ícone de Configurações avisa.
+- **Perfil padrão de novos usuários**: o ponto de partida dos convites e aprovações. Novos usuários nunca são administradores, a menos que você marque isso de propósito.
+- **Limites** por usuário: mensagens por dia, tokens por dia e custo estimado por mês (US$, pelos preços da Artificial Analysis); vazio = sem limite. Ao chegar no limite: “Você atingiu seu limite diário de X mensagens. Renova à meia-noite.” Vale também para agendamentos e subagentes. Contas próprias (Minhas contas) não contam e administradores não têm limite. **Configurações → Uso** mostra o consumo com barra (o administrador vê o de todos).
+- **Segurança**: tentativas com convite inválido e pedidos de acesso são limitados por IP (10 a cada 15 minutos; 3 pedidos por dia), com mensagens genéricas; o registro de erros (tipo “Cadastro”) nunca guarda o link. Formulários públicos nunca criam administrador.
+
 ## Usuários e senhas
 
 O programa pede login. Os usuários ficam em **`users.json`**, na pasta do programa (criado automaticamente a partir de `users.example.json` na primeira execução e nunca enviado ao GitHub):
@@ -129,7 +139,7 @@ O provedor **ChatGPT (sua conta)** usa o login da sua assinatura do ChatGPT (Plu
 
 - **Várias contas**: em Provedores → "Adicionar provedor…" → **Outra conta do ChatGPT**. Cada conta tem nome e login próprios (`~/.casagpt/codex-home-<id>`) e vira um provedor separado; dá para liberar contas diferentes para usuários diferentes. Remover a conta apaga o login dela.
 - O login da Cazia fica em `~/.casagpt/codex-home`, **separado** do app Codex do computador e fora do Google Drive. Se um novo login for cancelado ou falhar, o anterior é restaurado.
-- As ferramentas próprias do Codex (terminal, navegador, plugins) ficam **desligadas** e ele roda em modo somente leitura. Nos modos Chat e Programador o ChatGPT só responde texto. No **modo Agente** ele recebe as ferramentas da Cazia (as mesmas dos outros provedores, pela pasta de trabalho da conversa e pelo sandbox).
+- As ferramentas próprias do Codex (terminal, navegador, plugins) ficam **desligadas** e ele roda em modo somente leitura. No modo Chat o ChatGPT só responde texto. No **modo Agente** ele recebe as ferramentas da Cazia (as mesmas dos outros provedores, pela pasta de trabalho da conversa e pelo sandbox).
 - O uso conta nos limites da sua assinatura. A resposta chega inteira ao final (sem efeito de digitação).
 
 ## Contas particulares (Minhas contas)
@@ -182,7 +192,7 @@ Por padrão as chaves são lidas de `apis.json` na pasta do projeto (o caminho p
 
 ## Modo Agente: a IA trabalha com arquivos
 
-No seletor do campo de mensagem escolha **Chat**, **Trabalho**, **Programador** ou **Agente** (a linha de dica abaixo da caixa explica o modo escolhido; ⌘/ abre a **Ajuda** com todas as ferramentas). No modo **Agente**, a IA usa ferramentas para trabalhar de verdade numa **pasta de trabalho exclusiva da conversa**:
+No seletor do campo de mensagem escolha **Chat**, **Trabalho** ou **Agente** (o antigo modo Programador saiu na 5.17; conversas antigas nele abrem como Chat) (a linha de dica abaixo da caixa explica o modo escolhido; ⌘/ abre a **Ajuda** com todas as ferramentas). No modo **Agente**, a IA usa ferramentas para trabalhar de verdade numa **pasta de trabalho exclusiva da conversa**:
 
 | Ferramenta | O que faz |
 |---|---|
@@ -224,21 +234,26 @@ No seletor do campo de mensagem escolha **Chat**, **Trabalho**, **Programador** 
 
 Para trabalho de escritório: a IA lê PDFs, Word, Excel, PowerPoint e imagens da pasta e entrega **relatórios, planilhas e apresentações prontos**, além de organizar e renomear arquivos. **Não tem terminal** e responde sem jargão técnico. Usa a mesma pasta, autonomia, Desfazer e AGENTS.md do Agente e é liberado para quem tem o Agente.
 
-## Programador: Aplicar na pasta
+## Aplicar na pasta
 
-Nas respostas do Programador com arquivos nomeados, **Aplicar na pasta** mostra cada arquivo como novo, alterado (diff com linhas +/−) ou igual, grava os escolhidos na pasta da conversa e permite **Desfazer**.
+Nas respostas com arquivos nomeados (para quem tem o Agente liberado), **Aplicar na pasta** mostra cada arquivo como novo, alterado (diff com linhas +/−) ou igual, grava os escolhidos na pasta da conversa e permite **Desfazer**.
 
 ## Código, skills do GitHub, economia de tokens e pasta de referência
 
-- **Código** (Chat e Programador): o modelo roda Python no sandbox (sem internet). Prepare o Python uma vez com `npm run setup:python` (cria `~/.casagpt/python`).
+- **Código** (Chat): o modelo roda Python no sandbox (sem internet). Prepare o Python uma vez com `npm run setup:python` (cria `~/.casagpt/python`).
 - **Skills do GitHub** (admin): Assistentes e skills → Skills → Instalar do GitHub, com prévia; só textos.
 - **Economia de tokens**: Configurações → Economia de tokens.
-- **Pasta de referência** (Trabalho, Programador, Agente): botão “Pasta” e **@arquivo** na mensagem.
+- **Pasta de referência** (Trabalho, Agente): botão “Pasta” e **@arquivo** na mensagem.
 
 ## Modelo Automático e índice de inteligência
 
 - No topo do seletor, **Automático** escolhe o modelo: **Custo-benefício** (índice ÷ custo), **Maior inteligência**, **Econômico** (menor custo e, entre iguais, o mais inteligente) ou **Minha ordem**. Se o escolhido falhar antes de responder, tenta o próximo sozinho.
 - Cada modelo mostra a nota **IA nn** do Intelligence Index da [Artificial Analysis](https://artificialanalysis.ai/) (“≈” quando estimada pelo nome) e o custo em US$ por milhão de tokens pelos preços da Artificial Analysis (mistura 3:1 entrada:saída; “US$ ?” sem preço). Modelos grátis aparecem como **R$ 0**. Dá para ordenar por inteligência, custo-benefício ou menor custo.
+- **Como a ordem é calculada** (a mesma no Automático e no seletor de modelos, em `src/ranking.js`):
+  - **Custo-benefício** = nota ÷ custo efetivo (US$/M). Grátis = **0,0001**; assinatura (ChatGPT) = **0,05** por padrão (administrador muda em “Custo considerado para assinaturas”); pago com preço = o preço; pago sem preço = vai para o fim. Ex.: grátis nota 57 → 57 ÷ 0,0001 = 570.000; pago nota 61 a US$ 0,52 → 61 ÷ 0,52 ≈ 117.
+  - **Econômico**: menor custo efetivo e, entre iguais, maior nota. **Maior inteligência**: maior nota e, entre iguais, menor custo.
+  - Notas estimadas (≈) valem 10% menos; instáveis ou com cota 0% vão para o fim; com falha ficam de fora. A prévia mostra a conta de cada modelo e a tabela de notas tem a coluna **Custo-benefício**.
+  - Contam como grátis: FreeLLM API, FreeModel, Google AI Studio, Groq, Ollama, endereços locais, modelos `:free` e `openrouter/free` do OpenRouter. A opção **Cobrança** do provedor tem prioridade.
 - Em **Configurações → Automático e inteligência**, a coluna **Restante** mostra quanto ainda resta da cota de cada modelo: o uso da assinatura do ChatGPT (5 horas e semanal), os limites que o Groq e outros provedores mandam a cada resposta, a cota diária dos modelos grátis do OpenRouter e, quando o provedor não informa nada, os pedidos feitos hoje.
 - Para as notas reais: crie uma conta grátis na Artificial Analysis, gere a chave da API e cole em **Configurações → Automático e inteligência** (ou `artificial_analysis.api_key` no `apis.json`). Os dados ficam só neste computador.
 

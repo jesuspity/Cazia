@@ -66,8 +66,24 @@ EOF
 plutil -lint "$PLIST" >/dev/null
 if [ -n "$DRY" ]; then cat "$PLIST"; rm -f "$PLIST"; echo "(só teste: nada foi instalado)"; exit 0; fi
 
-launchctl bootout "gui/$(id -u)/$LABEL" 2>/dev/null || true
-launchctl bootstrap "gui/$(id -u)" "$PLIST"
+# Reinstalação: o bootout termina em segundo plano; espera o serviço antigo sair antes de carregar de novo.
+if launchctl print "gui/$(id -u)/$LABEL" >/dev/null 2>&1; then
+  echo "Parando o serviço anterior…"
+  launchctl bootout "gui/$(id -u)/$LABEL" 2>/dev/null || true
+  for _ in {1..30}; do
+    launchctl print "gui/$(id -u)/$LABEL" >/dev/null 2>&1 || break
+    sleep 0.5
+  done
+fi
+carregou=''
+for tentativa in 1 2 3 4 5; do
+  if launchctl bootstrap "gui/$(id -u)" "$PLIST" 2>/dev/null; then carregou=1; break; fi
+  sleep 2
+done
+if [ -z "$carregou" ]; then
+  echo "Não foi possível carregar o serviço. Tente de novo em alguns segundos, ou veja: launchctl bootstrap gui/$(id -u) \"$PLIST\""
+  exit 1
+fi
 echo "✅ Serviço instalado: $PLIST"
 echo "   A Cazia sobe sozinha e reinicia se cair. Log: data/server.log"
 echo "   Abra http://127.0.0.1:$PORT"

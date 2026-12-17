@@ -9,20 +9,23 @@ import { DATA_DIR, readJSON, writeJSON } from './storage.js';
 import { getSettings, resolveKey } from './settings.js';
 import { getMeta, setMeta } from './db.js';
 import { tierOf } from '../../src/modelTiers.js';
+import { sortModels, valueScore, DEFAULT_SUBSCRIPTION_COST } from '../../src/ranking.js';
 
 const FILE = path.join(DATA_DIR, 'intelligence.json');
 const AA_URL = process.env.CASA_AA_URL || 'https://artificialanalysis.ai/api/v2/language/models/free';
 const REFRESH_MS = 24 * 60 * 60 * 1000;
 const ESTIMATE = { top: 55, balanced: 40, fast: 27 };
 export const STRATEGIES = {
-  value: { label: 'Custo-benefício', hint: 'Inteligência dividida pelo custo' },
+  value: { label: 'Custo-benefício', hint: 'Inteligência dividida pelo custo (grátis conta como 0,0001)' },
   smart: { label: 'Maior inteligência', hint: 'Os mais inteligentes primeiro' },
   cheap: { label: 'Econômico', hint: 'Os mais baratos primeiro; entre eles, o mais inteligente' },
   custom: { label: 'Minha ordem', hint: 'A ordem que você definiu' }
 };
-// Modelos grátis entram na divisão com este custo mínimo (US$ por milhão de tokens), para a inteligência ainda pesar.
-const FREE_COST_FLOOR = 0.15;
-const UNKNOWN_COST = 3;
+/** Custo considerado para assinaturas (ChatGPT) no ranking, em US$ por milhão de tokens. */
+export function subscriptionCost(settings = getSettings()) {
+  const v = Number(settings.rankingSubscriptionCost);
+  return Number.isFinite(v) && v >= 0 && v <= 10 ? v : DEFAULT_SUBSCRIPTION_COST;
+}
 
 let cache = null;
 let refreshing = null;
@@ -121,8 +124,12 @@ export function billingOf(provider, model) {
   if (!provider) return 'paid';
   if (provider.type === 'chatgpt') return 'subscription';
   if (model?.free) return 'free';
-  if (/^(freellmapi|freemodel|ollama|groq|google_ai_studio|google)/.test(provider.id) || /127\.0\.0\.1|localhost/.test(provider.baseURL || '')) return 'free';
-  if (provider.id.startsWith('openrouter')) return model?.free || String(model?.id || '').endsWith(':free') ? 'free' : 'paid';
+  const id = String(provider.id || '').toLowerCase();
+  const url = String(provider.baseURL || '').toLowerCase();
+  if (/^(freellmapi|freemodel|free-model|ollama|groq|google_ai_studio|google|gemini)/.test(id)) return 'free';
+  if (/freemodel\.dev|freellm|api\.groq\.com|generativelanguage\.googleapis\.com|127\.0\.0\.1|localhost|\[::1\]/.test(url)) return 'free';
+  const modelID = String(model?.id || '');
+  if ((id.startsWith('openrouter') || /openrouter\.ai/.test(url)) && (/:free$/.test(modelID) || modelID === 'openrouter/free')) return 'free';
   return 'paid';
 }
 
@@ -141,7 +148,9 @@ export function describeModel(model, provider, settings = getSettings()) {
   // Preço de tabela (US$ por milhão de tokens, 3:1 entrada:saída) da Artificial Analysis, ou o informado
   // pelo administrador: é o que aparece na interface, mesmo quando o provedor é grátis ou por assinatura.
   const listPrice = price ? cost : (aa?.blended ?? null);
-  return { index: Math.round(index), source, aaName: aa?.name || '', aaSlug: aa?.slug || '', billing, cost, price: listPrice };
+  const intel = { index: Math.round(index), source, aaName: aa?.name || '', aaSlug: aa?.slug || '', billing, cost, price: listPrice };
+  intel.value = valueScore(intel, { subscriptionCost: subscriptionCost(settings) });
+  return intel;
 }
 
 /** Acrescenta "intel" a cada modelo da lista (para o seletor). */
@@ -165,26 +174,19 @@ export function setAutoConfig(owner, patch) {
   return next;
 }
 
-const effectiveCost = intel => (intel.cost === null ? UNKNOWN_COST : intel.cost);
-
 /**
- * Ordena os modelos para a estratégia. Ficam de fora os com falha permanente (e os instáveis vão
- * para o fim). Em "Minha ordem", só os escolhidos, na ordem definida.
+ * Ordena os modelos para a estratégia, com a mesma conta da interface (src/ranking.js). Ficam de fora os
+ * com falha permanente; instáveis e sem cota (quota[key].percent === 0) vão para o fim.
+ * Em "Minha ordem", só os escolhidos, na ordem definida.
  */
-export function rankModels(models, strategy, { order = [], health = {} } = {}) {
+export function rankModels(models, strategy, { order = [], health = {}, quota = {}, settings = getSettings() } = {}) {
   const usable = models.filter(m => m.intel && health[m.key]?.status !== 'broken' && !m.key.startsWith('auto::'));
-  const penalty = m => (health[m.key]?.status === 'limited' ? 1 : 0);
   if (strategy === 'custom') {
     const byKey = new Map(usable.map(m => [m.key, m]));
     const chosen = order.map(k => byKey.get(k)).filter(Boolean);
-    return chosen.length ? chosen : rankModels(models, 'value', { health });
+    return chosen.length ? chosen : rankModels(models, 'value', { health, quota, settings });
   }
-  const score = {
-    value: m => m.intel.index / (effectiveCost(m.intel) + FREE_COST_FLOOR),
-    smart: m => m.intel.index,
-    cheap: m => -effectiveCost(m.intel) * 1000 + m.intel.index / 1000
-  }[strategy] || (m => m.intel.index);
-  return [...usable].sort((a, b) => penalty(a) - penalty(b) || score(b) - score(a) || (a.intel.source === 'aa' ? -1 : 0) - (b.intel.source === 'aa' ? -1 : 0));
+  return sortModels(usable, STRATEGIES[strategy] ? strategy : 'value', { health, quota, opts: { subscriptionCost: subscriptionCost(settings) } });
 }
 
 export function autoModels() {

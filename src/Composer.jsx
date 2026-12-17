@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { AudioLines, AlertCircle, ArrowUp, Bot, Briefcase, Check, Code2, MoreHorizontal, SquareTerminal, FolderSearch, Cloud, HelpCircle, Globe, MessageSquare, Paperclip, Plug, Square, Telescope, Volume2, X } from 'lucide-react';
+import { AudioLines, AlertCircle, ArrowUp, Bot, Briefcase, Check, MoreHorizontal, SquareTerminal, FolderSearch, Cloud, HelpCircle, Globe, MessageSquare, Paperclip, Plug, Square, Telescope, Volume2, X } from 'lucide-react';
 import ModelPicker from './ModelPicker.jsx';
 import EffortPicker from './EffortPicker.jsx';
 import VoiceButton, { joinDictation } from './VoiceButton.jsx';
@@ -14,23 +14,21 @@ const ACCEPT_HINT = 'PDF (inclusive digitalizado), Word, Excel, PowerPoint, Libr
 
 const MODES = [
   { id: 'chat', label: 'Chat', icon: MessageSquare, title: 'Conversa normal' },
-  { id: 'work', label: 'Trabalho', icon: Briefcase, title: 'A IA trabalha com seus documentos, planilhas e PDFs numa pasta e entrega arquivos prontos (sem terminal)', agentOnly: true },
-  { id: 'code', label: 'Programador', icon: Code2, title: 'Respostas com código completo, um arquivo por bloco, prontos para baixar' },
+  { id: 'work', label: 'Trabalho', icon: Briefcase, title: 'A IA trabalha com seus documentos, planilhas e PDFs numa pasta e entrega arquivos prontos (sem terminal)', workOnly: true },
   { id: 'agent', label: 'Agente', icon: Bot, title: 'A IA cria, lê, edita e apaga arquivos e executa programas numa pasta de trabalho desta conversa', agentOnly: true }
 ];
 
 const PLACEHOLDERS = {
   chat: 'Envie uma mensagem…',
-  code: 'Descreva o programa ou o código que você quer…',
   agent: 'Peça uma tarefa: criar e testar um programa, organizar planilhas, gerar documentos…',
   work: 'Peça um trabalho: resumir estes PDFs, montar uma planilha, criar uma apresentação, organizar a pasta…',
   plan: 'Descreva a tarefa: o Agente vai investigar e propor um plano antes de mexer em algo…'
 };
 
-export function ModeSwitch({ mode, onChange, allowAgent, disabled }) {
+export function ModeSwitch({ mode, onChange, allowAgent, allowWork = allowAgent, disabled }) {
   return (
     <div className="mode-switch" role="radiogroup" aria-label="Modo">
-      {MODES.filter(m => !m.agentOnly || allowAgent).map(({ id, label, icon: Icon, title }) => (
+      {MODES.filter(m => (!m.agentOnly || allowAgent) && (!m.workOnly || allowWork)).map(({ id, label, icon: Icon, title }) => (
         <button key={id} role="radio" aria-checked={mode === id} className={`mode-option ${id} ${mode === id ? 'active' : ''}`}
           onClick={() => onChange(id)} disabled={disabled} title={title}><Icon size={14} /><span>{label}</span></button>
       ))}
@@ -39,7 +37,6 @@ export function ModeSwitch({ mode, onChange, allowAgent, disabled }) {
 }
 
 const MODE_HINTS = {
-  code: 'Programador: código completo, um arquivo por bloco. Use “Aplicar na pasta” para gravar os arquivos.',
   work: 'Trabalho: lê seus documentos e entrega Word, Excel, PowerPoint e PDF prontos na pasta, sem terminal.',
   agent: 'Agente: cria, executa e testa programas na pasta da conversa, dentro do sandbox.'
 };
@@ -50,7 +47,7 @@ function ModeHint({ mode, autonomy, onHelp }) {
   return (
     <div className={`mode-hint ${mode}`}>
       <span title={`${MODE_HINTS[mode]}${(mode === 'agent' || mode === 'work') ? ` ${mode === 'work' && autonomy === 'ask' ? 'Pergunta antes de apagar ou baixar arquivos.' : AUTONOMY_HINTS[autonomy] || ''}` : ''}`}>{MODE_HINTS[mode]}{(mode === 'agent' || mode === 'work') ? ` ${mode === 'work' && autonomy === 'ask' ? 'Pergunta antes de apagar ou baixar arquivos.' : AUTONOMY_HINTS[autonomy] || ''}` : ''}</span>
-      {onHelp && <button onClick={() => onHelp(mode === 'code' ? 'modes' : 'agent')}><HelpCircle size={12} /> Saiba mais</button>}
+      {onHelp && <button onClick={() => onHelp(mode === 'chat' ? 'modes' : 'agent')}><HelpCircle size={12} /> Saiba mais</button>}
     </div>
   );
 }

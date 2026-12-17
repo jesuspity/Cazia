@@ -27,7 +27,7 @@ export function catalogPrompt(catalog) {
  * Ações que o servidor da Cazia executa para o Agente (também pedidas pelo servidor MCP do ChatGPT).
  * Devolve { load_skill, delegate } no formato de runTool: { output, summary }.
  */
-export function makeActions({ owner, provider, model, root, scratch, network, webAllowed, signal, onEvent, effort = '' }) {
+export function makeActions({ owner, provider, model, root, scratch, network, webAllowed, signal, onEvent, effort = '', beforeDelegate = null, afterDelegate = null }) {
   const actions = {};
   if (skillCatalog(owner).length) {
     actions.load_skill = async args => {
@@ -42,6 +42,7 @@ export function makeActions({ owner, provider, model, root, scratch, network, we
   actions.delegate = async args => {
     const task = String(args?.task || '').trim();
     if (!task) throw new Error('Descreva a tarefa do subagente em task.');
+    beforeDelegate?.(); // limite de uso do usuário
     const label = `Subagente ${++count}`;
     const messages = [
       { role: 'system', content: SUBAGENT_PROMPT },
@@ -68,6 +69,7 @@ export function makeActions({ owner, provider, model, root, scratch, network, we
         });
       }
     } finally { status(''); }
+    try { afterDelegate?.(task.length + text.length); } catch { /* só contagem */ }
     const summary = text.trim() || '(o subagente não escreveu um resumo)';
     return {
       output: `RESUMO DO ${label.toUpperCase()} (${tools} ferramenta(s) usadas):\n${summary.slice(0, MAX_SUMMARY)}`,

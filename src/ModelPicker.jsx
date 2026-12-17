@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { compareModels, isBroken } from './ranking.js';
 import { AlertCircle, Check, ChevronDown, Cloud, HardDrive, RefreshCw, Search, Star, Sparkles, SlidersHorizontal } from 'lucide-react';
 import { TIERS, tierOf } from './modelTiers.js';
 import { api } from './api.js';
@@ -35,12 +36,10 @@ export function IntelBadge({ intel }) {
   return <em className={`intel-badge ${intel.source}`} title={`${SOURCE[intel.source]}${intel.aaName ? ` · ${intel.aaName}` : ''}`}>{intel.source === 'estimate' ? '≈' : ''}IA {intel.index}</em>;
 }
 const SORTS = [['name', 'Nome'], ['smart', 'Inteligência'], ['value', 'Custo-benefício'], ['cheap', 'Menor custo']];
-const effCost = m => (m.intel?.billing === 'free' ? 0 : m.intel?.price ?? 3); // preço da Artificial Analysis (o que aparece na lista)
-const sorters = {
-  name: (a, b) => a.name.localeCompare(b.name),
-  smart: (a, b) => (b.intel?.index || 0) - (a.intel?.index || 0),
-  value: (a, b) => (b.intel?.index || 0) / (effCost(b) + 0.15) - (a.intel?.index || 0) / (effCost(a) + 0.15),
-  cheap: (a, b) => effCost(a) - effCost(b) || (b.intel?.index || 0) - (a.intel?.index || 0)
+// Mesma conta do modelo Automático (src/ranking.js): o seletor e o servidor sempre concordam.
+const makeSorter = (sort, ctx) => {
+  if (sort === 'name' || !sort) return (a, b) => a.name.localeCompare(b.name);
+  return (a, b) => (isBroken(a, ctx) - isBroken(b, ctx)) || compareModels(a, b, sort, ctx);
 };
 
 const load = () => { try { return JSON.parse(localStorage.getItem('casa-gpt-model-filters') || '{}'); } catch { return {}; } };
@@ -83,7 +82,7 @@ export default function ModelPicker({ status, selected, onSelect, favorites, onT
       if (!byProvider.has(m.providerID)) byProvider.set(m.providerID, { name: m.providerName, items: [] });
       byProvider.get(m.providerID).items.push(m);
     }
-    const sort = sorters[filters.sort] || sorters.name;
+    const sort = makeSorter(filters.sort, { quota: status.quotaHint || {}, opts: status.rankingOpts || {} });
     const result = [];
     if (favs.length) result.push({ id: '__fav', name: '★ Favoritos', items: [...favs].sort(sort) });
     if (filters.sort !== 'name') {
@@ -94,7 +93,7 @@ export default function ModelPicker({ status, selected, onSelect, favorites, onT
     }
     for (const [id, group] of byProvider) result.push({ id, ...group });
     return result;
-  }, [models, favorites, query, filters, selected]);
+  }, [models, favorites, query, filters, selected, status.quotaHint, status.rankingOpts]);
   const brokenCount = models.filter(m => m.health?.status === 'broken' && m.key !== selected).length;
 
   useEffect(() => {

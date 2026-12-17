@@ -79,6 +79,7 @@ export default function App() {
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
   const [updateInfo, setUpdateInfo] = useState(null);
+  const [pendingRequests, setPendingRequests] = useState(0);
   const [artifactsOpen, setArtifactsOpen] = useState(false);
   const [personalizeOpen, setPersonalizeOpen] = useState(false);
   const [helpOpen, setHelpOpen] = useState(false);
@@ -359,7 +360,7 @@ export default function App() {
     const system = saver.shortPrompt ? 1100 : 6500;
     return Math.ceil((chars + draft.length + system) / 3.8) + attachments.length * 1500;
   }, [status?.tokenSaver, messages, draft, attachments.length]);
-  // Pasta de referência da conversa (Trabalho, Programador, Agente).
+  // Pasta de referência da conversa (Trabalho, Agente).
   useEffect(() => { setRefData(null); }, [activeId]);
   useEffect(() => {
     if (activeId && !sending) api(`/chats/${activeId}/ref`).then(setRefData).catch(() => {});
@@ -450,7 +451,7 @@ export default function App() {
     setDraft('');
     setAttachments([]);
     setEditing(null);
-    setMode(m => (['agent', 'work'].includes(m) && user?.agent ? m : 'chat'));
+    setMode(m => ((m === 'agent' && user?.agent) || (m === 'work' && user?.work) ? m : 'chat'));
     setWorkspaceOpen(false);
     setArtifactId(null);
     setArtifactEdits({});
@@ -472,6 +473,14 @@ export default function App() {
     }).catch(() => {});
     return () => { alive = false; };
   }, [user?.admin, user?.username, notify]);
+  // Administrador: pedidos de acesso aguardando aprovação (contador no ícone de Configurações).
+  useEffect(() => {
+    if (!user?.admin) { setPendingRequests(0); return undefined; }
+    const check = () => api('/access-requests').then(d => setPendingRequests(d.requests.length)).catch(() => {});
+    check();
+    const timer = setInterval(check, 5 * 60000);
+    return () => clearInterval(timer);
+  }, [user?.admin, user?.username]);
 
   async function projectAction(kind, project) {
     if (kind !== 'pin') return;
@@ -493,7 +502,8 @@ export default function App() {
       setArtifactEdits(chat.artifactEdits || {});
       setArtifactId(artifact || null);
       if (artifact) setViewFile(null);
-      const chatMode = ['agent', 'work'].includes(chat.mode) && !user?.agent ? 'chat' : (chat.mode || 'chat');
+      // O antigo modo Programador (code) virou Chat.
+      const chatMode = (chat.mode === 'agent' && user?.agent) || (chat.mode === 'work' && user?.work) ? chat.mode : 'chat';
       setMode(chatMode);
       setWorkspaceOpen(['agent', 'work'].includes(chatMode) && window.innerWidth > 1100);
       setFilesVersion(v => v + 1);
@@ -810,7 +820,7 @@ export default function App() {
         onToggleTheme={() => setTheme(theme === 'dark' ? 'light' : 'dark')} status={status} enabledProviders={enabledProviders}
         chats={chats} tags={tags} projects={projects} view={view} onView={setView} query={query} onQuery={setQuery} activeId={activeId}
         onNewChat={newChat} onNewProjectChat={id => { newChat(id); setSidebarOpen?.(false); }} onOpenChat={openChat} onChatAction={chatAction} onNewProject={newProject} onEditProject={setProjectModal} onProjectAction={projectAction}
-        onOpenSearch={() => { setSearchOpen(true); setSidebarOpen(false); }} onOpenArtifacts={() => { setArtifactsOpen(true); setSidebarOpen(false); }} onOpenSchedules={() => openSettings('schedules')} updateAvailable={Boolean(updateInfo?.available)}
+        onOpenSearch={() => { setSearchOpen(true); setSidebarOpen(false); }} onOpenArtifacts={() => { setArtifactsOpen(true); setSidebarOpen(false); }} onOpenSchedules={() => openSettings('schedules')} updateAvailable={Boolean(updateInfo?.available)} pendingRequests={pendingRequests}
         onOpenSettings={openSettings} onOpenPersonalize={() => { setPersonalizeOpen(true); setSidebarOpen(false); }} onOpenAccount={() => openSettings('account')} onSignOut={signOut} collapsed={sidebarCollapsed} onToggleCollapse={toggleSidebar} onOpenHelp={() => { setHelpOpen(true); setSidebarOpen(false); }} onOpenLibrary={() => setLibraryOpen('assistants')} library={library} />
 
       {searchOpen && <SearchModal chats={chats} projects={projects} onOpenChat={openChat} onClose={() => setSearchOpen(false)} />}
@@ -822,7 +832,7 @@ export default function App() {
           <div className="topbar-left">
             <button className="icon-button mobile-menu" onClick={() => setSidebarOpen(true)} aria-label="Abrir menu"><Menu size={19} /></button>
             <div className="mobile-brand"><span className="brand-mark small-mark"><img src="./favicon.svg" alt="" width="26" height="26" /></span></div>
-            <div className="topbar-mode"><ModeSwitch mode={mode} onChange={changeMode} allowAgent={user.agent} disabled={sending} /></div>
+            <div className="topbar-mode"><ModeSwitch mode={mode} onChange={changeMode} allowAgent={user.agent} allowWork={user.work} disabled={sending} /></div>
             <ModelPicker status={status} selected={selectedModel} onSelect={setSelectedModel} favorites={favorites} canTest={user.admin}
               onToggleFavorite={toggleFavorite} onRefresh={() => refreshStatus(true)} onOpenSettings={tab => openSettings(tab)} />
           </div>
@@ -861,12 +871,12 @@ export default function App() {
               )}
               <div className="suggestion-grid">
                 <button onClick={() => setDraft('Explique este assunto de forma didática, com exemplos práticos: ')}><span className="suggestion-icon violet"><Zap size={17} /></span><span><strong>Aprender algo novo</strong><small>Explicações e exemplos didáticos</small></span></button>
-                {user.agent
+                {user.work
                   ? <button onClick={() => { setMode('work'); setDraft('Leia os arquivos anexados e monte '); }}><span className="suggestion-icon blue"><Briefcase size={17} /></span><span><strong>Trabalhar com documentos</strong><small>Modo Trabalho: relatórios, planilhas e apresentações prontos</small></span></button>
                   : <button onClick={() => setDraft('Analise este documento e apresente os principais pontos, riscos e conclusões.')}><span className="suggestion-icon blue"><FileText size={17} /></span><span><strong>Analisar documentos</strong><small>PDF, Word, Excel, LibreOffice e imagens</small></span></button>}
                 {user.agent
                   ? <button onClick={() => { setMode('agent'); setDraft('Crie e teste um programa que '); }}><span className="suggestion-icon amber"><Bot size={17} /></span><span><strong>Criar e testar um programa</strong><small>Modo Agente: cria os arquivos, executa e corrige</small></span></button>
-                  : <button onClick={() => { setMode('code'); setDraft('Crie um programa completo que '); }}><span className="suggestion-icon amber"><Code2 size={17} /></span><span><strong>Criar um programa</strong><small>Código completo para baixar em .zip</small></span></button>}
+                  : <button onClick={() => { setDraft('Crie um programa completo que '); }}><span className="suggestion-icon amber"><Code2 size={17} /></span><span><strong>Criar um programa</strong><small>Código completo para baixar em .zip</small></span></button>}
                 <button onClick={() => setDraft('Revise o texto abaixo, mantendo o sentido e melhorando a clareza:\n\n')}><span className="suggestion-icon green"><Pencil size={17} /></span><span><strong>Escrever e revisar</strong><small>Textos, e-mails e apresentações</small></span></button>
               </div>
             </div>
@@ -877,7 +887,7 @@ export default function App() {
                   user={user} activeId={activeId} modelInfo={modelInfo} currentModel={currentModel} models={status.models} favorites={favorites} sending={sending}
                   editing={editing === message.id} editValue={editValue}
                   onEditStart={m => { setEditing(m.id); setEditValue(m.text); }} onEditChange={setEditValue} onEditCancel={() => setEditing(null)} onEditSubmit={submitEdit}
-                  onCopy={copy} onApply={m => setApplyFor(m)} onRunPlan={runPlan} onUndo={undoChanges} agentAllowed={Boolean(user.agent)} onRegenerate={regenerate} onBranch={branchFrom} onRemember={rememberText} onUseVersion={useVersion} />
+                  onCopy={copy} onApply={m => setApplyFor(m)} onRunPlan={runPlan} onUndo={undoChanges} agentAllowed={Boolean(user.agent || user.work)} onRegenerate={regenerate} onBranch={branchFrom} onRemember={rememberText} onUseVersion={useVersion} />
               ))}
               {sending && (
                 <article className="message-row assistant streaming-row">
@@ -918,7 +928,7 @@ export default function App() {
       {workspaceOpen && activeId && (
         <WorkspacePanel isAdmin={Boolean(user.admin)} chatId={activeId} version={filesVersion} refData={refData} onRefUpload={uploadRefFolder} onRefFiles={uploadRefFiles} onRefLocal={pickRefLocal} onRefClear={clearRefFolder} busy={sending && (mode === 'agent' || mode === 'work')} notify={notify} onClose={() => setWorkspaceOpen(false)} />
       )}
-      {settingsOpen && <SettingsModal initialTab={settingsTab} onUser={u => setUser(prev => ({ ...prev, ...u }))} onOpenPersonalize={() => setPersonalizeOpen(true)} status={status} models={status.models} user={user} notify={notify} onConnectorsChanged={refreshLibrary} onOpenChat={id => { setSettingsOpen(false); openChat(id); }} onClose={() => setSettingsOpen(false)} onSaved={() => refreshStatus(true)} onUpdateInfo={setUpdateInfo} />}
+      {settingsOpen && <SettingsModal initialTab={settingsTab} onUser={u => setUser(prev => ({ ...prev, ...u }))} onOpenPersonalize={() => setPersonalizeOpen(true)} status={status} models={status.models} user={user} notify={notify} onConnectorsChanged={refreshLibrary} onOpenChat={id => { setSettingsOpen(false); openChat(id); }} onClose={() => setSettingsOpen(false)} onSaved={() => refreshStatus(true)} onUpdateInfo={setUpdateInfo} onPendingChange={setPendingRequests} />}
       {paletteOpen && (
         <Palette actions={paletteActions} projects={projects} models={status.models} chats={chats} onOpenChat={openChat}
           onOpenProject={openProject} onUseModel={m => { setSelectedModel(m.key); notify(`Modelo: ${m.name}`); }} onClose={() => setPaletteOpen(false)} />
