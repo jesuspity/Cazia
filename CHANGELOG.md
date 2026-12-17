@@ -1,5 +1,9 @@
 # Histórico de versões
 
+## 6.0.2 — Atualizar instala dependências que faltam
+
+- O botão **Atualizar** pulava a instalação quando a lista de dependências não mudava, mesmo que alguma não estivesse instalada no computador (ex.: o `qrcode` da 5.18). Agora ele confere o `node_modules` e instala o que faltar, também ao voltar para a versão anterior.
+
 ## 6.0.1 — Gráficos mais profissionais e respostas no padrão de qualidade
 
 - **Gráficos de barras** agora mostram o valor em cima de cada barra, pintam em escala (claro → escuro) quando há uma série só, têm cantos arredondados, subtítulo e, com `"resumo": true`, cartões com menor valor, maior valor e soma acima do gráfico. Série com `"tracejado": true` vira linha de referência para comparar.

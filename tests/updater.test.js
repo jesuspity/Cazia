@@ -111,3 +111,21 @@ test('reinício depois de atualizar: launchd, systemd ou nenhum', async () => {
     if (saved.i === undefined) delete process.env.INVOCATION_ID; else process.env.INVOCATION_ID = saved.i;
   }
 });
+
+test('dependência que falta no disco obriga a instalar, mesmo com a lista igual', async () => {
+  const fs = await import('node:fs');
+  const os = await import('node:os');
+  const path = await import('node:path');
+  const { missingDeps } = await import('../server/lib/updater.js');
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'cazia-deps-'));
+  fs.writeFileSync(path.join(root, 'package.json'), JSON.stringify({ dependencies: { qrcode: '^1.5.4', express: '^5' }, devDependencies: { vite: '^7' } }));
+  for (const name of ['express', 'vite']) {
+    fs.mkdirSync(path.join(root, 'node_modules', name), { recursive: true });
+    fs.writeFileSync(path.join(root, 'node_modules', name, 'package.json'), '{}');
+  }
+  assert.deepEqual(missingDeps(root), ['qrcode']);
+  fs.mkdirSync(path.join(root, 'node_modules', 'qrcode'));
+  fs.writeFileSync(path.join(root, 'node_modules', 'qrcode', 'package.json'), '{}');
+  assert.deepEqual(missingDeps(root), []);
+  fs.rmSync(root, { recursive: true, force: true });
+});

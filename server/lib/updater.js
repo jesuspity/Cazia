@@ -91,6 +91,17 @@ export function depsSignature(pkgText, lockText) {
   return JSON.stringify({ pkg: pick(pkg), lock: { ...lock, name: undefined, version: undefined, packages } });
 }
 
+/**
+ * Dependências do package.json que não estão instaladas em node_modules (ex.: alguém trocou o código
+ * sem rodar npm install). Nesse caso é preciso instalar mesmo que a lista não tenha mudado.
+ */
+export function missingDeps(root = ROOT) {
+  let pkg = {};
+  try { pkg = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8')); } catch { return []; }
+  const names = Object.keys({ ...(pkg.dependencies || {}), ...(pkg.devDependencies || {}) });
+  return names.filter(name => !fs.existsSync(path.join(root, 'node_modules', name, 'package.json')));
+}
+
 // ---------- Estado em disco ----------
 export function readState() { try { return JSON.parse(fs.readFileSync(STATE_FILE, 'utf8')); } catch { return {}; } }
 export function writeState(value) { fs.mkdirSync(path.dirname(STATE_FILE), { recursive: true }); fs.writeFileSync(STATE_FILE, `${JSON.stringify(value, null, 2)}\n`); }
@@ -175,7 +186,7 @@ async function buildUi() {
 }
 /** Instala dependências (se mudaram) e compila a versão que estiver no disco (usado para voltar). */
 async function installAndBuild({ deps }) {
-  if (deps) { const d = await installDeps(); if (!d.ok) return { ...d, where: 'deps' }; }
+  if (deps || missingDeps().length) { const d = await installDeps(); if (!d.ok) return { ...d, where: 'deps' }; }
   const b = await buildUi();
   return b.ok ? b : { ...b, where: 'build' };
 }
@@ -223,8 +234,10 @@ export async function applyUpdate({ wait = false, log = () => {}, onRestart = ()
   const to = localVersion();
   const changed = (await git(['diff', '--name-only', prev, 'HEAD'])).stdout.split('\n');
   const show = async (rev, file) => (await git(['show', `${rev}:${file}`])).stdout;
-  const depsChanged = changed.some(f => f === 'package.json' || f === 'package-lock.json')
+  const listChanged = changed.some(f => f === 'package.json' || f === 'package-lock.json')
     && depsSignature(await show(prev, 'package.json'), await show(prev, 'package-lock.json')) !== depsSignature(await show('HEAD', 'package.json'), await show('HEAD', 'package-lock.json'));
+  // Também instala se faltar alguma dependência no disco (a lista igual não garante que ela foi instalada).
+  const depsChanged = listChanged || missingDeps().length > 0;
 
   if (depsChanged) {
     step('deps', 'running');
