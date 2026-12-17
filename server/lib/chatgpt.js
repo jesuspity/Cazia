@@ -257,13 +257,15 @@ function writeImages(messages, dir) {
   return files;
 }
 
-function buildPrompt(messages, { agent = false, web = false, connectors = [] } = {}) {
+export function buildPrompt(messages, { agent = false, web = false, connectors = [], browser = false } = {}) {
   const system = messages.filter(m => m.role === 'system').map(m => textOf(m.content)).join('\n\n');
   const chat = messages.filter(m => m.role !== 'system');
   const last = chat.at(-1);
   const history = chat.slice(0, -1).map(m => `### ${m.role === 'user' ? 'Usuário' : 'Assistente'}\n${textOf(m.content)}`).join('\n\n');
   return [
-    agent?.toolset === 'code'
+    browser
+      ? 'Você está respondendo dentro da Cazia, como assistente que controla o navegador da pessoa. Para agir no navegador use SOMENTE os blocos <tool_call> descritos nas instruções do sistema (um por resposta, no fim). Você não tem terminal, arquivos locais nem as ferramentas próprias do Codex. Ao terminar, responda só com texto em Markdown.'
+      : agent?.toolset === 'code'
       ? 'Você está respondendo dentro da Cazia, um aplicativo de chat. Responda em Markdown. Nesta conversa você pode executar código com as ferramentas run_python (Python com numpy, pandas, matplotlib, openpyxl) e run_javascript (Node.js) do servidor MCP "casa", isoladas e sem internet. Não use outras ferramentas locais.'
       : agent
       ? 'Você está respondendo dentro da Cazia, no modo Agente. Para trabalhar com arquivos, comandos, documentos e downloads use SOMENTE as ferramentas do servidor MCP "casa" (list_files, read_file, write_file, edit_file, delete_path, move_path, make_dir, search_files, run_command, create_document, download_url, update_todos, load_skill, delegate; run_command só existe quando a execução de comandos está ligada). Elas atuam na pasta de trabalho desta conversa. Responda em Markdown.'
@@ -290,7 +292,7 @@ const toml = value => JSON.stringify(value);
  * as ferramentas da Cazia (servidor MCP) para trabalhar na pasta de trabalho.
  * oss = 'ollama' usa um modelo local no lugar do ChatGPT (usado em testes).
  */
-export async function streamChatGPT({ model, messages, signal, onEvent, reasoningEffort, agent = null, oss = null, web = false, connectors = [], account = 'chatgpt' }) {
+export async function streamChatGPT({ model, messages, signal, onEvent, reasoningEffort, agent = null, oss = null, web = false, connectors = [], account = 'chatgpt', browser = false }) {
   const home = ensureHome(accountHome(account));
   const status = oss ? { installed: true, loggedIn: true } : await loginStatus({ account });
   if (!status.installed) throw new Error('ChatGPT: o Codex não está instalado. Rode "npm install" na pasta da Cazia.');
@@ -335,7 +337,7 @@ export async function streamChatGPT({ model, messages, signal, onEvent, reasonin
   const onAbort = () => child.kill('SIGTERM');
   signal?.addEventListener('abort', onAbort, { once: true });
   const timer = setTimeout(() => child.kill('SIGTERM'), agent ? TIMEOUT_MS * 4 : TIMEOUT_MS);
-  child.stdin.end(buildPrompt(messages, { agent: agent ? { toolset: agent.toolset || '' } : false, web, connectors }));
+  child.stdin.end(buildPrompt(messages, { agent: agent ? { toolset: agent.toolset || '' } : false, web, connectors, browser }));
   onEvent({ type: 'model', model });
 
   let buffer = '';

@@ -27,3 +27,11 @@ test('transforma o histórico com ferramentas em mensagens de texto', () => {
   assert.match(flat[2].content, /^Resultado de tabs_list:\n\[\]/);
   assert.match(textToolsPrompt(), /read_page/);
 });
+
+test('o prompt do ChatGPT no navegador não manda "só texto"', async () => {
+  const { buildPrompt } = await import('../server/lib/chatgpt.js');
+  const text = buildPrompt([{ role: 'system', content: 'S' }, { role: 'user', content: 'oi' }], { browser: true });
+  assert.match(text, /<tool_call>/);
+  assert.doesNotMatch(text, /não tente usar ferramentas/);
+  assert.match(buildPrompt([{ role: 'user', content: 'oi' }]), /não tente usar ferramentas/);
+});

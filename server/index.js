@@ -2062,7 +2062,7 @@ app.post('/api/browser/step', wrap(async (req, res) => {
         // A conta do ChatGPT não recebe ferramentas nativas: as ações vão e voltam como texto (<tool_call>).
         let raw = '';
         await streamChatGPT({
-          account: provider.id, model: modelID, signal: controller.signal, reasoningEffort: effort,
+          account: provider.id, model: modelID, signal: controller.signal, reasoningEffort: effort, browser: true,
           messages: [{ role: 'system', content: `${system}\n\n${textToolsPrompt()}` }, ...flattenForText(messages)],
           onEvent: event => {
             if (event.type === 'text') raw += event.delta;

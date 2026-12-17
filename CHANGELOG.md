@@ -1,5 +1,9 @@
 # Histórico de versões
 
+## 6.5.2 — Correção: ChatGPT na extensão não usava as ferramentas
+
+- O prompt-base do ChatGPT mandava “responder só com texto”, o que anulava as ferramentas do navegador (a resposta era “não consigo ver o site”). Agora a extensão usa um prompt próprio.
+
 ## 6.5.1 — Modelos da assinatura (ChatGPT) na extensão do Edge
 
 - **Contas do ChatGPT agora aparecem e funcionam na extensão:** como não recebem chamada de ferramentas, escrevem a ação em texto (`<tool_call>`) e o servidor a converte. Um passo por vez, então é um pouco mais lento e menos preciso que os modelos de API.
