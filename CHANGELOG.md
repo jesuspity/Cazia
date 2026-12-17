@@ -1,5 +1,13 @@
 # Histórico de versões
 
+## 5.18.0 — Executar código também no Linux (VPS), JavaScript, botão Executar e QR code do ChatGPT
+
+- **Executar código no Linux**: isolamento com o **bubblewrap**. O programa só vê `/usr`, a pasta da conversa e um `/tmp` vazio; não vê `/home`, a Cazia, `apis.json`, `users.json`, `data/` nem `~/.ssh`; roda sem rede e não pode criar outro isolamento. Vale para o botão Código e para os comandos do Agente. No Ubuntu 24.04 precisa de um perfil do AppArmor (veja o README).
+- **JavaScript** além de Python no botão Código (ferramenta `run_javascript`, Node sem internet).
+- **Botão Executar** nos blocos de Python e JavaScript das respostas: roda na pasta da conversa e mostra saída, erros, gráficos e arquivos criados logo abaixo do bloco; Parar interrompe.
+- **Permissão Código** por usuário em Configurações → Usuários (padrão: liberado).
+- **QR code** no login por código do ChatGPT: aponte a câmera do celular para abrir `auth.openai.com/codex/device`.
+
 ## 5.17.3 — seletor de modelos mais limpo, com Ordenar e Filtro
 
 - **Seletor de modelos reorganizado**: abaixo da busca ficam só dois botões, **Ordenar** e **Filtro**. Os links do rodapé viraram uma linha só.

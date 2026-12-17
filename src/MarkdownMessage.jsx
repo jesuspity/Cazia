@@ -5,7 +5,9 @@ import remarkGfm from 'remark-gfm';
 import remarkMath from 'remark-math';
 import rehypeKatex from 'rehype-katex';
 import rehypeHighlight from 'rehype-highlight';
-import { Check, Copy, Download } from 'lucide-react';
+import { Check, Copy, Download, Play, Square, FileText } from 'lucide-react';
+import { api } from './api.js';
+import { canRunCode, onCanRunCode, RUN_LANGS } from './codeRun.js';
 import 'katex/contrib/mhchem';
 import { extractCodeBlocks } from './codefiles.js';
 import { normalizeMath, isMathOnlyLatex, KATEX_OPTIONS } from './mathText.js';
@@ -70,10 +72,53 @@ function ArtifactCard({ source, closed }) {
   );
 }
 
-function CodeBlock({ className = '', node, block, children, ...props }) {
+const IMAGE_FILE = /\.(png|jpe?g|gif|webp|svg)$/i;
+
+/** Resultado do botão Executar: saída, erros, gráficos e arquivos criados. */
+function RunOutput({ result, chatId }) {
+  if (result.error) return <div className="run-output error"><div className="run-head">Não foi possível executar</div><pre>{result.error}</pre></div>;
+  const ok = result.exitCode === 0 && !result.timedOut;
+  const images = result.files.filter(f => IMAGE_FILE.test(f));
+  const others = result.files.filter(f => !IMAGE_FILE.test(f));
+  return (
+    <div className={`run-output ${ok ? '' : 'error'}`}>
+      <div className="run-head">
+        <span>{ok ? 'Resultado' : result.timedOut ? 'Tempo esgotado (60 s)' : `Terminou com erro (código ${result.exitCode})`}</span>
+        <small>{(result.ms / 1000).toLocaleString('pt-BR', { maximumFractionDigits: 1 })} s · isolado, sem internet</small>
+      </div>
+      {result.stdout.trim() && <pre>{result.stdout.trimEnd()}</pre>}
+      {result.stderr.trim() && <pre className="run-stderr">{result.stderr.trimEnd()}</pre>}
+      {!result.stdout.trim() && !result.stderr.trim() && !result.files.length && <p className="run-empty">Sem saída. Use print() (Python) ou console.log() (JavaScript) para ver resultados.</p>}
+      {images.length > 0 && <div className="run-images">{images.map(f => <ImageView key={`${f}-${result.ms}`} src={f} alt={f} chatId={chatId} />)}</div>}
+      {others.length > 0 && (
+        <div className="run-files">
+          {others.map(f => <button key={f} type="button" onClick={() => openFile({ chatId, src: 'out', path: f })}><FileText size={13} /> {f}</button>)}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function CodeBlock({ className = '', node, block, chatId, children, ...props }) {
   const [copied, setCopied] = React.useState(false);
   const language = /language-([\w+#-]+)/.exec(className)?.[1] || block?.lang || 'código';
   const code = (node ? textOf(node) : String(children)).replace(/\n$/, '');
+  const runLang = RUN_LANGS[String(language).toLowerCase()];
+  const [canRun, setCanRun] = React.useState(canRunCode);
+  React.useEffect(() => { setCanRun(canRunCode()); return onCanRunCode(setCanRun); }, []);
+  const [running, setRunning] = React.useState(null);
+  const [result, setResult] = React.useState(null);
+
+  async function run() {
+    if (running) { running.abort(); return; }
+    const controller = new AbortController();
+    setRunning(controller);
+    try {
+      setResult(await api(`/chats/${chatId}/run`, { method: 'POST', json: { language: runLang, code }, signal: controller.signal }));
+    } catch (error) {
+      if (!controller.signal.aborted) setResult({ error: error.message });
+    } finally { setRunning(null); }
+  }
 
   async function copyCode() {
     try {
@@ -90,6 +135,11 @@ function CodeBlock({ className = '', node, block, children, ...props }) {
       <div className="code-toolbar">
         <span className="code-label">{language}{block && !block.guessed && <em title={block.filename}> · {block.filename}</em>}</span>
         <span className="code-buttons">
+          {runLang && chatId && canRun && (
+            <button type="button" onClick={run} className={`code-copy code-run ${running ? 'on' : ''}`} title={running ? 'Parar' : `Executar este ${runLang === 'python' ? 'Python' : 'JavaScript'} no servidor (isolado, sem internet)`}>
+              {running ? <><Square size={12} /> Parar</> : <><Play size={13} /> {result ? 'Executar de novo' : 'Executar'}</>}
+            </button>
+          )}
           {block && (
             <button type="button" onClick={() => downloadText(block.filename, code)} className="code-copy" title={`Baixar ${block.filename}`}>
               <Download size={14} /> Baixar
@@ -102,6 +152,8 @@ function CodeBlock({ className = '', node, block, children, ...props }) {
         </span>
       </div>
       <pre><code className={className} {...props}>{children}</code></pre>
+      {running && <div className="run-output running"><div className="run-head"><span>Executando…</span></div></div>}
+      {result && !running && <RunOutput result={result} chatId={chatId} />}
     </div>
   );
 }
@@ -135,7 +187,7 @@ export default function MarkdownMessage({ content, chatId = null, streaming = fa
               if (['math', 'katex'].includes(lang) || (['latex', 'tex'].includes(lang) && isMathOnlyLatex(source))) return <MathBlock code={source} />;
             }
             return isBlock
-              ? <CodeBlock className={className} node={node} block={findBlock(node)} {...props}>{children}</CodeBlock>
+              ? <CodeBlock className={className} node={node} block={findBlock(node)} chatId={streaming ? null : chatId} {...props}>{children}</CodeBlock>
               : <code className="inline-code" {...props}>{children}</code>;
           },
           a({ href, children, node, ...props }) {

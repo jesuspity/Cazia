@@ -86,7 +86,8 @@ function ChatGPTAccount({ account = 'chatgpt', onLoggedIn }) {
             </>
           ) : (
             <>
-              <div>1. Abra <a href={login.url} target="_blank" rel="noreferrer">{login.url}</a> e entre na sua conta do ChatGPT.</div>
+              <DeviceQr url={DEVICE_URL} />
+              <div>1. Abra <a href={login.url || DEVICE_URL} target="_blank" rel="noreferrer">{login.url || DEVICE_URL}</a> (ou aponte a câmera do celular para o QR code) e entre na sua conta do ChatGPT.</div>
               <div>2. Digite este código: <strong className="device-code">{login.code}</strong> <button className="link-button" onClick={() => navigator.clipboard.writeText(login.code)}><Copy size={12} /> copiar</button></div>
               <div className="muted-line"><LoaderCircle size={13} className="spin" /> Aguardando a confirmação… <button className="link-button" onClick={cancel}>cancelar</button></div>
             </>
@@ -308,6 +309,25 @@ const SECTIONS = [
   ] }
 ];
 
+const DEVICE_URL = 'https://auth.openai.com/codex/device';
+/** QR code da página de autenticação da OpenAI, para entrar pelo celular. */
+function DeviceQr({ url }) {
+  const [svg, setSvg] = useState('');
+  useEffect(() => {
+    let alive = true;
+    import('qrcode').then(QR => QR.toString(url, { type: 'svg', margin: 1, errorCorrectionLevel: 'M', color: { dark: '#1b2a4a', light: '#ffffff' } }))
+      .then(text => { if (alive) setSvg(text); }).catch(() => {});
+    return () => { alive = false; };
+  }, [url]);
+  if (!svg) return null;
+  return (
+    <figure className="device-qr">
+      <span dangerouslySetInnerHTML={{ __html: svg }} />
+      <figcaption>Aponte a câmera do celular para abrir a página de login da OpenAI.</figcaption>
+    </figure>
+  );
+}
+
 export default function SettingsModal({ onClose, onSaved, status, notify, models, user, onUser, initialTab, onConnectorsChanged, onOpenChat, onUpdateInfo, onPendingChange }) {
   const [tab, setTabState] = useState(initialTab || (user.admin ? 'providers' : 'account'));
   // No celular: primeiro a lista de seções, depois a seção escolhida (como nos Ajustes do iPhone).
@@ -458,8 +478,8 @@ export default function SettingsModal({ onClose, onSaved, status, notify, models
               <div className="agent-settings">
                 <div className="agent-settings-head"><strong>Modo Agente</strong><small>A IA trabalha numa pasta exclusiva de cada conversa (fica em <code>~/.casagpt/workspaces</code>). Liberado para administradores e para quem tiver <code>"agente": true</code> no users.json.</small></div>
                 <GoogleDriveConfig notify={notify} />
-                <label className="check-line"><input type="checkbox" checked={settings.chatCode !== false} onChange={e => patch({ chatCode: e.target.checked })} /><span><strong>Executar código no Chat</strong><small>Mostra o botão “Código” no Chat: o modelo roda Python (numpy, pandas, matplotlib) no mesmo sandbox, sem internet, numa pasta só da conversa. Precisa do Python da Cazia (npm run setup:python).</small></span></label>
-                <label className="check-line"><input type="checkbox" checked={settings.agentCommands !== false} onChange={e => patch({ agentCommands: e.target.checked })} /><span><strong>Executar comandos e programas</strong><small>Python, Node, npm, git… dentro de um sandbox do macOS: só escreve na pasta da conversa, não lê suas outras pastas, não abre apps e não acessa serviços locais.</small></span></label>
+                <label className="check-line"><input type="checkbox" checked={settings.chatCode !== false} onChange={e => patch({ chatCode: e.target.checked })} /><span><strong>Executar código no Chat</strong><small>Mostra o botão “Código” no Chat e o botão Executar nos blocos de Python e JavaScript das respostas. Roda isolado (sandbox do macOS ou bubblewrap no Linux), sem internet, numa pasta só da conversa. Precisa do Python da Cazia (npm run setup:python). Cada usuário pode ser liberado ou não em Usuários → Código.</small></span></label>
+                <label className="check-line"><input type="checkbox" checked={settings.agentCommands !== false} onChange={e => patch({ agentCommands: e.target.checked })} /><span><strong>Executar comandos e programas</strong><small>Python, Node, npm, git… dentro de um sandbox (macOS, ou bubblewrap no Linux): só escreve na pasta da conversa, não lê suas outras pastas, não abre apps e não acessa serviços locais. No Linux os comandos ficam sempre sem internet.</small></span></label>
                 <label className="check-line"><input type="checkbox" checked={settings.agentNetwork !== false} onChange={e => patch({ agentNetwork: e.target.checked })} /><span><strong>Acesso à internet</strong><small>Permite instalar pacotes (pip, npm) e baixar arquivos. Endereços da sua rede local continuam bloqueados.</small></span></label>
               </div>
               <div className="agent-settings">

@@ -6,11 +6,11 @@
 // O token do portão (aprovações do usuário) vem na variável CAZIA_GATE_TOKEN.
 import fs from 'node:fs';
 import readline from 'node:readline';
-import { TOOL_DEFINITIONS, EXTRA_TOOL_DEFINITIONS, CODE_TOOL_DEFINITIONS, runTool } from './lib/agentTools.js';
+import { TOOL_DEFINITIONS, EXTRA_TOOL_DEFINITIONS, CODE_TOOL_DEFINITIONS, CODE_TOOL_NAMES, runTool } from './lib/agentTools.js';
 import { READ_ONLY_TOOLS, RISKY_TOOLS, normalizeAutonomy } from './lib/approvals.js';
 
 const [root, network = '1', commands = '1', autonomyArg = 'auto', gateUrl = '', scratchArg = '', toolsetArg = '', refArg = ''] = process.argv.slice(2);
-// toolset "code": só a ferramenta run_python (Executar código no Chat).
+// toolset "code": só run_python e run_javascript (Executar código no Chat).
 const codeOnly = toolsetArg === 'code';
 const autonomy = normalizeAutonomy(autonomyArg);
 const gateToken = process.env.CAZIA_GATE_TOKEN || '';
@@ -63,8 +63,8 @@ async function handle(message) {
   }
   if (method === 'tools/call') {
     try {
-      if (codeOnly && params.name !== 'run_python') return reply(id, { content: [{ type: 'text', text: 'ERRO: só run_python está disponível.' }], isError: true });
-      if (!codeOnly && params.name === 'run_python') return reply(id, { content: [{ type: 'text', text: 'ERRO: ferramenta não disponível.' }], isError: true });
+      if (codeOnly && !CODE_TOOL_NAMES.has(params.name)) return reply(id, { content: [{ type: 'text', text: 'ERRO: só run_python e run_javascript estão disponíveis.' }], isError: true });
+      if (!codeOnly && CODE_TOOL_NAMES.has(params.name)) return reply(id, { content: [{ type: 'text', text: 'ERRO: ferramenta não disponível.' }], isError: true });
       const verdict = await askGate(params.name, params.arguments || {});
       if (!verdict.allow) return reply(id, { content: [{ type: 'text', text: `ERRO: ${verdict.reason || 'Ação não permitida.'}` }], isError: true });
       const result = await runTool(params.name, params.arguments || {}, ctx);

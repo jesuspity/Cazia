@@ -29,12 +29,12 @@ import { processUploads, toProviderMessage, extractDocumentText, MAX_FILES, MAX_
 import { loginStatus, startLogin, cancelLogin, getLoginState, forgetAccount, codexInstalled } from './lib/chatgpt.js';
 import { extractCodeBlocks, collectProjectFiles } from '../src/codefiles.js';
 import { workspaceDir, removeWorkspace, resolvePath, listTree, zipWorkspace, relativePath } from './lib/workspace.js';
-import { sandboxAvailable, analysisPython } from './lib/sandbox.js';
+import { sandboxAvailable, sandboxKind, analysisPython } from './lib/sandbox.js';
 import { fetchGithubSkills } from './lib/githubSkills.js';
 import { downloadDriveLink } from './lib/drive.js';
 import { refRoot, refInfo, listRefFiles, readRefFile, findMentions, saveUploadedFolder, setLocalRef, clearRef, removeRefDir, REF_LIMITS } from './lib/refFolder.js';
 import { TOKEN_OPTIONS, getTokenSaver, setTokenSaver, SHORT_HISTORY, TOOL_OUTPUT_SHORT, CONCISE_PROMPT, SHORT_FORMAT_PROMPT, compactOld, relevantExcerpt } from './lib/tokenSaver.js';
-import { AGENT_PROMPT, PLAN_PROMPT, APPROVAL_NOTE, WORK_PROMPT, CODE_PROMPT } from './lib/agentTools.js';
+import { AGENT_PROMPT, PLAN_PROMPT, APPROVAL_NOTE, WORK_PROMPT, CODE_PROMPT, runCodeFile } from './lib/agentTools.js';
 import { createGate, resolveApproval, openChannel, askChannel, callChannel, normalizeAutonomy } from './lib/approvals.js';
 import { makeActions, skillCatalog, catalogPrompt } from './lib/subagent.js';
 import { agentRoot, agentsPrompt, validateFolder, listFolders, getUserAgentsMd, setUserAgentsMd, readFolderAgentsMd, AGENTS_FILE } from './lib/agentContext.js';
@@ -520,7 +520,7 @@ app.get('/api/status', wrap(async (req, res) => {
   const defaultModel = canUse(req.user, parseModelKey(settings.defaultModel).providerID) ? settings.defaultModel : '';
   refreshIntel().catch(() => {});
   const rich = withIntel(models.map(m => (health[m.key] ? { ...m, health: health[m.key] } : m)), providers, settings);
-  res.json({ version: VERSION, builtinOrigins: BUILTIN_ORIGINS, models: [...autoModels(), ...rich], providers, defaultModel, favorites: settings.favorites || [], intel: intelStatus(), autoConfig: getAutoConfig(req.user.username), rankingOpts: { subscriptionCost: subscriptionCost(settings) }, quotaHint: recentQuota(), codeAvailable: codeAvailable(), tokenSaver: getTokenSaver(req.user.username) });
+  res.json({ version: VERSION, builtinOrigins: BUILTIN_ORIGINS, models: [...autoModels(), ...rich], providers, defaultModel, favorites: settings.favorites || [], intel: intelStatus(), autoConfig: getAutoConfig(req.user.username), rankingOpts: { subscriptionCost: subscriptionCost(settings) }, quotaHint: recentQuota(), codeAvailable: codeAvailable(req.user), codeSandbox: sandboxKind(), tokenSaver: getTokenSaver(req.user.username) });
 }));
 
 // Modelo Automático (preferências de cada usuário) e índice de inteligência.
@@ -1039,8 +1039,32 @@ app.get('/api/chats/:id/workspace', (req, res) => {
   res.json({ ...tree, agentMode: ['agent', 'work'].includes(chat.mode), linked: linked && ['agent', 'work'].includes(chat.mode), folder: linked ? root : null, folderName: linked ? path.basename(root) : null, hasAgentsMd: fs.existsSync(path.join(root, AGENTS_FILE)), sandbox: sandboxAvailable(), commands: getSettings().agentCommands !== false, network: getSettings().agentNetwork !== false });
 });
 
-// Executar código no Chat: precisa do sandbox do macOS, do Python da Cazia e da opção ligada.
-const codeAvailable = () => getSettings().chatCode !== false && sandboxAvailable() && Boolean(analysisPython());
+// Executar código no Chat: precisa do sandbox (macOS ou bubblewrap no Linux), do Python da Cazia,
+// da opção ligada e da permissão do usuário.
+const codeAvailable = (user = null) => getSettings().chatCode !== false && sandboxAvailable() && Boolean(analysisPython()) && (!user || user.code !== false);
+
+// Botão Executar nos blocos de código das respostas: roda Python ou JavaScript na pasta da conversa,
+// isolado e sem internet. Um por usuário de cada vez.
+const runningCode = new Set();
+app.post('/api/chats/:id/run', wrap(async (req, res) => {
+  const chat = ownChat(req);
+  if (!chat) return res.status(404).json({ error: 'Conversa não encontrada.' });
+  if (!codeAvailable(req.user)) return res.status(403).json({ error: req.user.code === false ? 'Seu usuário não pode executar código (peça ao administrador).' : 'Executar código não está disponível neste servidor.' });
+  const lang = { python: 'python', py: 'python', python3: 'python', javascript: 'javascript', js: 'javascript', node: 'javascript', mjs: 'javascript' }[String(req.body?.language || '').toLowerCase()];
+  if (!lang) return res.status(400).json({ error: 'Só dá para executar Python ou JavaScript.' });
+  if (runningCode.has(req.user.username)) return res.status(429).json({ error: 'Já há um código seu rodando. Aguarde terminar.' });
+  runningCode.add(req.user.username);
+  const controller = new AbortController();
+  res.on('close', () => { if (!res.writableEnded) controller.abort(); });
+  try {
+    const root = workspaceDir(chat.id);
+    fs.mkdirSync(root, { recursive: true });
+    const { r, created } = await runCodeFile(root, lang, req.body?.code, { timeout: 60, scratch: root, signal: controller.signal });
+    res.json({ exitCode: r.code, timedOut: r.timedOut, ms: r.ms, stdout: r.stdout.slice(-20_000), stderr: r.stderr.slice(-8_000), files: created.slice(0, 50) });
+  } catch (error) {
+    res.status(400).json({ error: error.message });
+  } finally { runningCode.delete(req.user.username); }
+}));
 
 const activeAgents = new Set(); // conversas com o Agente trabalhando agora
 
@@ -1445,7 +1469,7 @@ app.post('/api/chats/:id/messages', uploadFiles, wrap(async (req, res) => {
   const { root, linked } = agentMode ? agentRoot(chat) : { root: null, linked: false };
   const scratch = agentMode ? workspaceDir(chat.id) : null;
   // Executar código (Chat/Programador): Python no sandbox, numa pasta só desta conversa.
-  const codeRun = !agentMode && codeWanted && codeAvailable();
+  const codeRun = !agentMode && codeWanted && codeAvailable(req.user);
   const codeRoot = codeRun ? workspaceDir(chat.id) : null;
   const autonomy = normalizeAutonomy(req.body?.autonomy);
   const planMode = agentMode && autonomy === 'plan';

@@ -3,7 +3,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { resolvePath, relativePath, listTree } from './workspace.js';
-import { runSandboxed, sandboxAvailable } from './sandbox.js';
+import { runSandboxed, sandboxAvailable, analysisPython } from './sandbox.js';
 import { extractDocumentText, decodeText } from './attachments.js';
 import { READ_ONLY_TOOLS } from './approvals.js';
 import { WEB_TOOL_DEFINITIONS, assertPublicUrl, webSearch, readUrl } from './web.js';
@@ -87,16 +87,23 @@ export const TOOL_DEFINITIONS = [
 ];
 
 /** Ferramentas que dependem do servidor da Cazia (skills do usuário e subagentes). */
-// "Executar código" no Chat e no Programador: Python numa pasta da conversa, sem internet.
+// "Executar código" no Chat: Python ou JavaScript (Node) numa pasta da conversa, isolados e sem internet.
 export const CODE_TOOL_DEFINITIONS = [
   {
     name: 'run_python',
     description: 'Executa um programa Python 3 e devolve a saída (print). Use para contas exatas, estatística, tabelas e gráficos. Já tem numpy, pandas, matplotlib e openpyxl; sem internet. Os arquivos ficam na pasta da conversa (anexos do usuário também estão lá). Para gráficos: plt.savefig("nome.png", dpi=150, bbox_inches="tight") e mostre na resposta com ![descrição](nome.png).',
     parameters: { type: 'object', properties: { code: { type: 'string', description: 'Programa Python completo.' }, timeout_seconds: { type: 'integer', description: 'Tempo limite (padrão 60, máx. 300).' } }, required: ['code'] }
+  },
+  {
+    name: 'run_javascript',
+    description: 'Executa um programa JavaScript (Node.js, módulos ES: import/export) e devolve a saída (console.log). Sem internet e sem npm install; só os módulos nativos do Node (fs, path, crypto…). Os arquivos ficam na pasta da conversa. Para figuras, grave um .svg ou .html com fs.writeFileSync e mostre o .svg com ![descrição](nome.svg).',
+    parameters: { type: 'object', properties: { code: { type: 'string', description: 'Programa JavaScript completo.' }, timeout_seconds: { type: 'integer', description: 'Tempo limite (padrão 60, máx. 300).' } }, required: ['code'] }
   }
 ];
+export const CODE_TOOL_NAMES = new Set(CODE_TOOL_DEFINITIONS.map(t => t.name));
 
-export const CODE_PROMPT = `EXECUTAR CÓDIGO LIGADO: você tem a ferramenta run_python (Python 3 com numpy, pandas, matplotlib e openpyxl, sem internet).
+export const CODE_PROMPT = `EXECUTAR CÓDIGO LIGADO: você tem as ferramentas run_python (Python 3 com numpy, pandas, matplotlib e openpyxl) e run_javascript (Node.js), num ambiente isolado e sem internet.
+- Prefira Python para contas, dados e gráficos; JavaScript quando o usuário pedir ou o assunto for JavaScript.
 - Use para contas que precisam ser exatas, estatística, análise de planilhas/CSV anexados e gráficos. Não invente números: calcule.
 - Gráficos: salve com plt.savefig("nome.png", dpi=150, bbox_inches="tight") e mostre na resposta com ![descrição](nome.png).
 - Mostre o resultado final na resposta em texto e tabela; o código só se o usuário pedir ou se ajudar a entender.`;
@@ -149,6 +156,31 @@ function refLookup(refRootDir, wanted) {
   const base = clean.split('/').pop();
   return files.find(f => f.path.split('/').pop().toLowerCase() === base)?.path || null;
 }
+
+/**
+ * Grava o programa numa pasta interna da conversa e roda no sandbox, sem rede.
+ * Devolve o resultado e a lista de arquivos novos na pasta (gráficos, planilhas…).
+ */
+export async function runCodeFile(root, lang, source, { timeout = 60, scratch = root, signal, onOutput } = {}) {
+  if (!sandboxAvailable()) throw new Error('Executar código precisa do sandbox de segurança (macOS, ou bubblewrap no Linux).');
+  const code = String(source || '');
+  if (!code.trim()) throw new Error('Código vazio.');
+  if (code.length > 100_000) throw new Error('Código longo demais.');
+  if (lang === 'python' && !analysisPython()) throw new Error('Falta o Python da Cazia: rode npm run setup:python no servidor.');
+  const dir = path.join(scratch, '.cazia-code');
+  fs.mkdirSync(dir, { recursive: true });
+  const file = path.join(dir, `run-${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}.${lang === 'python' ? 'py' : 'mjs'}`);
+  fs.writeFileSync(file, code);
+  const before = new Map(listFilesFlat(root).map(f => [f, mtimeOf(root, f)]));
+  const cmd = lang === 'python' ? `python3 ${JSON.stringify(file)}` : `${JSON.stringify(process.execPath)} ${JSON.stringify(file)}`;
+  try {
+    const r = await runSandboxed(root, cmd, { timeout: Math.min(Number(timeout) || 60, 300), network: false, scratch, signal, onOutput });
+    // Novos ou regravados (um gráfico refeito com o mesmo nome também aparece).
+    const created = listFilesFlat(root).filter(f => !before.has(f) || before.get(f) !== mtimeOf(root, f));
+    return { r, created, code };
+  } finally { fs.rmSync(file, { force: true }); }
+}
+const mtimeOf = (root, rel) => { try { return fs.statSync(path.join(root, rel)).mtimeMs; } catch { return 0; } };
 
 export async function runTool(name, args = {}, ctx) {
   const { root } = ctx;
@@ -270,7 +302,7 @@ export async function runTool(name, args = {}, ctx) {
     }
     case 'run_command': {
       if (!ctx.allowCommands) throw new Error('A execução de comandos está desativada nas configurações da Cazia.');
-      if (!sandboxAvailable()) throw new Error('A execução de comandos só está disponível no macOS (sandbox de segurança).');
+      if (!sandboxAvailable()) throw new Error('A execução de comandos precisa do sandbox de segurança (macOS, ou bubblewrap no Linux).');
       const command = String(args.command || '').trim();
       if (!command) throw new Error('Comando vazio.');
       const r = await runSandboxed(root, command, { timeout: args.timeout_seconds, network: ctx.network, scratch: ctx.scratch || root, signal: ctx.signal, onOutput: ctx.onOutput });
@@ -281,24 +313,16 @@ export async function runTool(name, args = {}, ctx) {
       if (/operation not permitted/i.test(r.stderr)) parts.push('(Observação: o sandbox bloqueia acesso fora da pasta de trabalho e a serviços locais.)');
       return { output: parts.join('\n'), summary: `Executou: ${command.length > 80 ? `${command.slice(0, 77)}…` : command}`, exitCode: r.code, command, stdout: r.stdout.slice(-4000), stderr: r.stderr.slice(-4000), changed: ['*'] };
     }
-    case 'run_python': {
-      if (!sandboxAvailable()) throw new Error('Executar código só está disponível no macOS (sandbox de segurança).');
-      const code = String(args.code || '');
-      if (!code.trim()) throw new Error('Código vazio.');
-      if (code.length > 100_000) throw new Error('Código longo demais.');
-      const dir = path.join(ctx.scratch || root, '.cazia-code');
-      fs.mkdirSync(dir, { recursive: true });
-      const file = path.join(dir, `run-${Date.now().toString(36)}.py`);
-      fs.writeFileSync(file, code);
-      const before = new Set(listFilesFlat(root));
-      const r = await runSandboxed(root, `python3 ${JSON.stringify(file)}`, { timeout: Math.min(Number(args.timeout_seconds) || 60, 300), network: false, scratch: ctx.scratch || root, signal: ctx.signal, onOutput: ctx.onOutput });
-      const created = listFilesFlat(root).filter(f => !before.has(f));
+    case 'run_python':
+    case 'run_javascript': {
+      const lang = name === 'run_python' ? 'python' : 'javascript';
+      const { r, created, code } = await runCodeFile(root, lang, args.code, { timeout: args.timeout_seconds, scratch: ctx.scratch || root, signal: ctx.signal, onOutput: ctx.onOutput });
       const tail = (text, max) => (text.length > max ? `[… início omitido …]\n${text.slice(-max)}` : text);
       const parts = [`código de saída: ${r.code}${r.timedOut ? ' (tempo esgotado)' : ''} · ${(r.ms / 1000).toFixed(1)} s`];
       if (r.stdout.trim()) parts.push(`--- saída ---\n${tail(r.stdout.trimEnd(), 12_000)}`);
       if (r.stderr.trim()) parts.push(`--- erros ---\n${tail(r.stderr.trimEnd(), 6_000)}`);
       if (created.length) parts.push(`--- arquivos criados ---\n${created.join('\n')}`);
-      return { output: parts.join('\n'), summary: `Executou Python (${code.split('\n').length} linhas)`, exitCode: r.code, command: code.slice(0, 4000), stdout: r.stdout.slice(-4000), stderr: r.stderr.slice(-4000), changed: created };
+      return { output: parts.join('\n'), summary: `Executou ${lang === 'python' ? 'Python' : 'JavaScript'} (${code.split('\n').length} linhas)`, exitCode: r.code, command: code.slice(0, 4000), stdout: r.stdout.slice(-4000), stderr: r.stderr.slice(-4000), changed: created };
     }
     case 'create_document': {
       const file = resolvePath(root, args.path);

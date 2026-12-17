@@ -111,7 +111,7 @@ export default function Composer({
   const extraOptions = [
     { id: 'web', label: 'Internet', icon: Globe, on: webOn, toggle: onToggleWeb, hint: 'Pesquisa e lê páginas e PDFs quando precisa', title: 'O modelo pode pesquisar na internet e ler páginas para responder.' },
     chatLike && { id: 'research', label: 'Pesquisa profunda', icon: Telescope, on: researchOn, toggle: onToggleResearch, hint: 'Relatório com fontes (alguns minutos)', title: 'Para a próxima mensagem: planeja, pesquisa e lê várias fontes e escreve um relatório com citações.' },
-    chatLike && status?.codeAvailable && { id: 'code', label: 'Executar código', icon: SquareTerminal, on: codeOn, toggle: onToggleCode, hint: 'Python para contas, planilhas e gráficos', title: 'O modelo roda Python num ambiente isolado.' },
+    chatLike && status?.codeAvailable && { id: 'code', label: 'Executar código', icon: SquareTerminal, on: codeOn, toggle: onToggleCode, hint: 'Python ou JavaScript para contas, planilhas e gráficos', title: 'O modelo roda Python ou JavaScript num ambiente isolado, sem internet.' },
     connectorsAvailable && { id: 'connectors', label: 'Conectores', icon: Plug, on: connectorsOn, toggle: onToggleConnectors, hint: 'Notion e outros (só ChatGPT)', title: 'O ChatGPT pode usar os serviços conectados.' }
   ].filter(Boolean);
 

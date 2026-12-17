@@ -77,6 +77,8 @@ export function loadUsers() {
             work: Boolean(u.admin || (u.trabalho ?? u.work ?? u.agente ?? u.agent)),
             // Pode conectar contas próprias (Minhas contas). Padrão: sim.
             ownAccounts: Boolean(u.admin || (u.contasProprias ?? u.ownAccounts ?? true)),
+            // Executar código (Python/JavaScript isolados, sem internet) no Chat e no botão Executar. Padrão: sim.
+            code: Boolean(u.admin || (u.codigo ?? u.code ?? true)),
             // Limites de uso (0 = sem limite). Administradores não têm limite.
             limits: u.admin ? null : cleanLimits(u.limites ?? u.limits),
             email: cleanEmail(u.email)
@@ -196,7 +198,7 @@ function avatarVersion(username) {
 }
 
 export function publicUser(user) {
-  return { username: user.username, name: user.name || user.username, admin: user.admin, agent: Boolean(user.agent), work: Boolean(user.work ?? user.agent), ownAccounts: user.ownAccounts !== false, limits: user.limits || null, providers: Array.isArray(user.providers) ? user.providers : null, email: user.email || '', avatar: avatarVersion(user.username) };
+  return { username: user.username, name: user.name || user.username, admin: user.admin, agent: Boolean(user.agent), work: Boolean(user.work ?? user.agent), ownAccounts: user.ownAccounts !== false, code: user.code !== false, limits: user.limits || null, providers: Array.isArray(user.providers) ? user.providers : null, email: user.email || '', avatar: avatarVersion(user.username) };
 }
 
 /** E-mail em minúsculas, ou '' se não parecer um e-mail. */
@@ -307,6 +309,7 @@ export function updateUser(username, patch, { actor } = {}) {
   if (patch.agent !== undefined) raw.agente = Boolean(patch.agent);
   if (patch.work !== undefined) raw.trabalho = Boolean(patch.work);
   if (patch.ownAccounts !== undefined) raw.contasProprias = Boolean(patch.ownAccounts);
+  if (patch.code !== undefined) raw.codigo = Boolean(patch.code);
   if (patch.email !== undefined) {
     const email = cleanEmail(patch.email);
     if (String(patch.email || '').trim() && !email) throw fail('E-mail inválido.');

@@ -132,7 +132,7 @@ O arquivo está no `.gitignore` e nunca é enviado ao GitHub.
 O provedor **ChatGPT (sua conta)** usa o login da sua assinatura do ChatGPT (Plus, Pro, Business…), pela ponte oficial da OpenAI (Codex CLI, instalado junto com o programa pelo `npm install`).
 
 1. Entre como admin → **⚙ Configurações → Provedores → ChatGPT (sua conta)** → **Entrar com o ChatGPT**.
-2. Abra o endereço mostrado (auth.openai.com), entre na sua conta e digite o código exibido. Funciona também pelo celular.
+2. Abra o endereço mostrado (auth.openai.com/codex/device), ou aponte a câmera do celular para o **QR code** que aparece ao lado, entre na sua conta e digite o código exibido.
 3. Os modelos da sua assinatura (ex.: GPT-6.2-Sol, GPT-6.2-Astra) aparecem no seletor.
 
 > **"Ative o login com código de dispositivo…"**: o ChatGPT vem com esse tipo de login desligado. Duas saídas:
@@ -209,7 +209,19 @@ No seletor do campo de mensagem escolha **Chat**, **Trabalho** ou **Agente** (o 
 - Funciona com modelos que aceitam ferramentas: Groq (GPT OSS 120B, Llama, Qwen…), Google Gemini, OpenRouter, FreeLLM API, Ollama (modelos com tools) e **ChatGPT pela sua conta**. Se o provedor pedir para esperar (limite por minuto), o agente espera e continua sozinho.
 - As pastas ficam em `~/.casagpt/workspaces/<conversa>` (fora do Google Drive) e são apagadas junto com a conversa.
 
-**Segurança dos comandos (macOS):** cada comando roda num **sandbox do macOS** que só deixa escrever na pasta da conversa, não lê suas outras pastas (Documentos, Google Drive, chaves, `users.json`…), não abre aplicativos, não controla outros programas (AppleScript), não lê a área de transferência, não acessa o Keychain e não alcança serviços do próprio computador (`localhost`). Cada comando tem tempo limite (até 15 min). Em **Configurações → Geral → Modo Agente** dá para desligar a execução de comandos ou o acesso à internet (endereços da rede local ficam sempre bloqueados para downloads). No Windows e no Linux o agente manipula arquivos, mas a execução de comandos fica desativada.
+**Segurança dos comandos (macOS):** cada comando roda num **sandbox do macOS** que só deixa escrever na pasta da conversa, não lê suas outras pastas (Documentos, Google Drive, chaves, `users.json`…), não abre aplicativos, não controla outros programas (AppleScript), não lê a área de transferência, não acessa o Keychain e não alcança serviços do próprio computador (`localhost`). Cada comando tem tempo limite (até 15 min). Em **Configurações → Geral → Modo Agente** dá para desligar a execução de comandos ou o acesso à internet (endereços da rede local ficam sempre bloqueados para downloads). No Windows o agente manipula arquivos, mas a execução de comandos fica desativada.
+
+**Linux (ex.: VPS):** a execução usa o **bubblewrap** (`bwrap`). Cada programa só enxerga `/usr`, a pasta da conversa e um `/tmp` vazio: não vê `/home`, a pasta da Cazia, `apis.json`, `users.json`, `data/` nem `~/.ssh`, e roda **sem rede** (nem `127.0.0.1`), sem poder criar outro isolamento. Para ligar no Ubuntu 24.04:
+
+```bash
+sudo apt-get install -y bubblewrap
+# O Ubuntu 24.04 bloqueia namespaces de usuário; este perfil libera só o bwrap:
+printf 'abi <abi/4.0>,\ninclude <tunables/global>\nprofile bwrap /usr/bin/bwrap flags=(unconfined) {\n  userns,\n  include if exists <local/bwrap>\n}\n' | sudo tee /etc/apparmor.d/bwrap
+sudo apparmor_parser -r /etc/apparmor.d/bwrap
+npm run setup:python   # Python de análises (numpy, pandas, matplotlib, openpyxl)
+```
+
+Reinicie a Cazia depois. Se o isolamento não funcionar, a execução continua desligada e o log avisa.
 
 ### Interface, conta e celular
 
@@ -242,7 +254,7 @@ Nas respostas com arquivos nomeados (para quem tem o Agente liberado), **Aplicar
 
 ## Código, skills do GitHub, economia de tokens e pasta de referência
 
-- **Código** (Chat): o modelo roda Python no sandbox (sem internet). Prepare o Python uma vez com `npm run setup:python` (cria `~/.casagpt/python`).
+- **Código** (Chat): o modelo roda Python ou JavaScript (Node) no sandbox, sem internet. Prepare o Python uma vez com `npm run setup:python` (cria `~/.casagpt/python`). Nos blocos de Python e JavaScript das respostas aparece o botão **Executar**: roda o código na pasta da conversa e mostra a saída, os erros, os gráficos e os arquivos criados logo abaixo do bloco (tempo limite de 60 s). Cada usuário pode ser liberado ou não em **Configurações → Usuários → Código**.
 - **Skills do GitHub** (admin): Assistentes e skills → Skills → Instalar do GitHub, com prévia; só textos.
 - **Economia de tokens**: Configurações → Economia de tokens.
 - **Pasta de referência** (Trabalho, Agente): botão “Pasta” e **@arquivo** na mensagem.
@@ -461,7 +473,7 @@ Cazia/
 │   │   ├── web.js         # internet: pesquisa (DuckDuckGo/Bing), leitura de páginas e bloqueio da rede local
 │   │   ├── formatPrompt.js # instruções de fórmulas, gráficos, diagramas e figuras enviadas aos modelos
 │   │   ├── workspace.js   # pasta de trabalho de cada conversa (caminhos confinados)
-│   │   ├── sandbox.js     # execução de comandos no sandbox do macOS
+│   │   ├── sandbox.js     # execução isolada: sandbox do macOS ou bubblewrap no Linux
 │   │   ├── approvals.js   # autonomia (Planejar/Perguntar/Automático) e aprovações
 │   │   ├── checkpoints.js # checkpoints da pasta e Desfazer
 │   │   ├── agentContext.js # AGENTS.md e pasta do computador

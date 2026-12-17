@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { setCanRunCode } from './codeRun.js';
 import {
   Check, Download, FileText, FolderOpen, Menu, Paperclip, Pencil, Plus, Settings2, Sparkles, Zap, Code2, Bot, Command, PanelRight, Wand2,
   HelpCircle, Briefcase
@@ -160,6 +161,7 @@ export default function App() {
     try {
       const data = await api(`/status${force ? '?force=1' : ''}`);
       setStatus({ ...data, loading: false });
+      setCanRunCode(data.codeAvailable);
       setFavorites(data.favorites || []);
       setSelectedModel(current => {
         if (data.models.some(m => m.key === current)) return current;

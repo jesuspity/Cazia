@@ -1696,3 +1696,24 @@ button.message-file:hover { border-color: var(--accent); }
 .model-menu .model-menu-links button:disabled { opacity: .7; text-decoration: none; }
 .model-menu .filter-foot .primary-button { background: var(--accent); color: var(--main); padding: 5px 14px; border-radius: 8px; }
 .model-menu .filter-foot .primary-button:hover { background: var(--accent); filter: brightness(1.08); }
+
+/* ---------- Botão Executar nos blocos de código ---------- */
+.code-run { color: #f4c95d; font-weight: 600; }
+.code-run.on { color: #ffb4a8; }
+.run-output { border-top: 1px solid rgba(255,255,255,.08); background: #141b2d; color: #e9edf5; }
+.run-output .run-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; padding: 7px 12px; font-size: 11.5px; font-weight: 600; color: #9fe0b0; }
+.run-output.error .run-head { color: #ffb4a8; }
+.run-output.running .run-head { color: #b4bac5; }
+.run-output .run-head small { font-weight: 400; color: #8d95a3; }
+.run-output pre { margin: 0; padding: 4px 15px 12px; max-height: 360px; overflow: auto; font: 12px/1.55 ui-monospace, SFMono-Regular, Menlo, monospace; white-space: pre-wrap; overflow-wrap: anywhere; }
+.run-output pre.run-stderr { color: #ffb4a8; }
+.run-output .run-empty { margin: 0; padding: 4px 15px 12px; font-size: 12px; color: #8d95a3; }
+.run-images { display: flex; flex-wrap: wrap; gap: 10px; padding: 4px 12px 12px; }
+.run-images img { max-width: 100%; max-height: 420px; border-radius: 8px; background: #fff; }
+.run-files { display: flex; flex-wrap: wrap; gap: 6px; padding: 0 12px 12px; }
+.run-files button { display: inline-flex; align-items: center; gap: 5px; padding: 4px 9px; border: 1px solid rgba(255,255,255,.14); border-radius: 7px; background: transparent; color: #e9edf5; font-size: 12px; cursor: pointer; }
+.run-files button:hover { background: rgba(255,255,255,.08); }
+.device-qr { display: flex; align-items: center; gap: 12px; margin: 4px 0 8px; }
+.device-qr span { display: block; width: 132px; height: 132px; flex: none; padding: 6px; border-radius: 10px; background: #fff; border: 1px solid var(--border); }
+.device-qr svg { display: block; width: 100%; height: 100%; }
+.device-qr figcaption { font-size: 12px; color: var(--muted); max-width: 220px; }
