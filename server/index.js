@@ -22,7 +22,7 @@ import { healthMap, recordHealth, startTest, testJob } from './lib/health.js';
 import { withRecovery, errorHint, failureKind } from './lib/recovery.js';
 import { cleanBackups, effectiveBackups, backupChain } from './lib/backups.js';
 import { normalizeUserDefaults } from './lib/userDefaults.js';
-import { BROWSER_TOOLS, BROWSER_PROMPT, sanitizeBrowserMessages } from './lib/browserAgent.js';
+import { BROWSER_TOOLS, BROWSER_PROMPT, sanitizeBrowserMessages, textToolsPrompt, flattenForText, parseTextToolCalls } from './lib/browserAgent.js';
 import { logError, readErrors, summarizeErrors, clearErrors, ERROR_LOG } from './lib/errorlog.js';
 import { synthesize, ttsConfig, voiceCatalog } from './lib/tts.js';
 import { findChrome, htmlToPdf } from './lib/pdf.js';
@@ -2014,7 +2014,7 @@ app.get('/api/notebooks/:id/outputs/:oid/audio/:file', nbRoute((req, res) => {
 // ---------- Extensão do navegador (Edge/Chrome) ----------
 // A extensão controla as abas; o servidor só conversa com o modelo e devolve as chamadas de ferramenta.
 const browserAllowed = (user, providerID) => {
-  try { return canUse(user, providerID) && findProvider(providerID).type !== 'chatgpt'; } catch { return false; }
+  try { return canUse(user, providerID) && Boolean(findProvider(providerID)); } catch { return false; }
 };
 app.get('/api/browser/models', wrap(async (req, res) => {
   if (!req.user.agent) return res.status(403).json({ error: 'Seu usuário não tem o modo Agente liberado (peça ao administrador em Configurações → Usuários).' });
@@ -2039,7 +2039,7 @@ app.post('/api/browser/step', wrap(async (req, res) => {
     if (wantedProvider && wantedProvider !== 'auto' && browserAllowed(req.user, wantedProvider)) keys = backupChain(`${wantedProvider}::${wantedModel}`, ranked);
     else keys = ranked;
   }
-  if (!keys.length) return res.status(400).json({ error: 'Nenhum modelo com ferramentas disponível. A conta do ChatGPT ainda não funciona no navegador: escolha Groq, Gemini, OpenRouter ou outro provedor.' });
+  if (!keys.length) return res.status(400).json({ error: 'Nenhum modelo disponível para o navegador.' });
   res.setHeader('Content-Type', 'text/event-stream; charset=utf-8');
   res.setHeader('Cache-Control', 'no-cache, no-transform');
   res.flushHeaders?.();
@@ -2057,13 +2057,32 @@ app.post('/api/browser/step', wrap(async (req, res) => {
     let produced = false;
     let usage = null;
     try {
-      const result = await streamChatWithTools({
-        provider, model: modelID, messages: [{ role: 'system', content: system }, ...messages], tools: BROWSER_TOOLS, signal: controller.signal, effort,
-        onEvent: event => {
-          if (event.type === 'text' || event.type === 'reasoning') { produced = true; send({ type: event.type, delta: event.delta }); }
-          if (event.type === 'usage') usage = event.usage;
-        }
-      });
+      let result;
+      if (provider.type === 'chatgpt') {
+        // A conta do ChatGPT não recebe ferramentas nativas: as ações vão e voltam como texto (<tool_call>).
+        let raw = '';
+        await streamChatGPT({
+          account: provider.id, model: modelID, signal: controller.signal, reasoningEffort: effort,
+          messages: [{ role: 'system', content: `${system}\n\n${textToolsPrompt()}` }, ...flattenForText(messages)],
+          onEvent: event => {
+            if (event.type === 'text') raw += event.delta;
+            if (event.type === 'reasoning') { produced = true; send({ type: 'reasoning', delta: event.delta }); }
+            if (event.type === 'usage') usage = event.usage;
+          }
+        });
+        const parsed = parseTextToolCalls(raw);
+        if (!parsed.text && !parsed.calls.length) throw new Error('resposta vazia');
+        if (parsed.text) { produced = true; send({ type: 'text', delta: parsed.text }); }
+        result = { text: parsed.text, toolCalls: parsed.calls, finishReason: parsed.calls.length ? 'tool_calls' : 'stop', reasoningContent: '' };
+      } else {
+        result = await streamChatWithTools({
+          provider, model: modelID, messages: [{ role: 'system', content: system }, ...messages], tools: BROWSER_TOOLS, signal: controller.signal, effort,
+          onEvent: event => {
+            if (event.type === 'text' || event.type === 'reasoning') { produced = true; send({ type: event.type, delta: event.delta }); }
+            if (event.type === 'usage') usage = event.usage;
+          }
+        });
+      }
       const tokens = Number(usage?.total_tokens) || (Number(usage?.prompt_tokens) || 0) + (Number(usage?.completion_tokens) || 0) || Math.ceil(JSON.stringify(messages).length / 4);
       try { recordUse(req.user, provider, { messages: req.body?.first ? 1 : 0, tokens }); } catch { /* informativo */ }
       try { recordHealth(`${providerID}::${modelID}`, ''); } catch { /* informativo */ }

@@ -1,5 +1,9 @@
 # Histórico de versões
 
+## 6.5.1 — Modelos da assinatura (ChatGPT) na extensão do Edge
+
+- **Contas do ChatGPT agora aparecem e funcionam na extensão:** como não recebem chamada de ferramentas, escrevem a ação em texto (`<tool_call>`) e o servidor a converte. Um passo por vez, então é um pouco mais lento e menos preciso que os modelos de API.
+
 ## 6.5.0 — Extensão da Cazia para o Edge
 
 - **Extensão para o Edge/Chrome** (pasta `extension/edge`, também em Configurações → Minha conta → “Baixar a extensão”): painel lateral que conversa com a Cazia enquanto você usa outros sites, sem trocar de página.
@@ -7,7 +11,7 @@
 - **Abas:** listar, abrir, trocar e fechar abas.
 - **Sites autenticados:** a Cazia age nas páginas em que você já está conectado, só nos sites que você liberar (sempre ou só naquela conversa).
 - **Download e upload** sempre pedem a sua autorização; senhas, cartões e códigos nunca são digitados pela Cazia; em “Perguntar”, enviar, comprar e apagar também pedem confirmação.
-- **Servidor:** `POST /api/browser/step` (um passo do agente, com modelos de reserva), `GET /api/browser/models` e `GET /api/browser/extension.zip`. Exige o modo Agente liberado; contas do ChatGPT ainda não servem para o navegador (sem chamada de ferramentas).
+- **Servidor:** `POST /api/browser/step` (um passo do agente, com modelos de reserva), `GET /api/browser/models` e `GET /api/browser/extension.zip`. Exige o modo Agente liberado.
 
 ## 6.4.1 — Padrões de ordem e reserva, e download de arquivos
 

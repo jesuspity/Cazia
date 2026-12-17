@@ -80,3 +80,58 @@ export function sanitizeBrowserMessages(list) {
     return m.role !== 'tool' || seen.has(m.tool_call_id);
   });
 }
+
+// ---------- Modelos sem chamada de ferramentas (conta do ChatGPT): as ações vão em texto ----------
+const TOOL_TAG = /<tool_call>([\s\S]*?)<\/tool_call>/g;
+
+/** Instruções de como pedir uma ferramenta escrevendo um bloco <tool_call>, com a lista de ferramentas. */
+export function textToolsPrompt() {
+  const list = BROWSER_TOOLS.map(({ function: f }) => {
+    const props = Object.entries(f.parameters.properties || {}).map(([k, v]) => `${k}${f.parameters.required?.includes(k) ? '*' : ''}: ${Array.isArray(v.type) ? v.type.join('|') : v.type}${v.enum ? ` (${v.enum.join('|')})` : ''}`).join(', ');
+    return `- ${f.name}(${props}) — ${f.description}`;
+  }).join('\n');
+  return `FERRAMENTAS DO NAVEGADOR (você não tem outras; não use comandos nem arquivos):
+${list}
+
+Para usar uma ferramenta, termine a resposta com UM bloco, em uma linha, e nada depois dele:
+<tool_call>{"name":"click","arguments":{"ref":"e12"}}</tool_call>
+O resultado chega na mensagem seguinte, como "Resultado de <ferramenta>". Chame uma ferramenta por vez. Quando a tarefa estiver pronta (ou precisar da pessoa), responda só com texto, sem bloco. Parâmetros com * são obrigatórios.`;
+}
+
+/** Converte o histórico (formato com tool_calls) em mensagens simples de texto. */
+export function flattenForText(messages) {
+  const names = new Map();
+  const out = [];
+  for (const m of messages) {
+    if (m.role === 'assistant') {
+      for (const c of m.tool_calls || []) names.set(c.id, c.function.name);
+      const calls = (m.tool_calls || []).map(c => {
+        let args = {};
+        try { args = JSON.parse(c.function.arguments || '{}'); } catch { /* vazio */ }
+        return `<tool_call>${JSON.stringify({ name: c.function.name, arguments: args })}</tool_call>`;
+      });
+      out.push({ role: 'assistant', content: [m.content, ...calls].filter(Boolean).join('\n') || '(sem texto)' });
+    } else if (m.role === 'tool') {
+      out.push({ role: 'user', content: `Resultado de ${names.get(m.tool_call_id) || 'ferramenta'}:\n${m.content}` });
+    } else out.push({ role: 'user', content: m.content });
+  }
+  return out;
+}
+
+/** Separa o texto das chamadas <tool_call>{…}</tool_call> escritas pelo modelo. */
+export function parseTextToolCalls(text) {
+  const calls = [];
+  const known = new Set(BROWSER_TOOLS.map(t => t.function.name));
+  let n = 0;
+  const clean = String(text || '').replace(TOOL_TAG, (_, body) => {
+    try {
+      const data = JSON.parse(body.trim().replace(/^```(?:json)?|```$/g, ''));
+      if (known.has(data?.name)) {
+        n += 1;
+        calls.push({ id: `txt_${Date.now().toString(36)}_${n}`, name: data.name, arguments: JSON.stringify(data.arguments && typeof data.arguments === 'object' ? data.arguments : {}) });
+      }
+    } catch { /* bloco quebrado: ignora */ }
+    return '';
+  }).replace(/<tool_call>[\s\S]*$/, '').trim();
+  return { text: clean, calls: calls.slice(0, 1) };
+}

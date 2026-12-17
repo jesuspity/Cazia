@@ -9,7 +9,7 @@ Painel lateral da Cazia para o Microsoft Edge (e Chrome): conversa ao lado de qu
 
 ## Requisitos
 - Usuário com o modo **Agente** liberado.
-- Modelo com chamada de ferramentas (Groq, Gemini, OpenRouter etc.). Contas do ChatGPT ainda não servem aqui.
+- Qualquer modelo. Os de API (Groq, Gemini, OpenRouter…) usam chamada de ferramentas; as contas por assinatura (ChatGPT) escrevem as ações em texto e podem errar um pouco mais.
 - O painel precisa ficar aberto enquanto a Cazia trabalha.
 
 ## Segurança
