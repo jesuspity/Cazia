@@ -1,5 +1,11 @@
 # Histórico de versões
 
+## 5.17.1 — atualizar pelo botão reinicia sozinho também no Linux (VPS)
+
+- **Na VPS (systemd), o botão Atualizar reinicia sozinho** no fim, como no Mac com o serviço: o programa sai e o systemd sobe a versão nova (precisa de `Restart=on-failure` ou `Restart=always` no serviço, que já é o caso da VPS). A página recarrega sozinha na versão nova.
+- **Configurações → Sobre mostra a versão que está rodando** e avisa quando outra já foi instalada mas falta reiniciar, com o botão **Reiniciar agora** (quando o programa roda como serviço).
+- Mensagem de reinício corrigida: no Linux não fala mais em `start.command` nem no instalador do macOS.
+
 ## 5.17.0 — convites, pedidos de acesso, limites de uso e ranking do Automático corrigido
 
 - **Convidar pessoas** (Configurações → Usuários): “Criar convite” gera um link com permissões, validade (1–30 dias) e número de usos (1–50). O link aparece uma vez só; a pessoa escolhe usuário e senha e já entra. Convites ativos, expirados, esgotados e revogados, com **Revogar**. Só o hash do link fica guardado.

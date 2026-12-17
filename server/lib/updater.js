@@ -97,7 +97,7 @@ export function writeState(value) { fs.mkdirSync(path.dirname(STATE_FILE), { rec
 
 // ---------- Comandos ----------
 // Ambiente limpo para npm e testes: sem as variáveis da própria Cazia (dados, túnel, vigia).
-const cleanEnv = () => Object.fromEntries(Object.entries(process.env).filter(([k]) => !/^(CASA_|CAZIA_)/.test(k)));
+const cleanEnv = () => Object.fromEntries(Object.entries(process.env).filter(([k]) => !/^(CASA_|CAZIA_|INVOCATION_ID$)/.test(k)));
 export function run(cmd, args, { timeout = 120000, cwd = ROOT, env } = {}) {
   return new Promise(resolve => {
     execFile(cmd, args, { cwd, timeout, maxBuffer: 20 * 1024 * 1024, windowsHide: true, env: env || process.env }, (error, stdout, stderr) => {
@@ -115,13 +115,25 @@ const HOME = process.env.HOME || '';
 export const scrubPaths = text => String(text).split(ROOT).join('.').split(encodeURI(ROOT)).join('.').split(HOME).join('~');
 const tail = r => scrubPaths(`${r.error}\n${(r.stderr || r.stdout).trim().split('\n').slice(-15).join('\n')}`.trim()).slice(-2500);
 const localVersion = () => { try { return JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8')).version; } catch { return '?'; } };
-export const isSupervised = () => process.env.CAZIA_SUPERVISED === '1';
+// Quem reinicia o programa depois de atualizar: o vigia do macOS (launchd, CAZIA_SUPERVISED=1)
+// ou o systemd do Linux (que define INVOCATION_ID). No systemd, sair com código diferente de zero
+// faz o serviço subir de novo com Restart=on-failure ou Restart=always.
+export const restartMode = () => (process.env.CAZIA_SUPERVISED === '1' ? 'launchd' : process.env.INVOCATION_ID ? 'systemd' : '');
+export const isSupervised = () => Boolean(restartMode());
+export const RESTART_EXIT_CODE = 75;
+export const restartExitCode = () => (restartMode() === 'systemd' ? RESTART_EXIT_CODE : 0);
+// Versão que está rodando (lida ao abrir o programa). Se os arquivos forem de outra versão,
+// a atualização foi instalada e falta reiniciar.
+const RUNNING = localVersion();
+const restartHint = () => (process.platform === 'linux'
+  ? 'Reinicie o serviço da Cazia (sudo systemctl restart cazia) ou o programa.'
+  : 'Feche e abra o programa (start.command). Para reiniciar sozinho, instale o serviço uma vez: zsh scripts/instalar-servico.sh.');
 
 // ---------- Verificar ----------
 let cache = null;
 export async function checkUpdate({ force = false } = {}) {
   if (!force && cache && Date.now() - cache.at < CHECK_TTL) return cache;
-  const base = { at: Date.now(), current: localVersion(), supervised: isSupervised() };
+  const base = { at: Date.now(), current: localVersion(), running: RUNNING, needsRestart: localVersion() !== RUNNING, supervised: isSupervised(), restartHint: restartHint() };
   const branch = (await git(['rev-parse', '--abbrev-ref', 'HEAD'])).stdout.trim();
   const fetched = await git(['fetch', 'origin', 'main']);
   if (!fetched.ok) { cache = { ...base, branch, error: `Não consegui falar com o GitHub: ${tail(fetched)}` }; return cache; }
@@ -246,7 +258,7 @@ export async function applyUpdate({ wait = false, log = () => {}, onRestart = ()
     step('restart', 'skipped');
     job.phase = 'needs-restart';
     job.to = to;
-    job.message = `A versão ${to} foi instalada e compilada. Reinicie o programa para concluir (feche e abra o start.command). Para reiniciar sozinho, instale o serviço: scripts/instalar-servico.sh.`;
+    job.message = `A versão ${to} foi instalada e compilada. Falta reiniciar para concluir: ${restartHint()}`;
   }
   return { ok: true, to, supervised: isSupervised() };
 }

@@ -94,3 +94,20 @@ test('trocar só a versão não reinstala as dependências', () => {
   assert.equal(depsSignature(pkg('5.15.0'), lock('5.15.0')), depsSignature(pkg('5.16.0'), lock('5.16.0')));
   assert.notEqual(depsSignature(pkg('5.15.0'), lock('5.15.0')), depsSignature(pkg('5.16.0'), lock('5.16.0', '5.2.0')));
 });
+
+test('reinício depois de atualizar: launchd, systemd ou nenhum', async () => {
+  const { restartMode, isSupervised, restartExitCode, RESTART_EXIT_CODE } = await import('../server/lib/updater.js');
+  const saved = { s: process.env.CAZIA_SUPERVISED, i: process.env.INVOCATION_ID };
+  try {
+    delete process.env.CAZIA_SUPERVISED; delete process.env.INVOCATION_ID;
+    assert.equal(restartMode(), ''); assert.equal(isSupervised(), false);
+    process.env.INVOCATION_ID = 'abc123';
+    assert.equal(restartMode(), 'systemd'); assert.equal(isSupervised(), true);
+    assert.equal(restartExitCode(), RESTART_EXIT_CODE, 'no systemd sai com código de erro para o Restart=on-failure subir de novo');
+    process.env.CAZIA_SUPERVISED = '1';
+    assert.equal(restartMode(), 'launchd'); assert.equal(restartExitCode(), 0);
+  } finally {
+    if (saved.s === undefined) delete process.env.CAZIA_SUPERVISED; else process.env.CAZIA_SUPERVISED = saved.s;
+    if (saved.i === undefined) delete process.env.INVOCATION_ID; else process.env.INVOCATION_ID = saved.i;
+  }
+});

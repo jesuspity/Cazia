@@ -88,7 +88,17 @@ export default function UpdatesPanel({ currentVersion, notify, onChecked }) {
     }
   }
 
+  async function restartNow(to) {
+    if (!window.confirm('Reiniciar agora? O programa fica fora do ar por alguns segundos. O link de acesso continua o mesmo.')) return;
+    try {
+      await api('/update/restart', { method: 'POST' });
+      setJob(j => ({ ...(j || {}), phase: 'restarting', to }));
+      waitRestart(to);
+    } catch (error) { notify(error.message); }
+  }
+
   const busy = job && ['running', 'waiting', 'restarting'].includes(job.phase);
+  const pendingTo = info?.needsRestart ? info.current : job?.phase === 'needs-restart' ? job.to : '';
   const available = info?.available;
   return (
     <section className="updates-card">
@@ -96,7 +106,8 @@ export default function UpdatesPanel({ currentVersion, notify, onChecked }) {
         <div>
           <h4>Atualizações</h4>
           <p>
-            Versão instalada: <strong>{info?.current || currentVersion}</strong>
+            Rodando: <strong>{info?.running || currentVersion}</strong>
+            {info?.needsRestart && <> · instalada: <strong>{info.current}</strong></>}
             {info?.latest && info.latest !== '?' && <> · no GitHub: <strong>{info.latest}</strong></>}
             {info?.at ? <small> · verificado {new Date(info.at).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })}</small> : null}
           </p>
@@ -107,9 +118,16 @@ export default function UpdatesPanel({ currentVersion, notify, onChecked }) {
         </div>
       </div>
 
+      {pendingTo && !busy && (
+        <div className="updates-note warn">
+          <AlertCircle size={14} />
+          <span>A versão {pendingTo} já foi instalada, mas o programa ainda está rodando a {info?.running || currentVersion}. {info?.supervised ? 'Reinicie para concluir.' : info?.restartHint}</span>
+          {info?.supervised && <button className="primary-button small" onClick={() => restartNow(pendingTo)}><RefreshCw size={13} /> Reiniciar agora</button>}
+        </div>
+      )}
       {info?.error && <div className="updates-note err"><AlertCircle size={14} /> <span>{info.error}</span></div>}
-      {info && !info.error && !available && !busy && !job?.phase?.match(/error|needs-restart/) && <div className="updates-note ok"><CheckCircle2 size={14} /> <span>Você está na versão mais recente.</span></div>}
-      {info && !info.supervised && <div className="updates-note"><AlertCircle size={14} /> <span>O programa não está rodando como serviço, então não reinicia sozinho: depois de atualizar, feche e abra de novo. Para reiniciar sozinho, rode uma vez <code>zsh scripts/instalar-servico.sh</code> (veja o README).</span></div>}
+      {info && !info.error && !available && !busy && !pendingTo && !job?.phase?.match(/error|needs-restart/) && <div className="updates-note ok"><CheckCircle2 size={14} /> <span>Você está na versão mais recente.</span></div>}
+      {info && !info.supervised && <div className="updates-note"><AlertCircle size={14} /> <span>O programa não está rodando como serviço, então não reinicia sozinho depois de atualizar. {info.restartHint}</span></div>}
       {info?.notice?.kind === 'updated' && <div className="updates-note ok"><CheckCircle2 size={14} /> <span>Atualizado de {info.notice.from} para {info.notice.to}.</span></div>}
       {info?.notice?.kind === 'rolledback' && <div className="updates-note err"><AlertCircle size={14} /> <span>{info.notice.message}</span></div>}
 
@@ -133,7 +151,6 @@ export default function UpdatesPanel({ currentVersion, notify, onChecked }) {
             return <div key={s.id} className={`updates-step ${s.status}`}><Icon size={14} className={s.status === 'running' ? 'spin' : ''} /> {s.label}{s.status === 'skipped' ? ' (não precisou)' : ''}</div>;
           })}
           {job.phase === 'error' && <div className="updates-note err"><XCircle size={14} /><pre>{job.error}</pre></div>}
-          {job.phase === 'needs-restart' && <div className="updates-note"><AlertCircle size={14} /> <span>{job.message}</span></div>}
           {restartMsg && <div className="updates-note ok"><LoaderCircle size={14} className={restartMsg.startsWith('Reiniciando') ? 'spin' : ''} /> <span>{restartMsg}</span></div>}
         </div>
       )}

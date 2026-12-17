@@ -45,7 +45,7 @@ import { login, logout, authenticate, tokenFrom, loadUsers, USERS_FILE, listUser
 import { listProjects, getProject, createProject, updateProject, deleteProject, addProjectFiles, removeProjectFile, getPrefs, setPrefs, listMemories, addMemory, updateMemory, deleteMemory, buildUserContext } from './lib/projects.js';
 import { startTunnel, stopTunnel, tunnelState } from './lib/tunnel.js';
 import { publishSiteAddress, FIXED_URL } from './lib/siteAddress.js';
-import { beginRun, activeRuns, checkUpdate, cachedCheck, applyUpdate, updateStatus, precheck, markBootOk, recentNotice, dismissNotice, isSupervised } from './lib/updater.js';
+import { beginRun, activeRuns, checkUpdate, cachedCheck, applyUpdate, updateStatus, precheck, markBootOk, recentNotice, dismissNotice, isSupervised, restartExitCode } from './lib/updater.js';
 
 const VERSION = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8')).version;
 const DIST = path.join(ROOT, 'dist');
@@ -1353,6 +1353,17 @@ app.get('/api/update/check', requireAdmin, wrap(async (req, res) => {
   res.json({ ...(info || { current: VERSION, supervised: isSupervised() }), active: activeRuns(), notice: recentNotice(), job: updateStatus() });
 }));
 app.get('/api/update/status', requireAdmin, (_req, res) => res.json({ ...updateStatus(), active: activeRuns(), version: VERSION }));
+// Reinicia para carregar a versão instalada: o vigia (launchd) ou o systemd sobe o programa de novo.
+function restartForUpdate() {
+  console.log('Reiniciando para concluir a atualização…');
+  process.exit(restartExitCode());
+}
+app.post('/api/update/restart', requireAdmin, (_req, res) => {
+  if (!isSupervised()) return res.status(409).json({ ok: false, message: 'Este programa não roda como serviço, então não consegue reiniciar sozinho. Feche e abra de novo.' });
+  if (activeRuns() > 0) return res.status(409).json({ ok: false, message: 'Há uma resposta de IA em andamento. Espere terminar e tente de novo.' });
+  res.json({ ok: true });
+  setTimeout(restartForUpdate, 800);
+});
 app.post('/api/update/dismiss', requireAdmin, (_req, res) => { dismissNotice(); res.json({ ok: true }); });
 app.post('/api/update/apply', requireAdmin, wrap(async (req, res) => {
   const wait = req.body?.wait === true;
@@ -1365,7 +1376,7 @@ app.post('/api/update/apply', requireAdmin, wrap(async (req, res) => {
   applyUpdate({
     wait,
     log: entry => logError({ ...entry, user: req.user.username }),
-    onRestart: () => { console.log('Reiniciando para concluir a atualização…'); process.exit(0); }
+    onRestart: restartForUpdate
   }).catch(error => logError({ kind: 'atualizacao', message: error.message, user: req.user.username }));
   res.json({ ok: true, started: true, waiting: !pre.ok, supervised: isSupervised() });
 }));

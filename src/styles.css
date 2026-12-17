@@ -1640,3 +1640,6 @@ button.message-file:hover { border-color: var(--accent); }
   .topbar-mode { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); z-index: 1; }
 }
 .invite-row .badge { justify-self: start; }
+.updates-note.warn { align-items: center; flex-wrap: wrap; border-color: rgba(224, 160, 32, .45); background: rgba(224, 160, 32, .08); }
+.updates-note.warn > svg { color: #c98a0b; }
+.updates-note.warn > span { flex: 1 1 240px; }

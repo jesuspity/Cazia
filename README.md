@@ -55,6 +55,8 @@ zsh scripts/instalar-servico.sh
 
 ## Atualizar pelo botão
 
+No Linux com systemd (ex.: a VPS), o botão também reinicia sozinho: a Cazia sai e o systemd a sobe de novo (o serviço precisa de `Restart=on-failure` ou `Restart=always`). Se a versão instalada for diferente da que está rodando, Configurações → Sobre avisa e mostra **Reiniciar agora**.
+
 Administradores: **Configurações → Sobre → Atualizações**.
 
 - **Verificar agora** consulta o GitHub (`origin/main`) e mostra as novidades do CHANGELOG. A Cazia também verifica sozinha uma vez por dia; um ponto vermelho no ícone de Configurações avisa quando há versão nova.
