@@ -280,7 +280,15 @@ test('padrões do administrador valem para todos e cada usuário pode mudar o se
   assert.deepEqual((await bia('GET', '/token-saver')).body.own, ['concise']);
   assert.equal((await ana('GET', '/token-saver')).body.config.concise, true);
   assert.equal((await bia('PUT', '/token-saver', { reset: true })).body.config.concise, true);
-  await admin('PUT', '/user-defaults', { autonomy: 'auto', theme: 'light', tokenSaver: { concise: false } });
+  // Ordem e reservas padrão: valem para quem não montou as próprias.
+  const withLists = (await admin('PUT', '/user-defaults', { order: ['fake::fake-2', 'fake::fake-1', 'auto::x', 'fake::fake-2'], backups: ['fake::fake-1'] })).body.defaults;
+  assert.deepEqual(withLists.order, ['fake::fake-2', 'fake::fake-1']);
+  assert.deepEqual((await bia('GET', '/auto-model')).body.order, ['fake::fake-2', 'fake::fake-1']);
+  assert.equal((await bia('GET', '/backup-models')).body.effective.source, 'admin');
+  assert.deepEqual((await bia('GET', '/backup-models')).body.effective.keys, ['fake::fake-1']);
+  assert.deepEqual((await bia('PUT', '/auto-model', { order: ['fake::fake-1'] })).body.order, ['fake::fake-1']);
+  assert.deepEqual((await bia('PUT', '/auto-model', { order: [] })).body.order, ['fake::fake-2', 'fake::fake-1']);
+  await admin('PUT', '/user-defaults', { autonomy: 'auto', theme: 'light', order: [], backups: [], tokenSaver: { concise: false } });
 });
 
 test('minha conta: o usuário muda nome e e-mail, e o e-mail não pode repetir', async () => {

@@ -164,6 +164,7 @@ export function withIntel(models, providers, settings = getSettings()) {
 }
 
 // ---------- Modelo Automático ----------
+const cleanOrder = list => (Array.isArray(list) ? list.map(String).filter(k => /^[^:]+::.+/.test(k) && !k.startsWith('auto::')).slice(0, 50) : []);
 function rawAuto(owner) {
   try { const raw = JSON.parse(getMeta(`auto-model:${owner}`) || '{}'); return raw && typeof raw === 'object' ? raw : {}; } catch { return {}; }
 }
@@ -173,9 +174,11 @@ export function getAutoConfig(owner) {
   const fallback = getSettings().userDefaults?.autoStrategy;
   return {
     strategy: STRATEGIES[raw.strategy] ? raw.strategy : (STRATEGIES[fallback] ? fallback : 'value'),
-    order: Array.isArray(raw.order) ? raw.order : [],
+    // Sem lista própria, vale a do administrador.
+    order: Array.isArray(raw.order) && raw.order.length ? raw.order : cleanOrder(getSettings().userDefaults?.order),
     backups: cleanBackups(raw.backups),
-    ownStrategy: Boolean(STRATEGIES[raw.strategy])
+    ownStrategy: Boolean(STRATEGIES[raw.strategy]),
+    ownOrder: Array.isArray(raw.order) && raw.order.length > 0
   };
 }
 export function setAutoConfig(owner, patch) {

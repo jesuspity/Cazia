@@ -543,7 +543,8 @@ app.get('/api/token-saver', (req, res) => res.json({ options: TOKEN_OPTIONS, con
 app.put('/api/token-saver', (req, res) => res.json({ options: TOKEN_OPTIONS, config: setTokenSaver(req.user.username, req.body || {}), own: tokenSaverOwn(req.user.username), defaults: currentUserDefaults().tokenSaver }));
 // Padrões do administrador para todos os usuários (cada um pode mudar o seu).
 function currentUserDefaults() {
-  return normalizeUserDefaults(getSettings().userDefaults, { tokenIds: TOKEN_OPTIONS.map(o => o.id), strategies: Object.keys(STRATEGIES) });
+  const raw = getSettings().userDefaults || {};
+  return normalizeUserDefaults({ ...raw, backups: raw.backups ?? getSettings().defaultBackups }, { tokenIds: TOKEN_OPTIONS.map(o => o.id), strategies: Object.keys(STRATEGIES) });
 }
 app.get('/api/user-defaults', (_req, res) => res.json({ defaults: currentUserDefaults() }));
 app.put('/api/user-defaults', requireAdmin, (req, res) => {
@@ -554,16 +555,17 @@ app.put('/api/user-defaults', requireAdmin, (req, res) => {
 app.get('/api/auto-model', (req, res) => res.json({ ...getAutoConfig(req.user.username), strategies: STRATEGIES }));
 app.put('/api/auto-model', (req, res) => res.json(setAutoConfig(req.user.username, req.body || {})));
 // Modelos de reserva (até 3, em sequência) para quando o modelo escolhido não responde. Sem reservas próprias, vale o padrão do administrador.
+const adminBackups = () => cleanBackups(getSettings().userDefaults?.backups ?? getSettings().defaultBackups);
 const backupInfo = user => {
   const mine = cleanBackups(getAutoConfig(user.username).backups);
-  const defaults = cleanBackups(getSettings().defaultBackups);
+  const defaults = adminBackups();
   return { mine, defaults, effective: effectiveBackups({ mine, defaults }), max: 3 };
 };
 app.get('/api/backup-models', (req, res) => res.json(backupInfo(req.user)));
 app.put('/api/backup-models', (req, res) => {
   if (req.body?.defaults !== undefined) {
     if (!req.user.admin) return res.status(403).json({ error: 'Só o administrador define a reserva padrão.' });
-    saveSettings({ defaultBackups: cleanBackups(req.body.defaults) });
+    saveSettings({ userDefaults: { ...currentUserDefaults(), backups: cleanBackups(req.body.defaults) } });
   }
   if (req.body?.mine !== undefined) setAutoConfig(req.user.username, { backups: cleanBackups(req.body.mine) });
   res.json(backupInfo(req.user));

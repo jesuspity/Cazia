@@ -94,7 +94,7 @@ export default function ModelsPanel({ user, models, notify, onChanged }) {
 
       <section className="settings-section">
         <h3>Minha ordem</h3>
-        <p className="muted">Usada pela opção “Minha ordem”. Vazia, ela segue o custo-benefício.</p>
+        <p className="muted">Usada pela opção “Minha ordem”. {config && !config.ownOrder && config.order.length ? 'Você ainda não montou a sua: vale a ordem padrão do administrador (mudar qualquer item cria a sua). ' : ''}Vazia, ela segue o custo-benefício.</p>
         {!config ? <LoaderCircle size={16} className="spin" /> : (
           <>
             <ol className="order-list">
@@ -127,13 +127,7 @@ export default function ModelsPanel({ user, models, notify, onChanged }) {
           <>
             <BackupSlots title="Minhas reservas" list={backups.mine} models={real} onChange={(i, key) => saveBackups({ mine: setSlot(backups.mine, i, key) })} />
             <p className="muted">{backups.effective.source === 'user' ? 'Valendo: as suas reservas.' : backups.effective.source === 'admin' ? `Você não escolheu reservas, então vale o padrão do administrador: ${backups.effective.keys.map(k => byKey.get(k)?.name || k).join(' → ')}.` : 'Sem reservas: se o modelo falhar, a Cazia só mostra o erro.'}</p>
-            {user.admin && (
-              <>
-                <h4>Reserva padrão de todos os usuários</h4>
-                <p className="muted">Vale para quem não escolheu reservas próprias.</p>
-                <BackupSlots title="Padrão do administrador" list={backups.defaults} models={real} onChange={(i, key) => saveBackups({ defaults: setSlot(backups.defaults, i, key) })} />
-              </>
-            )}
+            {user.admin && <p className="muted">A reserva padrão e a ordem padrão de todos os usuários ficam em Configurações → Padrões dos usuários.</p>}
           </>
         )}
       </section>
@@ -188,7 +182,7 @@ export default function ModelsPanel({ user, models, notify, onChanged }) {
 }
 
 // Três seletores em sequência (1ª, 2ª e 3ª reserva); a próxima só aparece depois de preencher a anterior.
-function BackupSlots({ title, list, models, onChange }) {
+export function BackupSlots({ title, list, models, onChange }) {
   const slots = Math.min(3, list.length + 1);
   return (
     <div className="backup-slots" role="group" aria-label={title}>
