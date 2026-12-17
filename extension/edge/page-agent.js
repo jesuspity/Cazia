@@ -20,17 +20,63 @@
     if (!ref) { counter += 1; ref = `e${counter}`; el.setAttribute('data-cazia-ref', ref); }
     return ref;
   };
+  // ---------- Cursor visível: mostra o "mouse" indo até o elemento antes de agir ----------
+  const cursor = (() => {
+    let node = null;
+    let hideTimer = null;
+    const ensure = () => {
+      if (node && node.isConnected) return node;
+      node = document.createElement('div');
+      node.id = '__cazia-cursor';
+      node.setAttribute('aria-hidden', 'true');
+      node.style.cssText = 'position:fixed;left:0;top:0;width:26px;height:26px;z-index:2147483647;pointer-events:none;transition:transform .55s cubic-bezier(.22,.8,.3,1),opacity .3s;opacity:0;will-change:transform;filter:drop-shadow(0 2px 4px rgba(0,0,0,.35))';
+      node.innerHTML = '<svg width="26" height="26" viewBox="0 0 24 24"><path d="M4 3l7.5 17.5 2.4-7.1 7.1-2.4L4 3z" fill="#f4c95d" stroke="#202c45" stroke-width="1.6" stroke-linejoin="round"/></svg>';
+      document.documentElement.appendChild(node);
+      return node;
+    };
+    const ripple = (x, y) => {
+      const r = document.createElement('div');
+      r.style.cssText = `position:fixed;left:${x - 16}px;top:${y - 16}px;width:32px;height:32px;border-radius:50%;border:3px solid #f4c95d;z-index:2147483646;pointer-events:none;opacity:.9;transition:transform .5s ease-out,opacity .5s ease-out`;
+      document.documentElement.appendChild(r);
+      requestAnimationFrame(() => { r.style.transform = 'scale(2.2)'; r.style.opacity = '0'; });
+      setTimeout(() => r.remove(), 600);
+    };
+    return {
+      async moveTo(x, y, { click = false } = {}) {
+        const c = ensure();
+        clearTimeout(hideTimer);
+        if (c.style.opacity !== '1') { c.style.transition = 'none'; c.style.transform = `translate(${Math.max(0, x - 120)}px,${Math.max(0, y - 80)}px)`; c.getBoundingClientRect(); c.style.transition = ''; }
+        c.style.opacity = '1';
+        c.style.transform = `translate(${x - 4}px,${y - 3}px)`;
+        await new Promise(r => setTimeout(r, 600));
+        if (click) ripple(x, y);
+        hideTimer = setTimeout(() => { c.style.opacity = '0'; }, 2500);
+      }
+    };
+  })();
+  const aim = async (el, opts) => { const r = rectEl(el).getBoundingClientRect(); await cursor.moveTo(r.left + r.width / 2, r.top + r.height / 2, opts); };
   const byRef = ref => (ref ? document.querySelector(`[data-cazia-ref="${CSS.escape(String(ref))}"]`) : null);
+  const target = ({ ref, x, y } = {}) => {
+    if (ref) return byRef(ref);
+    if (Number.isFinite(Number(x)) && Number.isFinite(Number(y)) && x !== undefined) {
+      const el = document.elementFromPoint(Number(x), Number(y));
+      return el && el.id !== '__cazia-cursor' ? el.closest(INTERACTIVE) || el : null;
+    }
+    return null;
+  };
   const labelOf = el => {
     const aria = el.getAttribute('aria-label') || el.getAttribute('title') || el.getAttribute('alt') || el.getAttribute('placeholder');
     if (aria) return clip(aria, 90);
-    if (el.id) { const l = document.querySelector(`label[for="${CSS.escape(el.id)}"]`); if (l) return clip(l.innerText, 90); }
+    if (el.id) { const l = document.querySelector(`label[for="${CSS.escape(el.id)}"]`); if (l && clip(l.innerText, 90)) return clip(l.innerText, 90); }
     const wrap = el.closest('label');
-    if (wrap) return clip(wrap.innerText, 90);
+    if (wrap && clip(wrap.innerText, 90)) return clip(wrap.innerText, 90);
     const by = el.getAttribute('aria-labelledby');
     if (by) return clip(by.split(/\s+/).map(id => document.getElementById(id)?.innerText || '').join(' '), 90);
+    if (el instanceof HTMLInputElement && ['checkbox', 'radio'].includes(el.type)) { const near = contextText(el); if (near) return near; }
     if (['INPUT', 'SELECT', 'TEXTAREA'].includes(el.tagName) && el.type !== 'submit' && el.type !== 'button') return clip(el.name || el.id || '', 60);
-    return clip(el.innerText || el.value || el.getAttribute('value') || '', 90);
+    const own = clip(el.innerText || el.value || el.getAttribute('value') || '', 90);
+    if (own) return own;
+    return el instanceof HTMLInputElement && ['checkbox', 'radio'].includes(el.type) ? contextText(el) : '';
   };
   const kindOf = el => {
     const tag = el.tagName.toLowerCase();
@@ -63,7 +109,19 @@
     const state = stateOf(el);
     return `[${refOf(el)}] ${kindOf(el)} "${labelOf(el)}"${state ? ` (${state})` : ''}${href ? ` → ${href}` : ''}`;
   };
-  const interactiveElements = () => [...document.querySelectorAll(INTERACTIVE)].filter(el => visible(el) && !el.closest('[aria-hidden="true"]') && el.type !== 'hidden');
+  // Interruptores e caixas de marcar costumam ter o <input> invisível (0×0) dentro de um <label> visível.
+  const wrapperOf = el => (el instanceof HTMLInputElement && ['checkbox', 'radio', 'file'].includes(el.type) && !visible(el) ? [el.closest('label'), el.parentElement].find(w => w && visible(w)) || null : null);
+  const shown = el => visible(el) || Boolean(wrapperOf(el));
+  const rectEl = el => (visible(el) ? el : wrapperOf(el) || el);
+  const contextText = el => {
+    let node = el.parentElement;
+    for (let i = 0; i < 5 && node && node !== document.body; i += 1, node = node.parentElement) {
+      const text = clip((node.innerText || '').split('\n').map(t => t.trim()).find(t => t.length > 1) || '', 70);
+      if (text) return text;
+    }
+    return '';
+  };
+  const interactiveElements = () => [...document.querySelectorAll(INTERACTIVE)].filter(el => shown(el) && !el.closest('[aria-hidden="true"]') && el.type !== 'hidden');
 
   function snapshot({ scope = 'interactive' } = {}) {
     const items = interactiveElements();
@@ -107,8 +165,8 @@
     for (const type of types) el.dispatchEvent(type.startsWith('pointer') ? new PointerEvent(type, { ...init, pointerType: 'mouse', isPrimary: true }) : new MouseEvent(type, init));
   };
 
-  function inspect({ ref } = {}) {
-    const el = byRef(ref);
+  function inspect(args = {}) {
+    const el = target(args);
     if (!el) return { error: 'Elemento não encontrado: leia a página de novo.' };
     const form = el.closest('form');
     const type = (el.type || '').toLowerCase();
@@ -122,17 +180,27 @@
     };
   }
 
-  function click({ ref, double = false } = {}) {
-    const el = byRef(ref);
+  async function click({ ref, x, y, double = false } = {}) {
+    const el = target({ ref, x, y });
     if (!el) return { error: 'Elemento não encontrado: leia a página de novo (read_page).' };
     if (el.disabled || el.getAttribute('aria-disabled') === 'true') return { error: 'O elemento está desabilitado.' };
-    el.scrollIntoView({ block: 'center', inline: 'center' });
+    rectEl(el).scrollIntoView({ block: 'center', inline: 'center' });
+    await aim(el, { click: true });
     pointerEvents(el, ['pointerover', 'mouseover', 'pointerdown', 'mousedown']);
     el.focus?.({ preventScroll: true });
     pointerEvents(el, ['pointerup', 'mouseup']);
     el.click();
     if (double) { el.click(); pointerEvents(el, ['dblclick']); }
     return { text: `Cliquei em ${clip(labelOf(el), 60) || kindOf(el)}. URL agora: ${location.href}` };
+  }
+
+  async function hover({ ref, x, y } = {}) {
+    const el = target({ ref, x, y });
+    if (!el) return { error: 'Elemento não encontrado: leia a página de novo (read_page).' };
+    rectEl(el).scrollIntoView({ block: 'center', inline: 'center' });
+    await aim(el);
+    pointerEvents(el, ['pointerover', 'pointerenter', 'mouseover', 'mouseenter', 'mousemove']);
+    return { text: `Passei o mouse sobre ${clip(labelOf(el), 60) || kindOf(el)}. Leia a página para ver menus que abriram.` };
   }
 
   const setNative = (el, value) => {
@@ -149,12 +217,13 @@
     if (form && el instanceof HTMLInputElement) { try { form.requestSubmit(); } catch { /* sem botão de envio */ } }
   };
 
-  function type({ ref, text = '', clear = true, submit = false } = {}) {
+  async function type({ ref, text = '', clear = true, submit = false } = {}) {
     const el = byRef(ref);
     if (!el) return { error: 'Elemento não encontrado: leia a página de novo (read_page).' };
     if (isSensitiveField(el)) return { error: 'Campo sensível (senha, cartão, código): peça para a pessoa digitar.', refused: true };
     if (el.disabled || el.readOnly) return { error: 'O campo está desabilitado ou é somente leitura.' };
     el.scrollIntoView({ block: 'center' });
+    await aim(el, { click: true });
     el.focus();
     if (el.isContentEditable) {
       if (clear) document.execCommand('selectAll', false);
@@ -176,20 +245,20 @@
     return { text: `Escolhi “${clip(found.text, 60)}”.` };
   }
 
-  function fillForm({ fields = [] } = {}) {
+  async function fillForm({ fields = [] } = {}) {
     const results = [];
     for (const field of fields.slice(0, 40)) {
       const el = byRef(field.ref);
       if (!el) { results.push(`${field.ref}: não encontrado`); continue; }
       if (el instanceof HTMLInputElement && ['checkbox', 'radio'].includes(el.type)) {
         const want = field.value === true || /^(true|sim|1|on|marcado)$/i.test(String(field.value));
-        if (el.checked !== want) el.click();
+        if (el.checked !== want) { await aim(el, { click: true }); el.click(); }
         results.push(`${field.ref}: ${el.checked ? 'marcado' : 'desmarcado'}`);
       } else if (el instanceof HTMLSelectElement) {
         const r = selectOption({ ref: field.ref, option: String(field.value) });
         results.push(`${field.ref}: ${r.error || r.text}`);
       } else {
-        const r = type({ ref: field.ref, text: String(field.value), clear: true });
+        const r = await type({ ref: field.ref, text: String(field.value), clear: true });
         results.push(`${field.ref}: ${r.error || 'ok'}`);
       }
     }
@@ -254,5 +323,5 @@
     return { text: `Anexei “${name}” ao campo de arquivo.` };
   }
 
-  window.__caziaAgent = { snapshot, getText, find, inspect, click, type, selectOption, fillForm, pressKey, scroll, extractTable, waitFor, attachFile };
+  window.__caziaAgent = { snapshot, getText, find, inspect, click, hover, type, selectOption, fillForm, pressKey, scroll, extractTable, waitFor, attachFile };
 })();

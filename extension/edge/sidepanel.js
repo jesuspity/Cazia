@@ -12,7 +12,7 @@ const state = {
 
 const TOOL_LABEL = {
   tabs_list: 'Listando as abas', tab_open: 'Abrindo aba', tab_switch: 'Trocando de aba', tab_close: 'Fechando aba', navigate: 'Navegando',
-  read_page: 'Lendo a página', get_text: 'Lendo o texto', find: 'Procurando na página', click: 'Clicando', type: 'Digitando', select_option: 'Escolhendo opção',
+  read_page: 'Lendo a página', get_text: 'Lendo o texto', find: 'Procurando na página', click: 'Clicando', hover: 'Passando o mouse', type: 'Digitando', select_option: 'Escolhendo opção',
   fill_form: 'Preenchendo formulário', press_key: 'Apertando tecla', scroll: 'Rolando', screenshot: 'Capturando a tela', extract_table: 'Extraindo tabela',
   wait: 'Esperando', download: 'Baixando arquivo', upload: 'Enviando arquivo'
 };
@@ -132,7 +132,7 @@ function prepareMessages() {
 function setRunning(on) {
   state.running = on;
   $('btn-stop').hidden = !on;
-  $('btn-send').disabled = on;
+  $('btn-send').hidden = on;
   $('input').disabled = on;
 }
 
@@ -192,6 +192,7 @@ async function runTurn(first) {
 
 async function send(text) {
   if (state.running || !text.trim()) return;
+  stopDictation();
   const first = !state.messages.length;
   const files = [...state.attachments.keys()];
   const prompt = files.length ? `${text.trim()}\n\n(Arquivos anexados no painel, disponíveis para upload: ${files.join(', ')})` : text.trim();
@@ -311,9 +312,10 @@ function updateVision() {
 
 async function boot() {
   state.config = await getConfig();
+  applyTheme(state.config.theme);
   const win = await chrome.windows.getCurrent();
   state.windowId = win.id;
-  $('mode').value = state.config.mode;
+  renderMode();
   if (!state.config.token) { show('login'); fillLogin(); return; }
   show('chat');
   notice('Peça o que quiser fazer no navegador. Eu peço a sua autorização antes de usar cada site.');
@@ -351,7 +353,7 @@ $('composer').addEventListener('submit', event => { event.preventDefault(); send
 $('input').addEventListener('keydown', event => { if (event.key === 'Enter' && !event.shiftKey) { event.preventDefault(); send($('input').value); } });
 $('btn-stop').addEventListener('click', () => { state.abort?.abort(); for (const cancel of [...state.pendingApprovals]) cancel.cancel(); });
 $('btn-new').addEventListener('click', newConversation);
-$('btn-attach').addEventListener('click', () => $('file').click());
+$('btn-attach').addEventListener('click', () => { toggleMenu(false); $('file').click(); });
 $('file').addEventListener('change', event => {
   for (const file of event.target.files) state.attachments.set(file.name, file);
   event.target.value = '';
@@ -362,7 +364,68 @@ $('effort').addEventListener('change', async event => {
   state.config.efforts = { ...state.config.efforts, [state.config.model]: event.target.value };
   await setConfig({ efforts: state.config.efforts });
 });
-$('mode').addEventListener('change', async event => { state.config.mode = event.target.value; await setConfig({ mode: state.config.mode }); });
+// Menu dos três pontinhos: anexar arquivo e modo de autorização.
+function renderMode() {
+  for (const b of document.querySelectorAll('#more-menu [data-mode]')) {
+    const on = b.dataset.mode === state.config.mode;
+    b.setAttribute('aria-checked', String(on));
+    b.querySelector('.tick').textContent = on ? '✓' : '';
+  }
+}
+function toggleMenu(open) {
+  const menu = $('more-menu');
+  menu.hidden = open === undefined ? !menu.hidden : !open;
+  $('btn-more').setAttribute('aria-expanded', String(!menu.hidden));
+}
+$('btn-more').addEventListener('click', event => { event.stopPropagation(); toggleMenu(); });
+document.addEventListener('click', event => { if (!$('more-menu').hidden && !event.target.closest('.menu-wrap')) toggleMenu(false); });
+document.addEventListener('keydown', event => { if (event.key === 'Escape') toggleMenu(false); });
+for (const b of document.querySelectorAll('#more-menu [data-mode]')) {
+  b.addEventListener('click', async () => { state.config.mode = b.dataset.mode; await setConfig({ mode: state.config.mode }); renderMode(); toggleMenu(false); });
+}
+
+// Tema claro/escuro (como no programa); o padrão segue o do navegador.
+function applyTheme(theme) {
+  const value = theme || (matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark');
+  document.documentElement.dataset.theme = value;
+  $('ico-sun').hidden = value !== 'dark';
+  $('ico-moon').hidden = value === 'dark';
+  return value;
+}
+$('btn-theme').addEventListener('click', async () => {
+  const next = document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark';
+  state.config.theme = next;
+  applyTheme(next);
+  await setConfig({ theme: next });
+});
+
+// Ditado por voz (reconhecimento do navegador, em português).
+let recognition = null;
+function stopDictation() { try { recognition?.stop(); } catch { /* já parou */ } }
+$('btn-mic').addEventListener('click', () => {
+  if (recognition) { stopDictation(); return; }
+  const Recognizer = window.SpeechRecognition || window.webkitSpeechRecognition;
+  if (!Recognizer) { notice('Este navegador não tem ditado por voz.'); return; }
+  const input = $('input');
+  const base = input.value ? `${input.value.trimEnd()} ` : '';
+  recognition = new Recognizer();
+  recognition.lang = 'pt-BR';
+  recognition.interimResults = true;
+  recognition.continuous = true;
+  recognition.onresult = event => {
+    let text = '';
+    for (const r of event.results) text += r[0].transcript;
+    input.value = base + text;
+  };
+  recognition.onerror = event => {
+    if (event.error === 'not-allowed' || event.error === 'service-not-allowed') {
+      notice('O navegador ainda não liberou o microfone. Abri uma aba para você permitir.');
+      chrome.tabs.create({ url: chrome.runtime.getURL('mic.html') });
+    } else if (event.error !== 'no-speech' && event.error !== 'aborted') notice(`Ditado: ${event.error}`);
+  };
+  recognition.onend = () => { recognition = null; $('btn-mic').classList.remove('on'); $('btn-mic').setAttribute('aria-pressed', 'false'); input.focus(); };
+  try { recognition.start(); $('btn-mic').classList.add('on'); $('btn-mic').setAttribute('aria-pressed', 'true'); } catch { recognition = null; }
+});
 $('btn-settings').addEventListener('click', () => { if (views.settings.hidden) { renderSettings(); show('settings'); } else show(state.cameFrom); });
 $('btn-back').addEventListener('click', () => show(state.cameFrom === 'settings' ? 'chat' : state.cameFrom));
 $('btn-save-settings').addEventListener('click', async () => {

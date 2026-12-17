@@ -144,14 +144,19 @@ export async function runTool(name, args = {}, ctx) {
       const r = await callPage(tab.id, 'extractTable', { ref: args.ref, maxRows: args.maxRows });
       return r?.error ? `Erro: ${r.error}` : wrapPage(origin, r.text);
     }
+    case 'hover': {
+      const { tab } = await authorizedTab(ctx, args);
+      return outcome(await callPage(tab.id, 'hover', { ref: args.ref, x: args.x, y: args.y }));
+    }
     case 'click': {
       const { tab, origin } = await authorizedTab(ctx, args);
-      const info = await callPage(tab.id, 'inspect', { ref: args.ref });
+      if (!args.ref && !(Number.isFinite(Number(args.x)) && Number.isFinite(Number(args.y)))) return 'Erro: informe o ref do elemento ou as coordenadas x e y.';
+      const info = await callPage(tab.id, 'inspect', { ref: args.ref, x: args.x, y: args.y });
       if (info?.error) return `Erro: ${info.error}`;
       if (info.isFile) return 'Erro: este é um campo de arquivo. Use a ferramenta upload (a pessoa precisa autorizar).';
       const risky = info.isSubmit || RISKY.test(`${info.label} ${info.text}`);
       if (risky && ctx.mode === 'ask' && !(await ctx.confirm({ title: info.isSubmit ? 'Enviar formulário' : 'Confirmar ação', detail: `Clicar em “${info.label || info.text}” em ${new URL(origin).host}` }))) return 'A pessoa não autorizou esta ação. Pare e pergunte o que ela prefere.';
-      const r = await callPage(tab.id, 'click', { ref: args.ref, double: args.double });
+      const r = await callPage(tab.id, 'click', { ref: args.ref, x: args.x, y: args.y, double: args.double });
       await new Promise(r2 => setTimeout(r2, 700));
       return outcome(r);
     }
