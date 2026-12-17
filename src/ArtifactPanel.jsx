@@ -7,6 +7,7 @@ import { ARTIFACT_TYPES, artifactFilename, slugify } from './artifacts.js';
 import { TYPE_ICONS } from './artifactIcons.js';
 import { THEMES, themeKey } from './artifactThemes.js';
 import { DocEditor, HtmlTextEditor, InfographicView, MindmapView, SheetGrid, SlideDeck, SlidesEditor, ThemedDoc } from './ArtifactViews.jsx';
+import { MindTreeView } from './MindTree.jsx';
 import { splitSlides } from './richtext.js';
 import { parseSheet } from './sheet.js';
 
@@ -27,7 +28,7 @@ export function buildSrcDoc(html) {
 
 const fenceFor = text => '`'.repeat(Math.max(3, ...(String(text).match(/`+/g) || []).map(m => m.length + 1)));
 const VISUAL_EDIT = new Set(['documento', 'apresentacao', 'planilha', 'html', 'infografico']);
-const THEMED = new Set(['documento', 'apresentacao', 'planilha', 'mapa', 'infografico']);
+const THEMED = new Set(['documento', 'apresentacao', 'planilha', 'mapa', 'arvore', 'infografico']);
 
 // Formatos de download por tipo.
 const FORMATS = {
@@ -35,6 +36,7 @@ const FORMATS = {
   apresentacao: [['pptx', 'PowerPoint (.pptx)'], ['pdf', 'PDF (um slide por página)'], ['html', 'Página HTML (apresentável)'], ['png', 'Imagem do slide atual (.png)'], ['md', 'Markdown (.md)']],
   planilha: [['xlsx', 'Excel (.xlsx)'], ['csv', 'CSV'], ['pdf', 'PDF'], ['html', 'Página HTML'], ['png', 'Imagem (.png)']],
   mapa: [['pdf', 'PDF (todas as páginas)'], ['png', 'Imagem (.png; várias páginas vão num .zip)'], ['pptx', 'PowerPoint (.pptx)'], ['svg', 'SVG (página atual)'], ['html', 'Página HTML'], ['md', 'Markdown (.md)']],
+  arvore: [['png', 'Imagem (.png)'], ['svg', 'SVG'], ['md', 'Markdown (.md)']],
   infografico: [['pdf', 'PDF'], ['png', 'Imagem (.png)'], ['html', 'Página HTML'], ['md', 'Markdown (.md)']],
   html: [['html', 'Página HTML'], ['pdf', 'PDF'], ['png', 'Imagem (.png)']],
   svg: [['svg', 'SVG'], ['png', 'Imagem (.png)']],
@@ -52,6 +54,7 @@ function Preview({ artifact, content, theme, slide, onSlide, viewRef, frameRef }
   if (artifact.type === 'apresentacao') return <SlideDeck ref={viewRef} content={content} theme={theme} index={slide} onIndex={onSlide} />;
   if (artifact.type === 'planilha') return <SheetGrid ref={viewRef} content={content} theme={theme} editable={false} />;
   if (artifact.type === 'mapa') return <MindmapView ref={viewRef} content={content} theme={theme} eyebrow={artifact.title} index={slide} onIndex={onSlide} />;
+  if (artifact.type === 'arvore') return <MindTreeView ref={viewRef} content={content} theme={theme} />;
   if (artifact.type === 'infografico') return <InfographicView ref={viewRef} content={content} theme={theme} />;
   const body = artifact.type === 'svg' ? <SvgBlock code={content} closed />
     : artifact.type === 'mermaid' ? <MermaidBlock code={content} closed />
@@ -253,7 +256,12 @@ export default function ArtifactPanel({ artifacts, activeId, live, sending, onSe
       else if (format === 'docx') await x.exportDocx(`${base}.docx`, artifact.title, content, theme);
       else if (format === 'pptx') await x.exportPptx(`${base}.pptx`, artifact.title, splitSlides(content), theme);
       else if (format === 'xlsx') await x.exportXlsx(`${base}.xlsx`, artifact.title, parseSheet(content), theme);
-      else if (type === 'mapa' && ['pdf', 'png', 'pptx', 'svg', 'html'].includes(format)) {
+      else if (type === 'arvore' && ['png', 'svg'].includes(format)) {
+        const svg = viewRef.current?.svgText?.();
+        if (!svg) { notify?.('Abra a aba Visualizar para baixar o mapa.'); }
+        else if (format === 'svg') x.saveText(`${base}.svg`, svg, 'image/svg+xml');
+        else await x.svgToPng(svg, `${base}.png`, { width: Math.min(4000, Math.max(1600, (viewRef.current?.size?.().W || 1600) * 2)) });
+      } else if (type === 'mapa' && ['pdf', 'png', 'pptx', 'svg', 'html'].includes(format)) {
         const pages = x.mindmapPages(content, theme, artifact.title);
         if (format === 'pdf') { if (!(await x.downloadPdf(`${base}.pdf`, x.mindmapExportHtml(artifact.title, content, theme, artifact.title)))) notify?.('Na janela de impressão, escolha “Salvar como PDF”.'); }
         else if (format === 'png') await x.exportMindmapImages(base, pages);

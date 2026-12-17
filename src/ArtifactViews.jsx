@@ -7,6 +7,7 @@ import {
 } from 'lucide-react';
 import MarkdownMessage from './MarkdownMessage.jsx';
 import { docCss, slideCss, sheetCss, themeOf, ArtifactThemeContext } from './artifactThemes.js';
+import { componentHtml, slideBlocksCss, slideMeta, splitBlocks } from './slideBlocks.js';
 import { htmlToMarkdown, joinSlides, markdownToHtml, slideDensity, slideKind, splitSlides } from './richtext.js';
 import { colName, evaluateSheet, formatValue, parseSheet, toCsv } from './sheet.js';
 import { canvasMeasure, renderMindmap } from './mindmap.js';
@@ -49,12 +50,22 @@ export const SlideDeck = forwardRef(function SlideDeck({ content, theme, index, 
   }, [presenting, current, slides.length, onIndex]);
   const renderSlide = (md, i, extra = {}) => {
     const kind = slideKind(md, i);
-    return <section {...extra} className={`casa-slide ${kind === 'title' ? 'title-slide' : kind === 'section' ? 'section-slide' : slideDensity(md)}`}><MarkdownMessage content={md} />{i > 0 && <div className="slide-foot"><span>{deckTitle}</span><span>{i + 1} / {slides.length}</span></div>}</section>;
+    const meta = slideMeta(md);
+    const blocks = splitBlocks(meta.md);
+    const cls = kind === 'title' ? 'title-slide' : kind === 'section' ? `section-slide${meta.numeral ? ' has-num' : ''}` : slideDensity(md);
+    return (
+      <section {...extra} className={`casa-slide ${cls}`}>
+        {meta.eyebrow && <div className="slide-eyebrow">{meta.eyebrow}</div>}
+        {meta.numeral && kind === 'section' && <div className="slide-numeral">{meta.numeral}</div>}
+        {blocks.map((b, k) => (b.type === 'comp' ? <div key={k} dangerouslySetInnerHTML={{ __html: componentHtml(b) }} /> : <MarkdownMessage key={k} content={b.text} />))}
+        {i > 0 && <div className="slide-foot"><span>{meta.source ? `Fonte: ${meta.source}` : deckTitle}</span><span>{i + 1} / {slides.length}</span></div>}
+      </section>
+    );
   };
   if (!slides.length) return <div className="artifact-empty">Apresentação vazia.</div>;
   return (
     <div className="artifact-deck">
-      <style>{slideCss(t, '.artifact-deck .casa-slide')}</style>
+      <style>{slideCss(t, '.artifact-deck .casa-slide')}{slideBlocksCss(t, '.artifact-deck .casa-slide')}</style>
       <div className="deck-stage" ref={stageRef} onClick={e => { if (presenting) onIndex(e.clientX > window.innerWidth / 2 ? Math.min(slides.length - 1, current + 1) : Math.max(0, current - 1)); }}>
         {renderSlide(slides[current], current, { ref: slideRef })}
       </div>
@@ -254,7 +265,7 @@ export const SlidesEditor = forwardRef(function SlidesEditor({ content, theme, i
   const kind = slideKind(slides[current] || '', current);
   return (
     <div className="artifact-rich artifact-deck">
-      <style>{slideCss(t, '.artifact-deck .casa-slide')}</style>
+      <style>{slideCss(t, '.artifact-deck .casa-slide')}{slideBlocksCss(t, '.artifact-deck .casa-slide')}</style>
       <Toolbar />
       <div className="deck-stage editing">
         <Editable key={`${current}-${slides.length}`} ref={editor} html={markdownToHtml(slides[current] || '')} className={`casa-slide rich-editable ${kind === 'title' ? 'title-slide' : kind === 'section' ? 'section-slide' : ''}`} />

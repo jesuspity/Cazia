@@ -1,5 +1,14 @@
 # Histórico de versões
 
+## 6.1.0 — Notebook: apresentações, mapa mental, infográfico e resumo no padrão profissional
+
+- **Apresentações com componentes**: os slides aceitam blocos `kpis` (números em destaque, um cartão escuro), `barras` (comparação e progresso), `passos` (processo) e `roteiro` (agenda numerada), mais as linhas `eixo:` (faixa acima do título) e `fonte:` (rodapé) e divisores de seção `# 01 | Nome` com numeral grande. Aparecem igual na tela, no PDF/HTML e no PowerPoint.
+- **Estúdio do Notebook**: a Apresentação agora pede 10 a 16 slides com títulos que são a conclusão, roteiro, divisores, números reais das fontes e fonte em cada slide. Divisor colado ao slide seguinte é separado sozinho.
+- **Mapa mental interativo**: árvore da esquerda para a direita, colorida por ramo, que abre e fecha ao clicar, com zoom, arrastar, Abrir tudo/Fechar e download em PNG ou SVG (como o do NotebookLM). Novo tipo de artefato `arvore`; o Mapa mental do Notebook passa a usá-lo.
+- **Infográfico**: barras de progresso (`- Nome | 93%`), setas entre as etapas e um roteiro de criação com destaque, números, progresso, etapas, cartões e atenção.
+- **Resumo executivo**: frase única de conclusão, tabela de números-chave, situação atual, riscos com ação sugerida e próximos passos.
+- Correção: um bloco de componente dentro de um artefato (que usa ```) não fecha mais o artefato antes da hora.
+
 ## 6.0.2 — Atualizar instala dependências que faltam
 
 - O botão **Atualizar** pulava a instalação quando a lista de dependências não mudava, mesmo que alguma não estivesse instalada no computador (ex.: o `qrcode` da 5.18). Agora ele confere o `node_modules` e instala o que faltar, também ao voltar para a versão anterior.

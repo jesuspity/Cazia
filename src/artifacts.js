@@ -18,6 +18,7 @@ export const ARTIFACT_TYPES = {
   apresentacao: { label: 'Apresentação', ext: 'md', mime: 'text/markdown' },
   planilha: { label: 'Planilha', ext: 'csv', mime: 'text/csv' },
   mapa: { label: 'Mapa mental', ext: 'md', mime: 'text/markdown' },
+  arvore: { label: 'Mapa mental interativo', ext: 'md', mime: 'text/markdown' },
   infografico: { label: 'Infográfico', ext: 'md', mime: 'text/markdown' },
   codigo: { label: 'Código', ext: 'txt', mime: 'text/plain' },
   svg: { label: 'Figura', ext: 'svg', mime: 'image/svg+xml' },
@@ -31,6 +32,7 @@ const TYPE_ALIASES = {
   code: 'codigo', código: 'codigo', script: 'codigo', programa: 'codigo',
   figura: 'svg', imagem: 'svg', diagrama: 'mermaid', chart: 'grafico', gráfico: 'grafico',
   apresentação: 'apresentacao', slides: 'apresentacao', slide: 'apresentacao', presentation: 'apresentacao', deck: 'apresentacao', powerpoint: 'apresentacao', pptx: 'apresentacao',
+  árvore: 'arvore', 'mapa interativo': 'arvore', 'mapa-interativo': 'arvore', mindtree: 'arvore', 'mapa mental interativo': 'arvore',
   'mapa mental': 'mapa', 'mapa-mental': 'mapa', mapamental: 'mapa', mindmap: 'mapa', 'mind map': 'mapa', 'mind-map': 'mapa', mapas: 'mapa',
   infográfico: 'infografico', infographic: 'infografico', 'info-grafico': 'infografico', poster: 'infografico', cartaz: 'infografico',
   tabela: 'planilha', spreadsheet: 'planilha', sheet: 'planilha', excel: 'planilha', xlsx: 'planilha', csv: 'planilha'
@@ -92,7 +94,15 @@ export function scanArtifacts(text) {
     const fence = open[1];
     const close = new RegExp(`^[ \\t]{0,3}${fence[0] === '`' ? '`' : '~'}{${fence.length},}[ \\t]*$`);
     let end = -1;
-    for (let j = i + 1; j < lines.length; j += 1) if (close.test(lines[j])) { end = j; break; }
+    // Componentes dos slides (```kpis, ```barras…) abrem uma cerca própria dentro do artefato:
+    // o fecho dela não fecha o artefato.
+    let nested = null;
+    for (let j = i + 1; j < lines.length; j += 1) {
+      if (nested) { if (nested.test(lines[j])) nested = null; continue; }
+      const inner = lines[j].match(/^[ \t]{0,3}(`{3,}|~{3,})[ \t]*(kpis|barras|passos|roteiro)[ \t]*$/i);
+      if (inner) { nested = new RegExp(`^[ \\t]{0,3}${inner[1][0] === '`' ? '`' : '~'}{${inner[1].length},}[ \\t]*$`); continue; }
+      if (close.test(lines[j])) { end = j; break; }
+    }
     const closed = end >= 0;
     const body = lines.slice(i + 1, closed ? end : lines.length).join('\n');
     found.push({ ...parseArtifactSource(body, { closed }), closed, line: i });

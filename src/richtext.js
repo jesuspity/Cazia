@@ -1,6 +1,7 @@
 // Markdown ↔ HTML para o editor visual e os arquivos baixados.
 // O HTML gerado não leva HTML cru do Markdown, scripts nem links javascript:.
 import { Marked } from 'marked';
+import { slideMeta } from './slideBlocks.js';
 
 const escapeHtml = s => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 const safeUrl = (href, { image = false } = {}) => {
@@ -60,21 +61,38 @@ export function splitSlides(md) {
     current.push(line);
   }
   out.push(current.join('\n').trim());
-  return out.filter((s, i) => s || i < out.length - 1).filter(Boolean);
+  return out.filter((s, i) => s || i < out.length - 1).filter(Boolean).flatMap(splitSectionDivider);
+}
+
+/** Divisor "# 01 | Nome" que veio colado ao slide seguinte (sem ---): separa no primeiro "## ". */
+function splitSectionDivider(slide) {
+  const lines = slide.split('\n');
+  if (!/^#\s+\d{1,2}\s*(?:[|·:.–—-]|\)\s)\s*\S/.test(lines[0] || '')) return [slide];
+  let fence = null;
+  for (let i = 1; i < lines.length; i += 1) {
+    const f = lines[i].match(/^\s*(`{3,}|~{3,})/);
+    if (f) fence = fence ? (lines[i].trim().startsWith(fence) ? null : fence) : f[1];
+    if (!fence && /^##\s+\S/.test(lines[i])) return [lines.slice(0, i).join('\n').trim(), lines.slice(i).join('\n').trim()].filter(Boolean);
+  }
+  return [slide];
 }
 export const joinSlides = slides => slides.map(s => s.trim()).join('\n\n---\n\n');
 
 /** Tipo de layout do slide: capa (só título e uma linha), seção (só título) ou conteúdo. */
 export function slideKind(md, index) {
-  const tokens = markdownTokens(md).filter(t => t.type !== 'space');
+  const meta = slideMeta(md);
+  const tokens = markdownTokens(meta.md).filter(t => t.type !== 'space');
   const headings = tokens.filter(t => t.type === 'heading');
   if (index === 0 && headings.length >= 1 && tokens.length <= 3 && tokens.every(t => t.type === 'heading' || t.type === 'paragraph')) return 'title';
   if (tokens.length === 1 && headings.length === 1) return 'section';
+  if (meta.numeral && headings.length === 1 && tokens.length === 2 && tokens[1].type === 'paragraph') return 'section';
   return 'content';
 }
 
 /** Quanto texto o slide tem: 'sparse' (letra maior), 'dense' (letra menor) ou ''. */
-export function slideDensity(md) {
+export function slideDensity(source) {
+  // Componentes (números, barras, passos) têm letra própria; só o texto corrido conta.
+  const md = slideMeta(source).md.replace(/^[ \t]{0,3}(`{3,}|~{3,})[ \t]*(kpis|barras|passos|roteiro)[ \t]*\n[\s\S]*?\n[ \t]*\1[ \t]*$/gim, '');
   const text = String(md || '').replace(/^#{1,6}\s.*$/gm, '').replace(/[*_`>#|-]/g, '').replace(/\s+/g, ' ').trim();
   const lines = String(md || '').split('\n').filter(l => /^\s*([-*+]|\d+[.)])\s/.test(l) || /^\s*\|/.test(l)).length;
   if (text.length > 820 || lines > 9) return 'dense';

@@ -3,6 +3,7 @@
 // Carregado só quando o usuário pede um download (as bibliotecas são grandes).
 import { docCss, slideCss, sheetCss, themeOf } from './artifactThemes.js';
 import { markdownToHtml, markdownTokens, slideDensity, slideKind } from './richtext.js';
+import { slideBlocksCss, slideInnerHtml, slideMeta, splitBlocks } from './slideBlocks.js';
 import { evaluateSheet, excelFormula, formatValue, toNumber, colName } from './sheet.js';
 import { canvasMeasure, mindmapHtml, renderMindmap } from './mindmap.js';
 import { infoCss, infographicHtml } from './infographic.js';
@@ -214,7 +215,9 @@ export function slidesHtml(title, slides, theme, { print = false } = {}) {
   const t = themeOf(theme);
   const items = slides.map((md, i) => {
     const kind = slideKind(md, i);
-    return `<section class="casa-slide ${kind === 'title' ? 'title-slide' : kind === 'section' ? 'section-slide' : slideDensity(md)}">${markdownToHtml(md)}${i ? `<div class="slide-foot"><span>${escapeHtml(title)}</span><span>${i + 1} / ${slides.length}</span></div>` : ''}</section>`;
+    const { html, meta } = slideInnerHtml(md, markdownToHtml, { index: i, total: slides.length, deckTitle: title, kind });
+    const cls = kind === 'title' ? 'title-slide' : kind === 'section' ? `section-slide${meta.numeral ? ' has-num' : ''}` : slideDensity(md);
+    return `<section class="casa-slide ${cls}">${html}</section>`;
   }).join('\n');
   const nav = print ? '' : `<script>
 const s=[...document.querySelectorAll('.casa-slide')];let i=0;const show=n=>{i=Math.max(0,Math.min(s.length-1,n));s.forEach((e,k)=>e.style.display=k===i?'flex':'none');};
@@ -224,7 +227,7 @@ document.addEventListener('click',e=>show(e.clientX>innerWidth/2?i+1:i-1));show(
   return `<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${escapeHtml(title)}</title>
 <style>html,body{margin:0;height:100%;background:${print ? '#fff' : '#1b1d22'}}body{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:${print ? 0 : 16}px}
 .casa-slide{width:min(100vw,177.7vh)!important;${print ? 'width:100%!important;' : ''}}
-${slideCss(t)}
+${slideCss(t)}${slideBlocksCss(t)}
 @page{size:13.333in 7.5in;margin:0}@media print{body{display:block}.casa-slide{display:flex!important;width:13.333in!important;height:7.5in;break-after:page;page-break-after:always}*{-webkit-print-color-adjust:exact;print-color-adjust:exact}}</style></head>
 <body>${items}${nav}</body></html>`;
 }
@@ -255,7 +258,9 @@ export async function exportPptx(filename, title, slides, theme) {
   slides.forEach((md, index) => {
     const slide = pptx.addSlide();
     const kind = slideKind(md, index);
-    const tokens = markdownTokens(md).filter(tk => tk.type !== 'space');
+    const meta = slideMeta(md);
+    const blocks = splitBlocks(meta.md);
+    const tokens = markdownTokens(blocks.filter(b => b.type === 'md').map(b => b.text).join('\n\n')).filter(tk => tk.type !== 'space');
     if (kind === 'title') {
       slide.background = { color: c(t.primary) };
       slide.addShape(pptx.ShapeType.rect, { x: 0, y: 0, w: 0.22, h: H, fill: { color: c(t.accent) }, line: { color: c(t.accent) } });
@@ -265,21 +270,81 @@ export async function exportPptx(filename, title, slides, theme) {
       slide.addShape(pptx.ShapeType.rect, { x: 0.9, y: 3.85, w: 2.2, h: 0.06, fill: { color: c(t.accent) }, line: { color: c(t.accent) } });
       return;
     }
-    slide.background = { color: kind === 'section' ? c(t.soft) : 'FFFFFF' };
-    slide.addShape(pptx.ShapeType.rect, { x: 0, y: 0, w: 0.18, h: H, fill: { color: c(t.primary) }, line: { color: c(t.primary) } });
-    slide.addShape(pptx.ShapeType.rect, { x: 0.9, y: H - 0.45, w: W - 1.8, h: 0.04, fill: { color: c(t.secondary) }, line: { color: c(t.secondary) } });
-    slide.addText(`${index + 1} / ${slides.length}`, { x: W - 2.1, y: H - 0.4, w: 1.2, h: 0.3, fontSize: 10, color: c(t.muted), align: 'right' });
-    slide.addText(title, { x: 0.9, y: H - 0.4, w: W - 3.4, h: 0.3, fontSize: 10, color: c(t.muted), fit: 'shrink' });
+    const dark = kind === 'section' && Boolean(meta.numeral);
+    slide.background = { color: dark ? c(t.primary) : kind === 'section' ? c(t.soft) : 'FFFFFF' };
+    slide.addShape(pptx.ShapeType.rect, { x: 0, y: 0, w: 0.18, h: H, fill: { color: dark ? c(t.accent) : c(t.primary) }, line: { color: dark ? c(t.accent) : c(t.primary) } });
+    slide.addShape(pptx.ShapeType.rect, { x: 0.9, y: H - 0.45, w: W - 1.8, h: 0.04, fill: { color: dark ? c(t.accent) : c(t.secondary) }, line: { color: dark ? c(t.accent) : c(t.secondary) } });
+    slide.addText(`${index + 1} / ${slides.length}`, { x: W - 2.1, y: H - 0.4, w: 1.2, h: 0.3, fontSize: 10, color: dark ? 'D0D5DD' : c(t.muted), align: 'right' });
+    slide.addText(meta.source ? `Fonte: ${meta.source}` : title, { x: 0.9, y: H - 0.4, w: W - 3.4, h: 0.3, fontSize: 10, color: dark ? 'D0D5DD' : c(t.muted), fit: 'shrink' });
+    if (meta.eyebrow) slide.addText(meta.eyebrow.toUpperCase(), { x: 0.9, y: dark ? 1.5 : 0.28, w: W - 1.8, h: 0.3, fontSize: 11, bold: true, charSpacing: 2, color: dark ? c(t.accent) : c(t.secondary), fontFace: 'Calibri' });
     let headingIndex = tokens.findIndex(tk => tk.type === 'heading');
     if (headingIndex > 0) headingIndex = -1;
     const heading = headingIndex === 0 ? tokens[0] : null;
     const body = heading ? tokens.slice(1) : tokens;
     if (kind === 'section') {
-      slide.addText(plain(heading?.tokens), { x: 0.9, y: 2.6, w: W - 1.8, h: 1.6, fontSize: 40, bold: true, color: c(t.primary), fontFace: 'Calibri', fit: 'shrink' });
+      if (dark) slide.addText(meta.numeral, { x: 0.9, y: 1.7, w: 5, h: 1.7, fontSize: 96, bold: true, color: c(t.accent), fontFace: 'Calibri', valign: 'middle' });
+      slide.addText(plain(heading?.tokens), { x: 0.9, y: dark ? 3.5 : 2.6, w: W - 1.8, h: 1.3, fontSize: dark ? 38 : 40, bold: true, color: dark ? 'FFFFFF' : c(t.primary), fontFace: 'Calibri', fit: 'shrink', valign: 'top' });
+      const sub = body.find(tk => tk.type === 'paragraph');
+      if (sub) slide.addText(plain(sub.tokens), { x: 0.9, y: 4.85, w: W - 1.8, h: 0.8, fontSize: 18, color: dark ? 'E8ECF2' : c(t.muted), fontFace: 'Calibri', valign: 'top', fit: 'shrink' });
       return;
     }
-    if (heading) slide.addText(plain(heading.tokens), { x: 0.9, y: 0.45, w: W - 1.8, h: 0.95, fontSize: 30, bold: true, color: c(t.primary), fontFace: 'Calibri', valign: 'middle', fit: 'shrink' });
-    let y = heading ? 1.55 : 0.6;
+    if (heading) slide.addText(plain(heading.tokens), { x: 0.9, y: meta.eyebrow ? 0.6 : 0.45, w: W - 1.8, h: meta.eyebrow ? 0.9 : 0.95, fontSize: 30, bold: true, color: c(t.primary), fontFace: 'Calibri', valign: 'middle', fit: 'shrink' });
+    let y = heading ? (meta.eyebrow ? 1.7 : 1.55) : 0.6;
+    const drawComponent = block => {
+      const items = block.items;
+      const area = W - 1.8;
+      if (block.lang === 'kpis') {
+        const cols = Math.min(items.length, items.length > 4 ? 3 : items.length);
+        const gap = 0.25;
+        const cw = (area - gap * (cols - 1)) / cols;
+        const ch = 1.75;
+        items.forEach((k, n) => {
+          const row = Math.floor(n / cols); const col = n % cols;
+          const x = 0.9 + col * (cw + gap); const yy = y + row * (ch + gap);
+          slide.addShape(pptx.ShapeType.roundRect, { x, y: yy, w: cw, h: ch, rectRadius: 0.12, fill: { color: k.hl ? c(t.primary) : 'FFFFFF' }, line: { color: k.hl ? c(t.primary) : c(t.soft), width: 1 } });
+          slide.addShape(pptx.ShapeType.rect, { x: x + 0.12, y: yy, w: cw - 0.24, h: 0.06, fill: { color: k.hl ? c(t.accent) : c(t.secondary) }, line: { color: k.hl ? c(t.accent) : c(t.secondary) } });
+          slide.addText(k.value, { x: x + 0.2, y: yy + 0.15, w: cw - 0.4, h: 0.8, fontSize: 32, bold: true, color: k.hl ? c(t.accent) : c(t.primary), fontFace: 'Calibri', valign: 'middle', fit: 'shrink' });
+          slide.addText(k.label, { x: x + 0.2, y: yy + 0.95, w: cw - 0.4, h: 0.35, fontSize: 13, bold: true, color: k.hl ? 'FFFFFF' : c(t.ink), fontFace: 'Calibri', valign: 'top', fit: 'shrink' });
+          if (k.detail) slide.addText(k.detail, { x: x + 0.2, y: yy + 1.28, w: cw - 0.4, h: 0.4, fontSize: 10.5, color: k.hl ? 'D0D5DD' : c(t.muted), fontFace: 'Calibri', valign: 'top', fit: 'shrink' });
+        });
+        y += Math.ceil(items.length / cols) * (ch + gap);
+      } else if (block.lang === 'barras') {
+        const rowH = Math.min(0.5, (H - 0.9 - y) / Math.max(1, items.length));
+        const labelW = 3.2; const valueW = 1.1; const trackW = area - labelW - valueW - 0.2;
+        items.forEach((r, n) => {
+          const yy = y + n * rowH;
+          slide.addText(r.label, { x: 0.9, y: yy, w: labelW, h: rowH - 0.08, fontSize: 13, color: c(t.ink), align: 'right', fontFace: 'Calibri', valign: 'middle', fit: 'shrink' });
+          slide.addShape(pptx.ShapeType.roundRect, { x: 0.9 + labelW + 0.1, y: yy + 0.05, w: trackW, h: rowH - 0.18, rectRadius: 0.08, fill: { color: c(t.soft) }, line: { color: c(t.soft) } });
+          if (r.pct > 0) slide.addShape(pptx.ShapeType.roundRect, { x: 0.9 + labelW + 0.1, y: yy + 0.05, w: Math.max(0.15, trackW * r.pct / 100), h: rowH - 0.18, rectRadius: 0.08, fill: { color: c(t.primary) }, line: { color: c(t.primary) } });
+          slide.addText(r.raw, { x: 0.9 + labelW + trackW + 0.15, y: yy, w: valueW, h: rowH - 0.08, fontSize: 13, bold: true, color: c(t.primary), fontFace: 'Calibri', valign: 'middle' });
+        });
+        y += items.length * rowH + 0.2;
+      } else if (block.lang === 'passos' || block.lang === 'roteiro') {
+        const agenda = block.lang === 'roteiro';
+        const cols = Math.min(items.length, items.length > 4 ? 3 : items.length);
+        const gap = 0.25;
+        const cw = (area - gap * (cols - 1)) / cols;
+        const ch = agenda ? 2.2 : 1.5;
+        items.forEach((p, n) => {
+          const row = Math.floor(n / cols); const col = n % cols;
+          const x = 0.9 + col * (cw + gap); const yy = y + row * (ch + gap);
+          slide.addShape(pptx.ShapeType.roundRect, { x, y: yy, w: cw, h: ch, rectRadius: 0.12, fill: { color: agenda ? 'FFFFFF' : c(t.soft) }, line: { color: c(t.soft), width: 1 } });
+          if (agenda) {
+            slide.addShape(pptx.ShapeType.rect, { x: x + 0.12, y: yy, w: cw - 0.24, h: 0.06, fill: { color: c(t.accent) }, line: { color: c(t.accent) } });
+            slide.addText(String(p.n), { x: x + 0.2, y: yy + 0.15, w: cw - 0.4, h: 0.75, fontSize: 36, bold: true, color: c(t.primary), fontFace: 'Calibri', valign: 'middle' });
+            slide.addText(p.title, { x: x + 0.2, y: yy + 0.9, w: cw - 0.4, h: 0.45, fontSize: 16, bold: true, color: c(t.ink), fontFace: 'Calibri', valign: 'top', fit: 'shrink' });
+            if (p.text) slide.addText(p.text, { x: x + 0.2, y: yy + 1.35, w: cw - 0.4, h: 0.8, fontSize: 11.5, color: c(t.muted), fontFace: 'Calibri', valign: 'top', fit: 'shrink' });
+          } else {
+            slide.addShape(pptx.ShapeType.ellipse, { x: x + 0.15, y: yy + 0.18, w: 0.5, h: 0.5, fill: { color: c(t.primary) }, line: { color: c(t.primary) } });
+            slide.addText(String(p.n), { x: x + 0.15, y: yy + 0.18, w: 0.5, h: 0.5, fontSize: 14, bold: true, color: 'FFFFFF', align: 'center', valign: 'middle', fontFace: 'Calibri' });
+            slide.addText(p.title, { x: x + 0.75, y: yy + 0.12, w: cw - 0.9, h: 0.5, fontSize: 14.5, bold: true, color: c(t.primary), fontFace: 'Calibri', valign: 'middle', fit: 'shrink' });
+            if (p.text) slide.addText(p.text, { x: x + 0.75, y: yy + 0.62, w: cw - 0.9, h: ch - 0.72, fontSize: 11.5, color: c(t.ink), fontFace: 'Calibri', valign: 'top', fit: 'shrink' });
+          }
+        });
+        y += Math.ceil(items.length / cols) * (ch + gap);
+      }
+    };
+
     const textItems = [];
     const flush = () => {
       if (!textItems.length) return;
@@ -296,7 +361,7 @@ export async function exportPptx(filename, title, slides, theme) {
         void n;
       });
     };
-    for (const tok of body) {
+    const processToken = tok => {
       if (tok.type === 'paragraph' || tok.type === 'text') {
         const r = runs(tok.tokens);
         if (r.length) r[r.length - 1].options = { ...r[r.length - 1].options, breakLine: true };
@@ -318,6 +383,15 @@ export async function exportPptx(filename, title, slides, theme) {
         slide.addTable([header, ...rows], { x: 0.9, y, w: W - 1.8, h, fontSize: 14, fontFace: 'Calibri', color: c(t.ink), border: { type: 'solid', pt: 0.5, color: 'D0D5DD' }, autoPage: false });
         y += h + 0.2;
       }
+    };
+    // Texto e componentes na ordem em que aparecem no slide.
+    let skipHeading = Boolean(heading);
+    for (const block of blocks) {
+      if (block.type === 'comp') { flush(); drawComponent(block); continue; }
+      const toks = markdownTokens(block.text).filter(tk => tk.type !== 'space');
+      if (skipHeading && toks[0]?.type === 'heading') toks.shift();
+      skipHeading = false;
+      toks.forEach(processToken);
     }
     flush();
   });

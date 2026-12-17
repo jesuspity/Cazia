@@ -6,6 +6,7 @@
 //   ## 📊 Em números                  → seção; lista "- **42%** descrição" vira blocos de números
 //   ## Como funciona                  → lista numerada "1. …" vira etapas
 //   ## Qualquer outra seção           → cartão (texto, listas, tabelas)
+//   ## Progresso                      → lista "- Nome | 93%" vira barras de progresso
 //   > Frase de destaque               → faixa de destaque (fora ou dentro das seções)
 //   fonte: Origem dos dados           → rodapé
 
@@ -16,12 +17,15 @@ const inline = md => markdownToHtml(md).replace(/^<p>([\s\S]*)<\/p>\s*$/, '$1');
 
 const STAT_RE = /^\s*[-*+]\s+\*\*([^*]*\d[^*]*|[^*]{1,12})\*\*\s*[:—–-]?\s*(.*)$/;
 const STEP_RE = /^\s*(\d+)[.)]\s+(.*)$/;
+const BAR_RE = /^\s*[-*+]\s+(.+?)\s*\|\s*(\d+(?:[.,]\d+)?)\s*%\s*(?:\|\s*(.*))?$/;
 
 function sectionKind(lines) {
   const items = lines.filter(l => l.trim());
   if (!items.length) return 'card';
   const stats = items.filter(l => STAT_RE.test(l));
   if (stats.length >= 2 && stats.length >= items.length - 1) return 'stats';
+  const bars = items.filter(l => BAR_RE.test(l));
+  if (bars.length >= 2 && bars.length >= items.length - 1) return 'bars';
   const steps = items.filter(l => STEP_RE.test(l));
   if (steps.length >= 3 && steps.length >= items.length - 1) return 'steps';
   if (items.every(l => /^\s*>/.test(l))) return 'quote';
@@ -56,6 +60,12 @@ export function infographicHtml(md) {
         .map(([, value, label]) => `<div class="ig-stat"><strong>${esc(value)}</strong><span>${inline(label)}</span></div>`).join('');
       const rest = section.lines.filter(l => l.trim() && !STAT_RE.test(l)).join('\n');
       out.push(`<section class="ig-wide ig-stats-block">${heading}<div class="ig-stats">${tiles}</div>${rest ? `<div class="ig-note">${markdownToHtml(rest)}</div>` : ''}</section>`);
+    } else if (kind === 'bars') {
+      const rows = section.lines.map(l => BAR_RE.exec(l)).filter(Boolean).map(([, label, pct, note]) => {
+        const n = Math.max(0, Math.min(100, Number(pct.replace(',', '.'))));
+        return `<div class="ig-bar"><span class="ig-bar-label">${inline(label)}</span><div class="ig-track"><i style="width:${n}%"></i></div><b>${esc(pct)}%</b>${note ? `<small>${inline(note)}</small>` : ''}</div>`;
+      }).join('');
+      out.push(`<section class="ig-card ig-bars-block">${heading}${rows}</section>`);
     } else if (kind === 'steps') {
       const steps = section.lines.map(l => STEP_RE.exec(l)).filter(Boolean)
         .map(([, n, text]) => { const [head, ...body] = text.split(/\s*[:—–]\s+/); return `<li><b>${esc(n)}</b><div><strong>${inline(head)}</strong>${body.length ? `<span>${inline(body.join(': '))}</span>` : ''}</div></li>`; }).join('');
@@ -97,11 +107,18 @@ ${scope} .ig-stat { background: #fff; border: 2px solid ${t.soft}; border-radius
 ${scope} .ig-stat strong { display: block; font-size: 34px; line-height: 1.1; color: ${t.primary}; font-weight: 800; }
 ${scope} .ig-stat span { display: block; margin-top: 6px; color: ${t.muted}; font-size: 14px; }
 ${scope} .ig-note { color: ${t.muted}; font-size: 13.5px; margin-top: 8px; }
-${scope} .ig-steps { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 12px; counter-reset: s; }
+${scope} .ig-steps { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 22px; counter-reset: s; }
 ${scope} .ig-steps li { position: relative; background: ${t.soft}; border-radius: 14px; padding: 16px 16px 16px 16px; display: flex; gap: 12px; align-items: flex-start; }
 ${scope} .ig-steps li b { flex: none; width: 34px; height: 34px; border-radius: 50%; background: ${t.primary}; color: #fff; display: grid; place-items: center; font-size: 16px; }
 ${scope} .ig-steps li div strong { display: block; color: ${t.primary}; }
 ${scope} .ig-steps li div span { display: block; color: ${t.ink}; font-size: 14px; margin-top: 3px; }
+${scope} .ig-bar { display: grid; grid-template-columns: minmax(0, 36%) 1fr auto; gap: 10px; align-items: center; margin: 9px 0; }
+${scope} .ig-bar-label { font-size: 14px; }
+${scope} .ig-track { height: 14px; background: #fff; border-radius: 8px; overflow: hidden; border: 1px solid ${t.soft}; }
+${scope} .ig-track i { display: block; height: 100%; border-radius: 8px; background: linear-gradient(90deg, ${t.primary}, ${t.secondary}); }
+${scope} .ig-bar b { color: ${t.primary}; font-variant-numeric: tabular-nums; font-size: 14px; }
+${scope} .ig-bar small { grid-column: 2 / -1; color: ${t.muted}; font-size: 12.5px; margin-top: -4px; }
+${scope} .ig-steps li:not(:last-child)::after { content: '›'; position: absolute; right: -11px; top: 50%; transform: translateY(-50%); width: 20px; height: 20px; border-radius: 50%; background: ${t.accent}; color: #fff; display: grid; place-items: center; font-size: 15px; line-height: 1; z-index: 1; }
 ${scope} .ig-quote { background: ${t.primary}; color: #fff; border-radius: 14px; padding: 18px 24px; font-size: 17px; font-weight: 600; margin-top: 16px; }
 ${scope} .ig-grid .ig-quote { margin-top: 0; }
 ${scope} .ig-quote h2, ${scope} .ig-quote strong { color: #fff; }
