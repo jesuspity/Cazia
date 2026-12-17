@@ -2,11 +2,12 @@
 import React, { useEffect, useState } from 'react';
 import { LoaderCircle } from 'lucide-react';
 import { api } from './api.js';
+import UsageAdmin from './UsageAdmin.jsx';
 
 const fmt = n => Number(n || 0).toLocaleString('pt-BR');
 const money = v => (v == null ? '—' : `US$ ${v.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 4 })}`);
 
-export default function UsagePanel({ user, notify }) {
+function PersonalUsage({ user, notify }) {
   const [days, setDays] = useState(30);
   const [all, setAll] = useState(false);
   const [data, setData] = useState(null);
@@ -105,6 +106,21 @@ function LimitsCard({ data, admin }) {
       {admin && (others.length
         ? others.map(u => <div key={u.username} className="limit-user"><b>{u.name} <small>({u.username})</small></b>{limitLines(u.limits, u.used)}</div>)
         : <small className="muted">Nenhum usuário tem limite definido (Configurações → Usuários → Limites).</small>)}
+    </div>
+  );
+}
+
+/** Configurações → Uso. O administrador abre no painel de todos os usuários; a visão de modelos e preços fica na outra aba. */
+export default function UsagePanel({ user, notify }) {
+  const [view, setView] = useState(user.admin ? 'users' : 'mine');
+  if (!user.admin) return <PersonalUsage user={user} notify={notify} />;
+  return (
+    <div className="ua-shell">
+      <div className="ua-tabs" role="tablist">
+        <button role="tab" aria-selected={view === 'users'} className={view === 'users' ? 'on' : ''} onClick={() => setView('users')}>Painel dos usuários</button>
+        <button role="tab" aria-selected={view === 'mine'} className={view === 'mine' ? 'on' : ''} onClick={() => setView('mine')}>Modelos, preços e limites</button>
+      </div>
+      {view === 'users' ? <UsageAdmin notify={notify} /> : <PersonalUsage user={user} notify={notify} />}
     </div>
   );
 }

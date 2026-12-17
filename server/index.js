@@ -15,6 +15,7 @@ import { sanitizeEdits, userEditNotes, extractArtifacts, scanArtifacts, ARTIFACT
 import { runResearch } from './lib/research.js';
 import { generateImage, imageConfig } from './lib/images.js';
 import { usageReport } from './lib/usage.js';
+import { adminUsageReport } from './lib/usageAdmin.js';
 import { checkLimit, recordUse, limitsReport, usageOf } from './lib/limits.js';
 import { getNewUserDefaults, setNewUserDefaults, accessRequestsEnabled, setAccessRequestsEnabled, allowAttempt, listInvites, createInvite, revokeInvite, checkInvite, acceptInvite, listAccessRequests, submitAccessRequest, approveAccessRequest, rejectAccessRequest } from './lib/signup.js';
 import { healthMap, recordHealth, startTest, testJob } from './lib/health.js';
@@ -346,6 +347,7 @@ app.post('/api/export/pdf', async (req, res) => {
 
 // ---------- Uso e custo ----------
 app.get('/api/usage', userRoute(req => usageReport(req.user, { days: req.query.days, all: req.query.all === '1' })));
+app.get('/api/usage/admin', requireAdmin, userRoute(req => adminUsageReport({ from: req.query.from, to: req.query.to, bucket: req.query.bucket, user: String(req.query.user || '').slice(0, 80) })));
 app.put('/api/usage/prices', requireAdmin, userRoute(req => {
   const prices = {};
   for (const [key, value] of Object.entries(req.body?.prices || {})) {

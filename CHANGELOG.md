@@ -1,5 +1,14 @@
 # Histórico de versões
 
+## 6.2.0 — Várias conversas ao mesmo tempo e painel de consumo dos usuários
+
+- **Várias conversas respondendo em segundo plano**: dá para enviar uma mensagem, abrir outra conversa e enviar nela também (até 4 ao mesmo tempo); a primeira continua respondendo e a resposta é guardada. Na lista da esquerda, a conversa que ainda está respondendo mostra um **ícone girando** e o texto “Respondendo…” (ou “Aguardando sua permissão…” no modo Agente); quando termina com outra conversa aberta, aparece um **ponto verde** e um aviso “Resposta pronta em …” até você abrir a conversa. Fechar ou recarregar a página com respostas em andamento pede confirmação.
+
+- **Configurações → Uso → Painel dos usuários** (só administradores): consumo de cada pessoa **hora a hora** num dia ou em vários dias (Hoje, Ontem, 7, 30 e 90 dias, ou datas à escolha; setas para avançar e voltar o período; por hora até 14 dias, depois por dia).
+- Gráfico de **barras empilhadas por usuário** (tokens, respostas ou custo estimado), com dica ao passar o mouse, marcação do pico e legenda para esconder pessoas.
+- Cartões com **comparação com o período anterior**, usuários ativos e hora de pico; **ranking** com mini-gráfico de tendência, parte do total, modelo mais usado, última atividade e barra do limite de hoje (clique numa linha para ver só aquela pessoa); **mapa de atividade** por dia da semana e hora; modelos mais usados; **exportar em CSV**; atualiza sozinho a cada minuto quando o período inclui hoje.
+- A visão antiga (modelos, preços e limites) continua na aba **Modelos, preços e limites**.
+
 ## 6.1.0 — Notebook: apresentações, mapa mental, infográfico e resumo no padrão profissional
 
 - **Apresentações com componentes**: os slides aceitam blocos `kpis` (números em destaque, um cartão escuro), `barras` (comparação e progresso), `passos` (processo) e `roteiro` (agenda numerada), mais as linhas `eixo:` (faixa acima do título) e `fonte:` (rodapé) e divisores de seção `# 01 | Nome` com numeral grande. Aparecem igual na tela, no PDF/HTML e no PowerPoint.

@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
   Archive, ArchiveRestore, Brain, CalendarClock, Check, ChevronDown, ChevronRight, Folder, FolderOpen, Download, FolderKanban, LogOut, MessageSquare, Moon, MoreHorizontal, Pencil, Pin, PinOff,
-  Plus, Search, Settings2, Shapes, Sun, Tag, Trash2, Wand2, X, PanelLeftClose, PanelLeftOpen, HelpCircle, UserRound, NotebookPen
+  Loader2, PauseCircle, Plus, Search, Settings2, Shapes, Sun, Tag, Trash2, Wand2, X, PanelLeftClose, PanelLeftOpen, HelpCircle, UserRound, NotebookPen
 } from 'lucide-react';
 import { fileUrl, groupChats, IS_HOSTED, getServer } from './api.js';
 import { Avatar } from './common.jsx';
@@ -11,7 +11,7 @@ export const MOD = isMac ? '⌘' : 'Ctrl';
 
 export default function Sidebar({
   open, onClose, version, user, theme, onToggleTheme, status, enabledProviders,
-  chats, tags, projects, view, onView, query, onQuery, activeId,
+  chats, runStates = {}, unseenIds = new Set(), tags, projects, view, onView, query, onQuery, activeId,
   onNewChat, onNewProjectChat, onOpenChat, onChatAction, onNewProject, onEditProject, onProjectAction, onOpenSettings, onOpenPersonalize, onOpenAccount, onSignOut, onOpenLibrary, library, onOpenNotebook, notebookActive,
   onOpenSearch, onOpenArtifacts, onOpenSchedules, updateAvailable = false, pendingRequests = 0,
   collapsed = false, onToggleCollapse, onOpenHelp
@@ -93,11 +93,14 @@ export default function Sidebar({
                     ) : (
                       <>
                         <button className="history-item" onClick={() => onOpenChat(chat.id)} onDoubleClick={() => { setRenaming(chat.id); setRenameValue(chat.title); }}>
-                          {chat.pinned ? <Pin size={14} /> : <MessageSquare size={14} />}
+                          {runStates[chat.id] === 'waiting' ? <PauseCircle size={14} className="run-wait" aria-label="Aguardando sua permissão" />
+                            : runStates[chat.id] ? <Loader2 size={14} className="spin run-spin" aria-label="Respondendo…" />
+                              : chat.pinned ? <Pin size={14} /> : <MessageSquare size={14} />}
                           <span className="history-text">
-                            <span className="history-title">{chat.title}</span>
-                            {chat.snippet && <small className="history-snippet">{chat.snippet}</small>}
-                            {(project || chat.tags?.length > 0) && !chat.snippet && (
+                            <span className="history-title">{chat.title}{unseenIds.has(chat.id) && <i className="unseen-dot" title="Resposta pronta" aria-label="Resposta pronta" />}</span>
+                            {runStates[chat.id] ? <small className="history-run">{runStates[chat.id] === 'waiting' ? 'Aguardando sua permissão…' : 'Respondendo…'}</small>
+                              : chat.snippet && <small className="history-snippet">{chat.snippet}</small>}
+                            {(project || chat.tags?.length > 0) && !chat.snippet && !runStates[chat.id] && (
                               <small className="history-meta">{project && <><span className={`project-dot ${project.color || ''}`} />{project.name}</>}{chat.tags?.slice(0, 2).map(t => <em key={t}>#{t}</em>)}</small>
                             )}
                           </span>

@@ -35,6 +35,8 @@ import { api, getServer, setToken, IS_HOSTED, OfflineError, AuthError, streamPos
 
 const EMPTY_VIEW = { mode: 'all', projectId: '', tag: '' };
 
+const MAX_PARALLEL = 4; // limite de respostas ao mesmo tempo (o navegador só mantém ~6 conexões abertas por endereço)
+
 export default function App() {
   const [status, setStatus] = useState({ loading: true, models: [], providers: [], favorites: [] });
   const [chats, setChats] = useState([]);
@@ -58,7 +60,10 @@ export default function App() {
   const [refData, setRefData] = useState(null);
   const [refPicker, setRefPicker] = useState(null);
   const [favorites, setFavorites] = useState([]);
-  const [streaming, setStreaming] = useState(null); // { text, reasoning, servedBy, status }
+  // Conversas respondendo agora (cada uma em segundo plano, mesmo com outra aberta): { [chatId]: { text, reasoning, steps, … } }.
+  const [runs, setRuns] = useState({});
+  const [unseen, setUnseen] = useState(() => new Set()); // respostas que terminaram com a conversa fechada
+  const streaming = runs[activeId] || null;
   const [mode, setMode] = useState('chat');
   const [autonomy, setAutonomyState] = useState(() => { try { return localStorage.getItem('casa-gpt-autonomy') || 'ask'; } catch { return 'ask'; } });
   const setAutonomy = value => { setAutonomyState(value); try { localStorage.setItem('casa-gpt-autonomy', value); } catch { /* sem armazenamento */ } };
@@ -148,12 +153,26 @@ export default function App() {
   }
   const textareaRef = useRef(null);
   const scrollRef = useRef(null);
-  const abortRef = useRef(null);
+  const runsRef = useRef({}); // chatId → AbortController das respostas em andamento
+  const liveMessagesRef = useRef({}); // chatId → mensagens mais recentes enviadas pelo servidor durante a resposta
+  const activeIdRef = useRef(null);
+  const chatsRef = useRef([]);
   const sendingRef = useRef(false);
   const stickToBottom = useRef(true);
   const toastTimer = useRef(null);
 
   const sending = streaming !== null;
+  activeIdRef.current = activeId;
+  chatsRef.current = chats;
+  const runStates = React.useMemo(() => Object.fromEntries(Object.entries(runs).map(([id, run]) => [id, run.approvals?.some(a => a.status === 'pending') ? 'waiting' : 'running'])), [runs]);
+  const runCount = Object.keys(runs).length;
+  // Fechar ou recarregar a página interrompe as respostas em andamento: avisa antes.
+  useEffect(() => {
+    if (!runCount) return undefined;
+    const warn = e => { e.preventDefault(); e.returnValue = ''; };
+    window.addEventListener('beforeunload', warn);
+    return () => window.removeEventListener('beforeunload', warn);
+  }, [runCount]);
 
   useEffect(() => {
     document.documentElement.dataset.theme = theme;
@@ -238,7 +257,8 @@ export default function App() {
   useEffect(() => { connect(); }, [connect]);
 
   function resetView() {
-    abortRef.current?.abort();
+    Object.values(runsRef.current).forEach(c => c.abort());
+    setRuns({}); setUnseen(new Set());
     setChats([]); setProjects([]); setTags([]); setView(EMPTY_VIEW); setQuery('');
     setActiveId(null); setActiveMeta(null); setMessages([]); setDraft(''); setAttachments([]);
     setArtifactEdits({}); setArtifactId(null); stopSpeaking(); setVoiceChat(false);
@@ -359,7 +379,7 @@ export default function App() {
       }
       setVoiceChat(true);
       notify('Conversa por voz ligada: fale e faça uma pausa para enviar. Desligue o botão para parar.');
-      if (!sendingRef.current) voiceRef.current?.start?.();
+      if (!sendingRef.current && !runsRef.current[activeIdRef.current]) voiceRef.current?.start?.();
     }
   }
 
@@ -456,8 +476,8 @@ export default function App() {
   }
 
   function newChat(forProject) {
-    if (sending) { notify('Aguarde a resposta atual terminar (ou interrompa).'); return false; }
     setNotebookOpen(false);
+    activeIdRef.current = null;
     setActiveId(null);
     setActiveMeta({ title: '', projectId: typeof forProject === 'string' ? forProject : '', assistantId: '' });
     setMessages([]);
@@ -504,15 +524,16 @@ export default function App() {
   }
 
   async function openChat(id, { artifact } = {}) {
-    if (sending) { notify('Aguarde a resposta atual terminar (ou interrompa).'); return; }
     setNotebookOpen(false);
     setSidebarOpen(false);
     setEditing(null);
+    setUnseen(prev => { if (!prev.has(id)) return prev; const next = new Set(prev); next.delete(id); return next; });
     try {
       const { chat } = await api(`/chats/${id}`);
+      activeIdRef.current = id;
       setActiveId(id);
       setActiveMeta({ title: chat.title, projectId: chat.projectId || '', assistantId: chat.assistantId || '' });
-      setMessages(chat.messages || []);
+      setMessages((runsRef.current[id] && liveMessagesRef.current[id]) || chat.messages || []);
       setArtifactEdits(chat.artifactEdits || {});
       setArtifactId(artifact || null);
       if (artifact) setViewFile(null);
@@ -542,8 +563,13 @@ export default function App() {
 
   async function runStream(chatId, form) {
     const controller = new AbortController();
-    abortRef.current = controller;
-    setStreaming({ text: '', reasoning: '', steps: [], approvals: [] });
+    runsRef.current[chatId] = controller;
+    liveMessagesRef.current[chatId] = null;
+    sendingRef.current = false;
+    setRuns(r => ({ ...r, [chatId]: { text: '', reasoning: '', steps: [], approvals: [] } }));
+    const upRun = fn => setRuns(r => (r[chatId] ? { ...r, [chatId]: fn(r[chatId]) } : r));
+    const here = () => activeIdRef.current === chatId;
+    const titleOf = () => chatsRef.current.find(c => c.id === chatId)?.title || 'outra conversa';
     stickToBottom.current = true;
     let finalMessage = null;
     try {
@@ -551,17 +577,17 @@ export default function App() {
         signal: controller.signal,
         onEvent: event => {
           if (event.type === 'chat') {
-            setMessages(event.chat.messages);
-            setActiveMeta(meta => ({ ...(meta || { projectId: '' }), title: event.chat.title }));
+            liveMessagesRef.current[chatId] = event.chat.messages;
+            if (here()) { setMessages(event.chat.messages); setActiveMeta(meta => ({ ...(meta || { projectId: '' }), title: event.chat.title })); }
             setChats(prev => prev.map(c => c.id === chatId ? { ...c, title: event.chat.title, updatedAt: Date.now() } : c));
           } else if (event.type === 'text') {
-            setStreaming(s => s && ({ ...s, text: s.text + event.delta }));
+            upRun(s => ({ ...s, text: s.text + event.delta }));
           } else if (event.type === 'reasoning') {
-            setStreaming(s => s && ({ ...s, reasoning: s.reasoning + event.delta }));
+            upRun(s => ({ ...s, reasoning: s.reasoning + event.delta }));
           } else if (event.type === 'status') {
-            setStreaming(s => s && ({ ...s, status: event.status }));
+            upRun(s => ({ ...s, status: event.status }));
           } else if (event.type === 'tool') {
-            setStreaming(s => {
+            upRun(s => {
               if (!s) return s;
               const steps = [...s.steps];
               const index = steps.findIndex(x => x.id === event.step.id);
@@ -569,9 +595,9 @@ export default function App() {
               return { ...s, steps };
             });
           } else if (event.type === 'todos') {
-            setStreaming(s => s && ({ ...s, todos: event.todos }));
+            upRun(s => ({ ...s, todos: event.todos }));
           } else if (event.type === 'approval') {
-            setStreaming(s => {
+            upRun(s => {
               if (!s) return s;
               const approvals = [...(s.approvals || [])];
               const index = approvals.findIndex(x => x.id === event.approval.id);
@@ -579,20 +605,20 @@ export default function App() {
               return { ...s, approvals };
             });
             if (event.approval.status === 'pending') {
-              notify('O Agente está pedindo sua permissão.');
-              if (document.hidden && 'Notification' in window && Notification.permission === 'granted') { try { new Notification('Cazia', { body: 'O Agente está pedindo sua permissão.' }); } catch { /* sem notificação */ } }
+              const ask = here() ? 'O Agente está pedindo sua permissão.' : `O Agente está pedindo sua permissão em “${titleOf()}”.`;
+              notify(ask);
+              if (document.hidden && 'Notification' in window && Notification.permission === 'granted') { try { new Notification('Cazia', { body: ask }); } catch { /* sem notificação */ } }
             }
           } else if (event.type === 'files') {
-            setFilesVersion(v => v + 1);
-            if (window.innerWidth > 1100) setWorkspaceOpen(true);
+            if (here()) { setFilesVersion(v => v + 1); if (window.innerWidth > 1100) setWorkspaceOpen(true); }
           } else if (event.type === 'model') {
-            setStreaming(s => s && ({ ...s, servedBy: event.model }));
+            upRun(s => ({ ...s, servedBy: event.model }));
           } else if (event.type === 'connectors' && event.unsupported) {
             notify('Os conectores só funcionam com o ChatGPT (pela conta). Respondi sem eles.');
           } else if (event.type === 'web' && event.unsupported) {
             notify('Este modelo não aceita ferramentas, então respondeu sem internet. Para pesquisar, use o ChatGPT, Groq · GPT OSS ou Gemini.');
           } else if (event.type === 'effort') {
-            setStreaming(s => s && ({ ...s, effortIgnored: event.ignored }));
+            upRun(s => ({ ...s, effortIgnored: event.ignored }));
             notify(`Este modelo não aceitou o esforço “${effortLabel(event.ignored)}”; respondendo no padrão dele.`);
           } else if (event.type === 'done') {
             finalMessage = event.message;
@@ -604,22 +630,28 @@ export default function App() {
         finalMessage = { id: `err-${Date.now()}`, role: 'assistant', text: '', error: error.message, createdAt: Date.now() };
       }
     }
+    const visible = here();
+    delete runsRef.current[chatId];
+    delete liveMessagesRef.current[chatId];
     if (controller.signal.aborted && !finalMessage) {
       // O servidor salva a resposta parcial; recarrega a conversa para exibi-la.
       await new Promise(r => setTimeout(r, 300));
-      try { const { chat } = await api(`/chats/${chatId}`); setMessages(chat.messages); } catch { /* ignore */ }
-    } else if (finalMessage) {
+      if (here()) { try { const { chat } = await api(`/chats/${chatId}`); setMessages(chat.messages); } catch { /* ignore */ } }
+    } else if (finalMessage && visible && here()) {
       setMessages(prev => [...prev, finalMessage]);
       if (finalMessage.error) notify(finalMessage.error);
       const made = [...scanArtifacts(finalMessage.text || '').filter(a => a.hasContent), ...(finalMessage.fileArtifacts || [])];
       if (made.length) setArtifactId(made[made.length - 1].id);
+    } else if (finalMessage) {
+      // Terminou com outra conversa aberta: o servidor já guardou a resposta; só avisa.
+      setUnseen(prev => new Set(prev).add(chatId));
+      notify(finalMessage.error ? `Falha em “${titleOf()}”: ${finalMessage.error}` : `Resposta pronta em “${titleOf()}”.`);
     }
-    abortRef.current = null;
-    sendingRef.current = false;
-    setStreaming(null);
-    if ((speakOnRef.current || voiceChatRef.current) && finalMessage?.text && !finalMessage.error) {
+    setRuns(r => { const { [chatId]: _done, ...rest } = r; return rest; });
+    const speakNow = here();
+    if (speakNow && (speakOnRef.current || voiceChatRef.current) && finalMessage?.text && !finalMessage.error) {
       speak(finalMessage.text, { onFallback: m => notify(`Voz neural indisponível (${m}); usei a voz do navegador.`), onEnd: () => { if (voiceChatRef.current) voiceRef.current?.start?.(); } });
-    } else if (voiceChatRef.current) voiceRef.current?.start?.();
+    } else if (speakNow && voiceChatRef.current) voiceRef.current?.start?.();
     setFilesVersion(v => v + 1);
     refreshChats();
     refreshProjects();
@@ -628,7 +660,8 @@ export default function App() {
   sendRef.current = (...a) => sendMessage(...a);
 
   async function sendMessage(textOverride, { includeComposer = true, autonomyOverride = '' } = {}) {
-    if (sendingRef.current) return;
+    if (sendingRef.current || (activeIdRef.current && runsRef.current[activeIdRef.current])) return;
+    if (Object.keys(runsRef.current).length >= MAX_PARALLEL) { notify(`Já há ${MAX_PARALLEL} conversas respondendo ao mesmo tempo. Espere uma terminar.`); return; }
     stopSpeaking();
     // Se o ditado estiver ligado, para e inclui o trecho que ainda estava sendo reconhecido.
     const spoken = textOverride === undefined ? voiceRef.current?.stopAndFlush?.() || '' : '';
@@ -643,8 +676,10 @@ export default function App() {
       try {
         const { chat } = await api('/chats', { method: 'POST', json: { title: 'Nova conversa', projectId: activeMeta?.projectId || '', assistantId: activeMeta?.assistantId || '' } });
         chatId = chat.id;
+        activeIdRef.current = chatId;
         setActiveId(chatId);
         setActiveMeta({ title: chat.title, projectId: chat.projectId || '', assistantId: chat.assistantId || '' });
+        refreshChats();
       } catch (error) { notify(error.message); sendingRef.current = false; relisten(); return; }
     }
     const form = new FormData();
@@ -666,7 +701,7 @@ export default function App() {
 
   // Refaz a última resposta (com o modelo escolhido, se informado); a anterior fica guardada como outra versão.
   async function regenerate(modelKey) {
-    if (sendingRef.current || !activeId) return;
+    if (sendingRef.current || !activeId || runsRef.current[activeId]) return;
     sendingRef.current = true;
     const key = typeof modelKey === 'string' ? modelKey : selectedModel;
     if (key !== selectedModel) setSelectedModel(key);
@@ -700,7 +735,7 @@ export default function App() {
     }
   }
 
-  function stop() { abortRef.current?.abort(); }
+  function stop() { runsRef.current[activeIdRef.current]?.abort(); }
 
   async function decideApproval(approval, decision) {
     try { await api(`/chats/${activeId}/approvals/${approval.id}`, { method: 'POST', json: { decision } }); } catch (error) { notify(error.message); }
@@ -832,11 +867,11 @@ export default function App() {
       <Sidebar
         open={sidebarOpen} onClose={() => setSidebarOpen(false)} version={status.version} user={user} theme={theme}
         onToggleTheme={() => setTheme(theme === 'dark' ? 'light' : 'dark')} status={status} enabledProviders={enabledProviders}
-        chats={chats} tags={tags} projects={projects} view={view} onView={setView} query={query} onQuery={setQuery} activeId={activeId}
+        chats={chats} runStates={runStates} unseenIds={unseen} tags={tags} projects={projects} view={view} onView={setView} query={query} onQuery={setQuery} activeId={activeId}
         onNewChat={newChat} onNewProjectChat={id => { newChat(id); setSidebarOpen?.(false); }} onOpenChat={openChat} onChatAction={chatAction} onNewProject={newProject} onEditProject={setProjectModal} onProjectAction={projectAction}
         onOpenSearch={() => { setSearchOpen(true); setSidebarOpen(false); }} onOpenArtifacts={() => { setArtifactsOpen(true); setSidebarOpen(false); }} onOpenSchedules={() => openSettings('schedules')} updateAvailable={Boolean(updateInfo?.available)} pendingRequests={pendingRequests}
         onOpenSettings={openSettings} onOpenPersonalize={() => { openSettings('personalize'); setSidebarOpen(false); }} onOpenAccount={() => openSettings('account')} onSignOut={signOut} collapsed={sidebarCollapsed} onToggleCollapse={toggleSidebar} onOpenHelp={() => { setHelpOpen(true); setSidebarOpen(false); }} onOpenLibrary={() => setLibraryOpen('assistants')} library={library}
-        onOpenNotebook={() => { if (sending) { notify('Aguarde a resposta atual terminar (ou interrompa).'); return; } setNotebookOpen(true); setArtifactId(null); setSidebarOpen(false); }} notebookActive={notebookOpen} />
+        onOpenNotebook={() => { setNotebookOpen(true); setArtifactId(null); setSidebarOpen(false); }} notebookActive={notebookOpen} />
 
       {searchOpen && <SearchModal chats={chats} projects={projects} onOpenChat={openChat} onClose={() => setSearchOpen(false)} />}
       {artifactsOpen && <ArtifactsModal onOpenArtifact={(chatId, id) => openChat(chatId, { artifact: id })} onClose={() => setArtifactsOpen(false)} />}
