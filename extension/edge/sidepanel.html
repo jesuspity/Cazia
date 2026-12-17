@@ -1,0 +1,86 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Cazia</title>
+  <link rel="stylesheet" href="sidepanel.css">
+</head>
+<body>
+  <header class="top">
+    <img src="icons/icon-32.png" alt="" width="22" height="22">
+    <strong>Cazia</strong>
+    <span class="grow"></span>
+    <button id="btn-new" class="icon" title="Nova conversa" aria-label="Nova conversa">＋</button>
+    <button id="btn-settings" class="icon" title="Configurações" aria-label="Configurações">⚙</button>
+  </header>
+
+  <!-- Entrar -->
+  <main id="view-login" class="view" hidden>
+    <form id="login-form" class="card">
+      <h2>Entrar na Cazia</h2>
+      <p class="muted">Use o endereço do programa Cazia (no seu computador ou o endereço de acesso que o administrador passou).</p>
+      <label>Endereço da Cazia<input id="login-server" type="text" inputmode="url" autocomplete="url" placeholder="http://127.0.0.1:3210" spellcheck="false"></label>
+      <label>Usuário<input id="login-user" type="text" autocomplete="username" autocapitalize="none" spellcheck="false"></label>
+      <label>Senha<input id="login-pass" type="password" autocomplete="current-password"></label>
+      <div id="login-error" class="error" hidden></div>
+      <button class="primary" type="submit">Entrar</button>
+    </form>
+  </main>
+
+  <!-- Conversa -->
+  <main id="view-chat" class="view" hidden>
+    <div class="bar">
+      <select id="model" title="Modelo" aria-label="Modelo"></select>
+      <select id="mode" title="Autorização" aria-label="Autorização">
+        <option value="ask">Perguntar antes de ações sensíveis</option>
+        <option value="auto">Automático (menos perguntas)</option>
+      </select>
+    </div>
+    <div id="site" class="site" hidden></div>
+    <div id="log" class="log" aria-live="polite"></div>
+    <div id="chips" class="chips"></div>
+    <form id="composer" class="composer">
+      <textarea id="input" rows="2" placeholder="Peça algo: “abra o portal e baixe o relatório de novembro”, “preencha este formulário com…”, “resuma esta página”…"></textarea>
+      <div class="composer-actions">
+        <button type="button" id="btn-attach" class="icon" title="Anexar arquivo (para upload em sites)" aria-label="Anexar arquivo">📎</button>
+        <input id="file" type="file" multiple hidden>
+        <span class="grow"></span>
+        <button type="button" id="btn-stop" class="danger" hidden>Parar</button>
+        <button type="submit" id="btn-send" class="primary">Enviar</button>
+      </div>
+    </form>
+  </main>
+
+  <!-- Configurações -->
+  <main id="view-settings" class="view" hidden>
+    <section class="card">
+      <h2>Conta</h2>
+      <p id="account-info" class="muted"></p>
+      <label>Endereço da Cazia<input id="set-server" type="text" inputmode="url" spellcheck="false"></label>
+      <label>Máximo de passos por pedido<input id="set-steps" type="number" min="3" max="60"></label>
+      <div class="row">
+        <button id="btn-save-settings" class="primary" type="button">Salvar</button>
+        <button id="btn-logout" class="secondary" type="button">Sair da conta</button>
+      </div>
+    </section>
+    <section class="card">
+      <h2>Sites liberados</h2>
+      <p class="muted">A Cazia só lê e age em sites que você liberou. Remova para pedir de novo.</p>
+      <ul id="sites" class="sites"></ul>
+    </section>
+    <section class="card">
+      <h2>Como funciona</h2>
+      <ul class="muted small">
+        <li>Download e upload de arquivos sempre pedem a sua autorização.</li>
+        <li>Senhas, cartões e códigos de verificação nunca são digitados pela Cazia.</li>
+        <li>Em “Perguntar”, enviar, comprar e apagar também pedem autorização.</li>
+        <li>O painel precisa ficar aberto enquanto a Cazia trabalha.</li>
+      </ul>
+    </section>
+    <button id="btn-back" class="secondary wide" type="button">Voltar</button>
+  </main>
+
+  <script type="module" src="sidepanel.js"></script>
+</body>
+</html>

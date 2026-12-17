@@ -1,5 +1,14 @@
 # Histórico de versões
 
+## 6.5.0 — Extensão da Cazia para o Edge
+
+- **Extensão para o Edge/Chrome** (pasta `extension/edge`, também em Configurações → Minha conta → “Baixar a extensão”): painel lateral que conversa com a Cazia enquanto você usa outros sites, sem trocar de página.
+- **Controle do navegador:** navegar, clicar, digitar, escolher opções, preencher formulários, ler tabelas, painéis e relatórios, e tarefas de várias etapas.
+- **Abas:** listar, abrir, trocar e fechar abas.
+- **Sites autenticados:** a Cazia age nas páginas em que você já está conectado, só nos sites que você liberar (sempre ou só naquela conversa).
+- **Download e upload** sempre pedem a sua autorização; senhas, cartões e códigos nunca são digitados pela Cazia; em “Perguntar”, enviar, comprar e apagar também pedem confirmação.
+- **Servidor:** `POST /api/browser/step` (um passo do agente, com modelos de reserva), `GET /api/browser/models` e `GET /api/browser/extension.zip`. Exige o modo Agente liberado; contas do ChatGPT ainda não servem para o navegador (sem chamada de ferramentas).
+
 ## 6.4.1 — Padrões de ordem e reserva, e download de arquivos
 
 - **Ordem e reservas padrão:** “Minha ordem” e os modelos de reserva também têm padrão do administrador (em Padrões dos usuários), usado por quem não montou a própria lista.

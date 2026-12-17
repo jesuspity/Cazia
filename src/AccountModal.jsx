@@ -1,8 +1,8 @@
 // Configurações → Minha conta: foto de perfil e troca de senha.
 import React, { useRef, useState } from 'react';
-import { ArrowLeftRight, Camera, KeyRound, LoaderCircle, LogOut, Mail, Save, Trash2, UserPlus } from 'lucide-react';
+import { ArrowLeftRight, Camera, Download, KeyRound, LoaderCircle, LogOut, Mail, Save, Trash2, UserPlus } from 'lucide-react';
 import { Avatar } from './common.jsx';
-import { api, setToken, rememberAccount } from './api.js';
+import { api, setToken, rememberAccount, fileUrl } from './api.js';
 
 const AVATAR_SIZE = 320;
 
@@ -145,6 +145,22 @@ export function AccountPanel({ user, notify, onUser, accounts = [], onSwitchAcco
         </div>
         {others.length > 0 && <small className="muted">Ao sair desta conta, você passa para {others[0].name}.</small>}
       </section>
+
+      {user.agent && (
+        <section className="settings-section">
+          <h3><Download size={15} /> Extensão para o Edge</h3>
+          <p className="muted">A Cazia ao lado de qualquer site: ela navega, preenche formulários, lê tabelas, baixa e envia arquivos e organiza abas, sempre com a sua autorização.</p>
+          <ol className="muted small-list">
+            <li>Baixe o arquivo e extraia a pasta <code>cazia-edge</code>.</li>
+            <li>No Edge, abra <code>edge://extensions</code> e ligue o “Modo do desenvolvedor”.</li>
+            <li>Clique em “Carregar sem pacote” e escolha a pasta extraída.</li>
+            <li>Clique no ícone da Cazia, informe o endereço desta Cazia e entre com o seu usuário.</li>
+          </ol>
+          <div className="modal-actions account-actions">
+            <a className="secondary-button" href={fileUrl('/browser/extension.zip')} download="cazia-edge.zip"><Download size={13} /> Baixar a extensão</a>
+          </div>
+        </section>
+      )}
 
       <section className="settings-section">
         <h3><KeyRound size={15} /> Trocar senha</h3>

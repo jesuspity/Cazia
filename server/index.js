@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import crypto from 'node:crypto';
 import { ROOT, UPLOADS_DIR, listChats, listTags, getChat, saveChat, createChat, deleteChat, newId, uploadPath, saveUpload } from './lib/storage.js';
 import { getSettings, saveSettings, publicSettings, resolveKey, PROVIDER_PRESETS } from './lib/settings.js';
-import { listAllModels, listProviderModels, clearModelCache, streamChat, isLocalProvider } from './lib/providers.js';
+import { listAllModels, listProviderModels, clearModelCache, streamChat, streamChatWithTools, isLocalProvider } from './lib/providers.js';
 import { quotaFor } from './lib/quota.js';
 import { withIntel, autoModels, rankModels, getAutoConfig, setAutoConfig, intelStatus, refreshIntel, STRATEGIES, describeModel, subscriptionCost } from './lib/intelligence.js';
 import { normalizeEffort } from './lib/effort.js';
@@ -22,6 +22,7 @@ import { healthMap, recordHealth, startTest, testJob } from './lib/health.js';
 import { withRecovery, errorHint, failureKind } from './lib/recovery.js';
 import { cleanBackups, effectiveBackups, backupChain } from './lib/backups.js';
 import { normalizeUserDefaults } from './lib/userDefaults.js';
+import { BROWSER_TOOLS, BROWSER_PROMPT, sanitizeBrowserMessages } from './lib/browserAgent.js';
 import { logError, readErrors, summarizeErrors, clearErrors, ERROR_LOG } from './lib/errorlog.js';
 import { synthesize, ttsConfig, voiceCatalog } from './lib/tts.js';
 import { findChrome, htmlToPdf } from './lib/pdf.js';
@@ -66,7 +67,9 @@ app.disable('x-powered-by');
 const BUILTIN_ORIGINS = [
   'https://jesuspity.github.io',
   `http://127.0.0.1:${PORT}`, `http://localhost:${PORT}`,
-  'http://127.0.0.1:5173', 'http://localhost:5173'
+  'http://127.0.0.1:5173', 'http://localhost:5173',
+  // Extensão do Edge/Chrome (ID fixo pela chave do manifesto).
+  'chrome-extension://nknhfcjglkgfefkkjcfldefcmdnegmgk'
 ];
 function allowedOrigins() {
   const extra = [...(getSettings().allowedOrigins || []), ...String(process.env.CASA_ALLOWED_ORIGINS || '').split(',')];
@@ -2006,6 +2009,104 @@ app.get('/api/notebooks/:id/outputs/:oid/audio/:file', nbRoute((req, res) => {
   if (!file) return res.status(404).json({ error: 'Áudio não encontrado.' });
   if (req.query.download === '1') res.setHeader('Content-Disposition', `attachment; filename="resumo-em-audio${path.extname(file)}"`);
   res.sendFile(file);
+}));
+
+// ---------- Extensão do navegador (Edge/Chrome) ----------
+// A extensão controla as abas; o servidor só conversa com o modelo e devolve as chamadas de ferramenta.
+const browserAllowed = (user, providerID) => {
+  try { return canUse(user, providerID) && findProvider(providerID).type !== 'chatgpt'; } catch { return false; }
+};
+app.get('/api/browser/models', wrap(async (req, res) => {
+  if (!req.user.agent) return res.status(403).json({ error: 'Seu usuário não tem o modo Agente liberado (peça ao administrador em Configurações → Usuários).' });
+  const all = await listAllModels({});
+  const usable = withIntel(all.models.filter(m => browserAllowed(req.user, m.providerID)), all.providers, getSettings());
+  const models = rankModels(usable, getAutoConfig(req.user.username).strategy, { order: getAutoConfig(req.user.username).order, health: healthMap(), quota: recentQuota() });
+  res.json({ models: models.map(m => ({ key: m.key, name: m.name, providerName: m.providerName, vision: Boolean(m.vision), index: m.intel?.index ?? null })), defaultModel: models[0]?.key || '' });
+}));
+app.post('/api/browser/step', wrap(async (req, res) => {
+  if (!req.user.agent) return res.status(403).json({ error: 'Seu usuário não tem o modo Agente liberado (peça ao administrador em Configurações → Usuários).' });
+  const messages = sanitizeBrowserMessages(req.body?.messages);
+  if (!messages.length) return res.status(400).json({ error: 'Nada para responder.' });
+  // Modelo pedido e, se falhar antes de responder, as reservas (modelos com ferramentas, sem a conta do ChatGPT).
+  const { providerID: wantedProvider, modelID: wantedModel } = parseModelKey(req.body?.model);
+  let keys = [];
+  if (wantedProvider && wantedModel && wantedProvider !== 'auto') keys = backupChain(`${wantedProvider}::${wantedModel}`, backupInfo(req.user).effective.keys, k => browserAllowed(req.user, parseModelKey(k).providerID));
+  if (!keys.length || !browserAllowed(req.user, wantedProvider)) {
+    const all = await listAllModels({});
+    const usable = withIntel(all.models.filter(m => browserAllowed(req.user, m.providerID)), all.providers, getSettings());
+    const config = getAutoConfig(req.user.username);
+    const ranked = rankModels(usable, config.strategy, { order: config.order, health: healthMap(), quota: recentQuota() }).slice(0, 6).map(m => m.key);
+    if (wantedProvider && wantedProvider !== 'auto' && browserAllowed(req.user, wantedProvider)) keys = backupChain(`${wantedProvider}::${wantedModel}`, ranked);
+    else keys = ranked;
+  }
+  if (!keys.length) return res.status(400).json({ error: 'Nenhum modelo com ferramentas disponível. A conta do ChatGPT ainda não funciona no navegador: escolha Groq, Gemini, OpenRouter ou outro provedor.' });
+  res.setHeader('Content-Type', 'text/event-stream; charset=utf-8');
+  res.setHeader('Cache-Control', 'no-cache, no-transform');
+  res.flushHeaders?.();
+  const send = payload => { if (!res.writableEnded) res.write(`data: ${JSON.stringify(payload)}\n\n`); };
+  const controller = new AbortController();
+  res.on('close', () => { if (!res.writableFinished) controller.abort(); });
+  const settings = getSettings();
+  const system = [settings.systemPrompt?.trim(), BROWSER_PROMPT].filter(Boolean).join('\n\n');
+  const effort = normalizeEffort(req.body?.effort);
+  let lastError = null;
+  for (let i = 0; i < keys.length; i += 1) {
+    const { providerID, modelID } = parseModelKey(keys[i]);
+    let provider;
+    try { provider = findProvider(providerID); checkLimit(req.user, provider); } catch (error) { lastError = error; if (error.limit) break; continue; }
+    let produced = false;
+    let usage = null;
+    try {
+      const result = await streamChatWithTools({
+        provider, model: modelID, messages: [{ role: 'system', content: system }, ...messages], tools: BROWSER_TOOLS, signal: controller.signal, effort,
+        onEvent: event => {
+          if (event.type === 'text' || event.type === 'reasoning') { produced = true; send({ type: event.type, delta: event.delta }); }
+          if (event.type === 'usage') usage = event.usage;
+        }
+      });
+      const tokens = Number(usage?.total_tokens) || (Number(usage?.prompt_tokens) || 0) + (Number(usage?.completion_tokens) || 0) || Math.ceil(JSON.stringify(messages).length / 4);
+      try { recordUse(req.user, provider, { messages: req.body?.first ? 1 : 0, tokens }); } catch { /* informativo */ }
+      try { recordHealth(`${providerID}::${modelID}`, ''); } catch { /* informativo */ }
+      send({
+        type: 'done', model: modelID, providerName: provider.name, switched: i > 0, finishReason: result.finishReason,
+        message: {
+          role: 'assistant', content: result.text || '',
+          ...(result.toolCalls.length ? { tool_calls: result.toolCalls.map(c => ({ id: c.id, type: 'function', function: { name: c.name, arguments: c.arguments || '{}' }, ...(c.extra_content ? { extra_content: c.extra_content } : {}) })) } : {}),
+          ...(result.reasoningContent ? { reasoning_content: result.reasoningContent } : {})
+        }
+      });
+      return res.end();
+    } catch (error) {
+      lastError = error;
+      if (controller.signal.aborted) return res.end();
+      try { recordHealth(`${providerID}::${modelID}`, error.message || 'falhou'); } catch { /* informativo */ }
+      logError({ kind: 'modelo', user: req.user.username, message: error.message, hint: errorHint(error.message), category: failureKind(error.message), provider: provider.name, model: modelID, mode: 'navegador' });
+      if (produced) break;
+      if (i + 1 < keys.length) send({ type: 'status', status: `${modelID} não respondeu; tentando ${parseModelKey(keys[i + 1]).modelID}…` });
+    }
+  }
+  send({ type: 'error', error: lastError?.message || 'Não consegui obter resposta do modelo.', hint: errorHint(lastError?.message) || '' });
+  res.end();
+}));
+
+// Baixar a extensão (zip da pasta extension/edge) para instalar no Edge em modo desenvolvedor.
+app.get('/api/browser/extension.zip', wrap(async (_req, res) => {
+  const dir = path.join(ROOT, 'extension', 'edge');
+  if (!fs.existsSync(dir)) return res.status(404).json({ error: 'A pasta da extensão não está nesta instalação.' });
+  const { default: JSZip } = await import('jszip');
+  const zip = new JSZip();
+  const add = (folder, rel = '') => {
+    for (const entry of fs.readdirSync(folder, { withFileTypes: true })) {
+      if (entry.name.startsWith('.')) continue;
+      const full = path.join(folder, entry.name);
+      if (entry.isDirectory()) add(full, `${rel}${entry.name}/`);
+      else zip.file(`cazia-edge/${rel}${entry.name}`, fs.readFileSync(full));
+    }
+  };
+  add(dir);
+  res.setHeader('Content-Type', 'application/zip');
+  res.setHeader('Content-Disposition', "attachment; filename*=UTF-8''cazia-edge.zip");
+  res.send(await zip.generateAsync({ type: 'nodebuffer', compression: 'DEFLATE' }));
 }));
 
 app.use('/api', (_req, res) => res.status(404).json({ error: 'Rota não encontrada.' }));

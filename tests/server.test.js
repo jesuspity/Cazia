@@ -25,6 +25,11 @@ const fake = http.createServer((req, res) => {
     if (req.url.endsWith('/models')) return res.end(JSON.stringify({ data: [{ id: 'fake-1' }, { id: 'fake-2' }] }));
     calls += 1;
     const payload = JSON.parse(body || '{}');
+    if (payload.tools?.length) {
+      const lastTool = payload.messages.filter(m => m.role === 'tool').at(-1);
+      if (lastTool) return res.end(JSON.stringify({ model: payload.model, choices: [{ message: { content: `Feito: ${lastTool.content}` }, finish_reason: 'stop' }] }));
+      return res.end(JSON.stringify({ model: payload.model, choices: [{ message: { content: 'Vou abrir.', tool_calls: [{ id: 'call_1', type: 'function', function: { name: 'tabs_list', arguments: '{}' } }] }, finish_reason: 'tool_calls' }] }));
+    }
     if (payload.model === 'fake-bad') { res.statusCode = 429; return res.end(JSON.stringify({ error: { message: 'Rate limit exceeded: free-models-per-day' } })); }
     if (payload.model === 'fake-empty') return res.end(JSON.stringify({ model: payload.model, choices: [{ message: { content: '' } }] }));
     const system = payload.messages.find(m => m.role === 'system')?.content || '';
@@ -299,6 +304,28 @@ test('minha conta: o usuário muda nome e e-mail, e o e-mail não pode repetir',
   assert.equal((await bia('PUT', '/me/profile', { email: 'ana@exemplo.com' })).status, 409);
   assert.equal((await bia('PUT', '/me/profile', { email: 'isto-nao-e-email' })).status, 400);
   assert.equal((await ana('GET', '/auth/me')).body.user.email, 'ana@exemplo.com');
+});
+
+test('extensão do navegador: lista modelos, devolve chamadas de ferramenta e baixa o zip', async () => {
+  assert.equal((await ana('GET', '/browser/models')).status, 403);
+  const models = (await admin('GET', '/browser/models')).body;
+  assert.ok(models.models.some(m => m.key === 'fake::fake-1'));
+  const post = async (messages, extra = {}) => {
+    const r = await fetch(`${API}/browser/step`, { method: 'POST', headers: { Authorization: `Bearer ${tokens.admin}`, 'Content-Type': 'application/json' }, body: JSON.stringify({ messages, model: 'fake::fake-1', ...extra }) });
+    const text = await r.text();
+    return text.split('\n\n').map(b => b.split('\n').find(l => l.startsWith('data:'))).filter(Boolean).map(l => JSON.parse(l.slice(5)));
+  };
+  const first = (await post([{ role: 'user', content: 'liste as abas' }])).find(e => e.type === 'done');
+  assert.equal(first.message.tool_calls[0].function.name, 'tabs_list');
+  const second = (await post([{ role: 'user', content: 'liste as abas' }, first.message, { role: 'tool', tool_call_id: 'call_1', content: '[]' }])).find(e => e.type === 'done');
+  assert.match(second.message.content, /Feito: \[\]/);
+  // Resposta de ferramenta sem a chamada correspondente é descartada em vez de quebrar o provedor.
+  const orphan = await post([{ role: 'tool', tool_call_id: 'x', content: 'solta' }, { role: 'user', content: 'oi' }]);
+  assert.ok(orphan.some(e => e.type === 'done'));
+  const zip = await fetch(`${API}/browser/extension.zip`, { headers: { Authorization: `Bearer ${tokens.admin}` } });
+  assert.equal(zip.status, 200);
+  assert.equal(zip.headers.get('content-type'), 'application/zip');
+  assert.equal((await fetch(`${API}/browser/extension.zip`)).status, 401);
 });
 
 test('só administradores gerenciam usuários; o admin cria e a pessoa entra', async () => {

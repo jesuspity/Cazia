@@ -1,0 +1,48 @@
+{
+  "manifest_version": 3,
+  "name": "Cazia",
+  "short_name": "Cazia",
+  "version": "1.0.0",
+  "description": "A Cazia no seu navegador: conversa ao lado de qualquer site e controla abas, formulários e downloads com a sua autorização.",
+  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEArQJBaiapB9uqx/484vomMmXkLV3HdnTJj95zOw38QpkOt5gnkSzUW6I12QnJaGKqL8Wfd0q0+eluJTYv4xPVSKwz/lWcWlO+3ym5d1zTdMPAUAJyOc4Mu3iFJbsFGmO2jxZKgd73xC8NOdjGkr+RpMO1CYnTFluv+O94U2Hxkvb7M9qVhY0XMh1eNcyxQqzLSUcF86AeB1dKd8U+1Z4rcT/NnjIh2mptJa9r033mK8yAwYjVwY1CZ5rXoKZvluOJZ9NK0osBjNvwstUDY8FZxNfwj0XW0hAGsqGsDsvRGIwVVQOK6ytDL46pshmB74td8cL9jZUrRdR6lJAu/h4z7QIDAQAB",
+  "minimum_chrome_version": "116",
+  "icons": {
+    "16": "icons/icon-16.png",
+    "32": "icons/icon-32.png",
+    "48": "icons/icon-48.png",
+    "128": "icons/icon-128.png"
+  },
+  "action": {
+    "default_title": "Abrir a Cazia",
+    "default_icon": {
+      "16": "icons/icon-16.png",
+      "32": "icons/icon-32.png"
+    }
+  },
+  "side_panel": {
+    "default_path": "sidepanel.html"
+  },
+  "background": {
+    "service_worker": "background.js"
+  },
+  "permissions": [
+    "sidePanel",
+    "storage",
+    "tabs",
+    "scripting",
+    "downloads",
+    "contextMenus"
+  ],
+  "host_permissions": [
+    "<all_urls>"
+  ],
+  "commands": {
+    "_execute_action": {
+      "suggested_key": {
+        "default": "Ctrl+Shift+Y",
+        "mac": "Command+Shift+Y"
+      },
+      "description": "Abrir a Cazia"
+    }
+  }
+}
