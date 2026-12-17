@@ -148,17 +148,19 @@ export function AccountPanel({ user, notify, onUser, accounts = [], onSwitchAcco
 
       {user.agent && (
         <section className="settings-section">
-          <h3><Download size={15} /> Extensão para o Edge</h3>
-          <p className="muted">A Cazia ao lado de qualquer site: ela navega, preenche formulários, lê tabelas, baixa e envia arquivos e organiza abas, sempre com a sua autorização.</p>
-          <ol className="muted small-list">
-            <li>Baixe o arquivo e extraia a pasta <code>cazia-edge</code>.</li>
-            <li>No Edge, abra <code>edge://extensions</code> e ligue o “Modo do desenvolvedor”.</li>
-            <li>Clique em “Carregar sem pacote” e escolha a pasta extraída.</li>
-            <li>Clique no ícone da Cazia, informe o endereço desta Cazia e entre com o seu usuário.</li>
-          </ol>
+          <h3><Download size={15} /> Extensão para o navegador</h3>
+          <p className="muted">A Cazia ao lado de qualquer site: ela navega, preenche formulários, lê tabelas, baixa e envia arquivos e organiza abas, sempre com a sua autorização. Escolha o seu navegador:</p>
           <div className="modal-actions account-actions">
-            <a className="secondary-button" href={fileUrl('/browser/extension.zip')} download="cazia-edge.zip"><Download size={13} /> Baixar a extensão</a>
+            {[['edge', 'Edge'], ['chrome', 'Chrome'], ['firefox', 'Firefox'], ['safari', 'Safari']].map(([id, label]) => (
+              <a key={id} className="secondary-button" href={fileUrl(`/browser/extension.zip?browser=${id}`)} download={`cazia-${id}.zip`}><Download size={13} /> {label}</a>
+            ))}
           </div>
+          <ol className="muted small-list">
+            <li><b>Edge / Chrome:</b> extraia o zip, abra <code>edge://extensions</code> (ou <code>chrome://extensions</code>), ligue o “Modo do desenvolvedor” e use “Carregar sem pacote”.</li>
+            <li><b>Firefox:</b> abra <code>about:debugging#/runtime/this-firefox</code> e use “Carregar extensão temporária” no arquivo <code>manifest.json</code> (temporária; some ao fechar o Firefox).</li>
+            <li><b>Safari:</b> precisa do Xcode no Mac; as instruções estão no arquivo <code>LEIA-ME.txt</code> do zip.</li>
+            <li>Depois, clique no ícone da Cazia, informe o endereço desta Cazia e entre com o seu usuário.</li>
+          </ol>
         </section>
       )}
 

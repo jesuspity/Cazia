@@ -208,6 +208,16 @@ export async function runTool(name, args = {}, ctx) {
       const parsed = checkUrl(args.url);
       const filename = args.filename ? String(args.filename).replace(/[\\/:*?"<>|]+/g, '_').slice(0, 120) : '';
       if (!(await ctx.confirm({ title: 'Baixar arquivo', detail: `${filename || parsed.pathname.split('/').pop() || parsed.host}\nde ${parsed.href.slice(0, 160)}`, always: true }))) return 'A pessoa não autorizou o download.';
+      if (!chrome.downloads) {
+        // Safari não tem a API de downloads: baixa pelo próprio painel.
+        const response = await fetch(parsed.href);
+        if (!response.ok) return `O download falhou (HTTP ${response.status}).`;
+        const link = document.createElement('a');
+        link.href = URL.createObjectURL(await response.blob());
+        link.download = filename || parsed.pathname.split('/').pop() || 'arquivo';
+        document.body.appendChild(link); link.click(); link.remove();
+        return `Download iniciado: ${link.download}.`;
+      }
       const id = await chrome.downloads.download({ url: parsed.href, ...(filename ? { filename } : {}), saveAs: false });
       for (let i = 0; i < 40; i += 1) {
         const [item] = await chrome.downloads.search({ id });

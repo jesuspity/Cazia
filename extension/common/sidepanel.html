@@ -11,6 +11,9 @@
     <img src="icons/icon-32.png" alt="" width="22" height="22">
     <strong>Cazia</strong>
     <span class="grow"></span>
+    <button id="btn-collapse" class="icon-button" title="Recolher a Cazia" aria-label="Recolher a Cazia">
+      <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M15 3v18M8 9l3 3-3 3"/></svg>
+    </button>
     <button id="btn-new" class="icon-button" title="Nova conversa" aria-label="Nova conversa">
       <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>
     </button>
@@ -34,6 +37,15 @@
       <div id="login-error" class="error" hidden></div>
       <button class="primary" type="submit">Entrar</button>
     </form>
+  </main>
+
+  <!-- Permissão de acesso aos sites (Firefox e Safari pedem à parte) -->
+  <main id="view-perm" class="view" hidden>
+    <section class="card">
+      <h2>Permitir o acesso aos sites</h2>
+      <p class="muted">Para ler e agir nas páginas, o navegador precisa que você libere o acesso da Cazia aos sites. Mesmo assim, ela só age nos sites que você autorizar aqui, um a um.</p>
+      <button id="btn-perm" class="primary" type="button">Permitir o acesso</button>
+    </section>
   </main>
 
   <!-- Conversa -->

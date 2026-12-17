@@ -325,6 +325,10 @@ test('extensão do navegador: lista modelos, devolve chamadas de ferramenta e ba
   const zip = await fetch(`${API}/browser/extension.zip`, { headers: { Authorization: `Bearer ${tokens.admin}` } });
   assert.equal(zip.status, 200);
   assert.equal(zip.headers.get('content-type'), 'application/zip');
+  for (const b of ['chrome', 'firefox', 'safari']) assert.equal((await fetch(`${API}/browser/extension.zip?browser=${b}`, { headers: { Authorization: `Bearer ${tokens.admin}` } })).status, 200);
+  assert.equal((await fetch(`${API}/browser/extension.zip?browser=opera`, { headers: { Authorization: `Bearer ${tokens.admin}` } })).status, 400);
+  const fx = await fetch(`${API}/status`, { headers: { Authorization: `Bearer ${tokens.admin}`, Origin: 'moz-extension://1234-abcd' } });
+  assert.equal(fx.status, 200);
   assert.equal((await fetch(`${API}/browser/extension.zip`)).status, 401);
 });
 

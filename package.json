@@ -1,6 +1,6 @@
 {
   "name": "cazia",
-  "version": "6.5.4",
+  "version": "6.6.0",
   "private": true,
   "description": "Cazia — chatbot local com vários provedores de IA (FreeLLM API, OpenRouter, Groq, Google AI Studio, Ollama e outros)",
   "type": "module",
@@ -17,7 +17,9 @@
     "check": "node --check server/index.js",
     "site:endereco": "node scripts/site-endereco.js",
     "setup:python": "sh scripts/setup-python.sh",
-    "test": "node --test tests/*.test.js"
+    "test": "node --test tests/*.test.js",
+    "extension": "node scripts/build-extension.mjs",
+    "extension:safari": "node scripts/build-extension.mjs && xcrun safari-web-extension-converter --app-name Cazia --project-location extension/safari-xcode --no-prompt extension/dist/safari"
   },
   "dependencies": {
     "@napi-rs/canvas": "^1.2.1",

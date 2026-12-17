@@ -8,3 +8,5 @@ apis.json
 backup-v*/
 users.json
 *.traineddata
+extension/dist/
+extension/safari-xcode/

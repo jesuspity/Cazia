@@ -3,7 +3,7 @@ import { getConfig, setConfig, normalizeServer, login, logout, listModels, step,
 import { runTool } from './tools.js';
 
 const $ = id => document.getElementById(id);
-const views = { login: $('view-login'), chat: $('view-chat'), settings: $('view-settings') };
+const views = { login: $('view-login'), chat: $('view-chat'), settings: $('view-settings'), perm: $('view-perm') };
 
 const state = {
   config: null, models: [], messages: [], running: false, abort: null, windowId: null,
@@ -201,6 +201,7 @@ async function send(text) {
   $('input').value = '';
   setRunning(true);
   state.abort = new AbortController();
+  await refreshTarget();
   const [tab] = await chrome.tabs.query({ active: true, windowId: state.windowId });
   ctx.workTabId = tab?.id ?? null;
   try {
@@ -242,6 +243,7 @@ function renderChips() {
 async function updateSiteBar() {
   const bar = $('site');
   try {
+    if (state.standalone) await refreshTarget();
     const [tab] = await chrome.tabs.query({ active: true, windowId: state.windowId });
     if (!tab?.url || !/^https?:/.test(tab.url)) { bar.hidden = true; return; }
     const url = new URL(tab.url);
@@ -313,8 +315,8 @@ function updateVision() {
 async function boot() {
   state.config = await getConfig();
   applyTheme(state.config.theme);
-  const win = await chrome.windows.getCurrent();
-  state.windowId = win.id;
+  await refreshTarget();
+  if (!(await hasSiteAccess())) { show('perm'); return; }
   renderMode();
   if (!state.config.token) { show('login'); fillLogin(); return; }
   show('chat');
@@ -333,7 +335,33 @@ async function consumePending() {
   await chrome.storage.session.remove('pendingPrompt');
 }
 
+// ---------- Janela alvo e permissões (Edge, Chrome, Firefox e Safari) ----------
+/** Janela do navegador onde estão os sites. Se o painel é uma janela própria (Safari), é a última janela normal usada. */
+async function refreshTarget() {
+  const own = await chrome.windows.getCurrent();
+  state.standalone = own.type === 'popup' || own.type === 'panel';
+  if (!state.standalone) { state.windowId = own.id; return; }
+  const normal = await chrome.windows.getAll({ windowTypes: ['normal'] });
+  state.windowId = (normal.find(w => w.focused) || normal.at(-1) || own).id;
+}
+async function hasSiteAccess() {
+  try { return await chrome.permissions.contains({ origins: ['<all_urls>'] }); } catch { return true; }
+}
+async function closePanel() {
+  try {
+    if (chrome.sidePanel?.close) { await chrome.sidePanel.close({ windowId: state.windowId }); return; }
+    if (globalThis.browser?.sidebarAction?.close) { await browser.sidebarAction.close(); return; }
+  } catch { /* cai no window.close */ }
+  window.close();
+}
+
 // ---------- Eventos ----------
+$('btn-collapse').addEventListener('click', closePanel);
+$('btn-perm').addEventListener('click', async () => {
+  let ok = false;
+  try { ok = await chrome.permissions.request({ origins: ['<all_urls>'] }); } catch { /* ignora */ }
+  if (ok) await boot(); else { $('btn-perm').textContent = 'Sem a permissão a Cazia não lê as páginas. Tentar de novo'; }
+});
 $('login-form').addEventListener('submit', async event => {
   event.preventDefault();
   const error = $('login-error');
@@ -399,13 +427,44 @@ $('btn-theme').addEventListener('click', async () => {
   await setConfig({ theme: next });
 });
 
+// Sem reconhecimento de voz no navegador (Firefox): grava e transcreve no servidor da Cazia (Whisper da Groq).
+let recorder = null;
+async function serverDictation() {
+  if (recorder) { recorder.stop(); return; }
+  let stream;
+  try { stream = await navigator.mediaDevices.getUserMedia({ audio: true }); } catch { notice('O microfone não foi liberado para a Cazia.'); chrome.tabs.create({ url: chrome.runtime.getURL('mic.html') }); return; }
+  const chunks = [];
+  recorder = new MediaRecorder(stream);
+  recorder.ondataavailable = e => { if (e.data.size) chunks.push(e.data); };
+  $('btn-mic').classList.add('on');
+  recorder.onstop = async () => {
+    stream.getTracks().forEach(t => t.stop());
+    $('btn-mic').classList.remove('on');
+    const type = recorder.mimeType || 'audio/webm';
+    recorder = null;
+    const form = new FormData();
+    form.append('audio', new Blob(chunks, { type }), 'ditado');
+    form.append('lang', 'pt');
+    try {
+      const response = await fetch(`${state.config.server}/api/transcribe`, { method: 'POST', headers: { Authorization: `Bearer ${state.config.token}` }, body: form });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(data.error || `Erro ${response.status}`);
+      const input = $('input');
+      input.value = `${input.value ? `${input.value.trimEnd()} ` : ''}${data.text}`;
+      input.focus();
+    } catch (error) { notice(`Ditado: ${error.message}`); }
+  };
+  recorder.start();
+  notice('Gravando… clique no microfone de novo para parar.');
+}
+
 // Ditado por voz (reconhecimento do navegador, em português).
 let recognition = null;
 function stopDictation() { try { recognition?.stop(); } catch { /* já parou */ } }
 $('btn-mic').addEventListener('click', () => {
   if (recognition) { stopDictation(); return; }
   const Recognizer = window.SpeechRecognition || window.webkitSpeechRecognition;
-  if (!Recognizer) { notice('Este navegador não tem ditado por voz.'); return; }
+  if (!Recognizer) { serverDictation(); return; }
   const input = $('input');
   const base = input.value ? `${input.value.trimEnd()} ` : '';
   recognition = new Recognizer();

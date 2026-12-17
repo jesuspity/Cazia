@@ -22,6 +22,7 @@ import { healthMap, recordHealth, startTest, testJob } from './lib/health.js';
 import { withRecovery, errorHint, failureKind } from './lib/recovery.js';
 import { cleanBackups, effectiveBackups, backupChain } from './lib/backups.js';
 import { normalizeUserDefaults } from './lib/userDefaults.js';
+import { BROWSERS, EXTENSION_DIR, buildFiles, isBrowser } from './lib/extensionBuild.js';
 import { BROWSER_TOOLS, BROWSER_PROMPT, sanitizeBrowserMessages, textToolsPrompt, flattenForText, parseTextToolCalls } from './lib/browserAgent.js';
 import { logError, readErrors, summarizeErrors, clearErrors, ERROR_LOG } from './lib/errorlog.js';
 import { synthesize, ttsConfig, voiceCatalog } from './lib/tts.js';
@@ -104,7 +105,9 @@ app.use((req, res, next) => {
   if (origin) {
     let sameOrigin = false;
     try { sameOrigin = new URL(origin).host === host; } catch { /* origem inválida */ }
-    if (!sameOrigin && !allowedOrigins().has(origin)) return res.status(403).json({ error: `Origem não autorizada: ${origin}. Adicione-a em Configurações → Geral.` });
+    // Extensões do Firefox e do Safari têm um endereço interno que muda a cada instalação; o acesso continua exigindo o token de login.
+    const fromExtension = /^(moz-extension|safari-web-extension):\/\//.test(origin);
+    if (!sameOrigin && !fromExtension && !allowedOrigins().has(origin)) return res.status(403).json({ error: `Origem não autorizada: ${origin}. Adicione-a em Configurações → Geral.` });
     res.setHeader('Access-Control-Allow-Origin', origin);
     res.setHeader('Vary', 'Origin');
     res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PUT, PATCH, DELETE, OPTIONS');
@@ -2108,23 +2111,16 @@ app.post('/api/browser/step', wrap(async (req, res) => {
   res.end();
 }));
 
-// Baixar a extensão (zip da pasta extension/edge) para instalar no Edge em modo desenvolvedor.
-app.get('/api/browser/extension.zip', wrap(async (_req, res) => {
-  const dir = path.join(ROOT, 'extension', 'edge');
-  if (!fs.existsSync(dir)) return res.status(404).json({ error: 'A pasta da extensão não está nesta instalação.' });
+// Baixar a extensão (zip pronto para o navegador escolhido: edge, chrome, firefox ou safari).
+app.get('/api/browser/extension.zip', wrap(async (req, res) => {
+  const browser = String(req.query.browser || 'edge').toLowerCase();
+  if (!isBrowser(browser)) return res.status(400).json({ error: 'Navegador desconhecido. Use edge, chrome, firefox ou safari.' });
+  if (!fs.existsSync(EXTENSION_DIR)) return res.status(404).json({ error: 'A pasta da extensão não está nesta instalação.' });
   const { default: JSZip } = await import('jszip');
   const zip = new JSZip();
-  const add = (folder, rel = '') => {
-    for (const entry of fs.readdirSync(folder, { withFileTypes: true })) {
-      if (entry.name.startsWith('.')) continue;
-      const full = path.join(folder, entry.name);
-      if (entry.isDirectory()) add(full, `${rel}${entry.name}/`);
-      else zip.file(`cazia-edge/${rel}${entry.name}`, fs.readFileSync(full));
-    }
-  };
-  add(dir);
+  for (const [rel, data] of buildFiles(browser)) zip.file(`${BROWSERS[browser].folder}/${rel}`, data);
   res.setHeader('Content-Type', 'application/zip');
-  res.setHeader('Content-Disposition', "attachment; filename*=UTF-8''cazia-edge.zip");
+  res.setHeader('Content-Disposition', `attachment; filename*=UTF-8''${BROWSERS[browser].folder}.zip`);
   res.send(await zip.generateAsync({ type: 'nodebuffer', compression: 'DEFLATE' }));
 }));
 

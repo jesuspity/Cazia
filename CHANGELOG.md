@@ -1,5 +1,14 @@
 # Histórico de versões
 
+## 6.6.0 — Extensão também para Chrome, Firefox e Safari
+
+- **Quatro navegadores, uma base:** Edge, Chrome, Firefox e Safari usam o mesmo código (`extension/common`); só o manifesto muda (`server/lib/extensionBuild.js`). `npm run extension` gera as pastas em `extension/dist/`; `npm run extension:safari` gera o projeto do Xcode.
+- **Baixar por navegador:** Configurações → Minha conta tem um botão para cada um (`GET /api/browser/extension.zip?browser=edge|chrome|firefox|safari`).
+- **Firefox:** barra lateral; pede a permissão de acesso aos sites; ditado de voz pelo servidor (Whisper da Groq), já que o Firefox não tem reconhecimento de voz.
+- **Safari:** abre numa janela própria (não há painel lateral) e baixa arquivos pelo painel (sem API de downloads). O projeto convertido compila no Xcode.
+- **Botão Recolher** (ícone de painel) no topo do painel da Cazia. A barra superior “Cazia ×” é do próprio navegador e não pode ser removida por extensões.
+- O servidor aceita as origens `moz-extension://` e `safari-web-extension://` (o acesso continua exigindo o login).
+
 ## 6.5.4 — Extensão do Edge com a cara da Cazia, mouse visível e interruptores
 
 - **Visual igual ao programa:** mesmas cores e caixa de mensagem, com temas **claro e escuro** (botão no topo; o claro é o padrão).
