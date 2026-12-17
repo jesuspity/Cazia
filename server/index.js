@@ -43,6 +43,7 @@ import { login, logout, authenticate, tokenFrom, loadUsers, USERS_FILE, listUser
 import { listProjects, getProject, createProject, updateProject, deleteProject, addProjectFiles, removeProjectFile, getPrefs, setPrefs, listMemories, addMemory, updateMemory, deleteMemory, buildUserContext } from './lib/projects.js';
 import { startTunnel, stopTunnel, tunnelState } from './lib/tunnel.js';
 import { publishSiteAddress, FIXED_URL } from './lib/siteAddress.js';
+import { beginRun, activeRuns, checkUpdate, cachedCheck, applyUpdate, updateStatus, precheck, markBootOk, recentNotice, dismissNotice, isSupervised } from './lib/updater.js';
 
 const VERSION = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8')).version;
 const DIST = path.join(ROOT, 'dist');
@@ -1247,6 +1248,33 @@ const uploadFiles = (req, res, next) => upload.array('files', MAX_FILES)(req, re
   res.status(400).json({ error: message });
 });
 
+// ---------- Atualizar pelo botão (só administradores) ----------
+app.get('/api/update/check', requireAdmin, wrap(async (req, res) => {
+  const cachedOnly = req.query.cached === '1';
+  const info = cachedOnly ? cachedCheck() : await checkUpdate({ force: req.query.force === '1' });
+  res.json({ ...(info || { current: VERSION, supervised: isSupervised() }), active: activeRuns(), notice: recentNotice(), job: updateStatus() });
+}));
+app.get('/api/update/status', requireAdmin, (_req, res) => res.json({ ...updateStatus(), active: activeRuns(), version: VERSION }));
+app.post('/api/update/dismiss', requireAdmin, (_req, res) => { dismissNotice(); res.json({ ok: true }); });
+app.post('/api/update/apply', requireAdmin, wrap(async (req, res) => {
+  const wait = req.body?.wait === true;
+  const job = updateStatus();
+  if (job.phase === 'running' || job.phase === 'waiting') return res.status(409).json({ ok: false, code: 'running', message: 'Já há uma atualização em andamento.' });
+  const info = await checkUpdate({ force: true });
+  if (info.error) return res.status(502).json({ ok: false, code: 'network', message: info.error });
+  const pre = precheck({ branch: info.branch, dirty: info.dirty.map(file => ({ file })), behind: info.behind, active: activeRuns() });
+  if (!pre.ok && !(pre.code === 'busy' && wait)) return res.status(409).json(pre);
+  applyUpdate({
+    wait,
+    log: entry => logError({ ...entry, user: req.user.username }),
+    onRestart: () => { console.log('Reiniciando para concluir a atualização…'); process.exit(0); }
+  }).catch(error => logError({ kind: 'atualizacao', message: error.message, user: req.user.username }));
+  res.json({ ok: true, started: true, waiting: !pre.ok, supervised: isSupervised() });
+}));
+
+// Conta as respostas de IA em andamento (conversa, Agente e agendamentos, que usam esta rota):
+// a atualização não começa no meio de uma.
+app.post('/api/chats/:id/messages', (req, res, next) => { const done = beginRun(); res.on('close', done); res.on('finish', done); next(); });
 app.post('/api/chats/:id/messages', uploadFiles, wrap(async (req, res) => {
   const chat = ownChat(req);
   if (!chat) return res.status(404).json({ error: 'Conversa não encontrada.' });
@@ -1602,6 +1630,14 @@ app.listen(PORT, HOST, () => {
     startTunnel(PORT);
   }
   // Publica o endereço fixo no site só no programa de verdade (cópias de teste rodam com CASA_TUNNEL=0).
+  // A versão subiu bem: 20 s depois, conclui a atualização (se houver) e zera o contador de quedas.
+  setTimeout(() => markBootOk(logError), 20000);
+  // Verifica atualizações uma vez por dia (o aviso aparece só para administradores).
+  if (process.env.CAZIA_UPDATE_CHECK !== '0' && process.env.CASA_TUNNEL !== '0') {
+    const daily = () => checkUpdate({ force: true }).catch(() => {});
+    setTimeout(daily, 60000).unref();
+    setInterval(daily, 24 * 3600 * 1000).unref();
+  }
   if (FIXED_URL) { console.log(`Endereço fixo: ${FIXED_URL}`); if (process.env.CASA_TUNNEL !== '0') publishSiteAddress(FIXED_URL); }
   const enabled = getSettings().providers.filter(p => p.enabled).map(p => p.name);
   console.log(`Site: https://jesuspity.github.io/Cazia/ (conecta neste programa)`);

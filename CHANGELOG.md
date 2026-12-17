@@ -1,5 +1,13 @@
 # Histórico de versões
 
+## 5.16.0 — botão Atualizar, serviço com vigia e link temporário que não muda
+
+- **Atualizar pelo botão** (Configurações → Sobre → Atualizações, só administradores): verifica o GitHub, mostra as novidades e atualiza com um clique. Baixa a versão nova, instala as dependências se elas mudaram, compila, roda os testes e reinicia, com as etapas na tela; a página recarrega sozinha na versão nova. Verifica sozinho uma vez por dia; um ponto vermelho no ícone de Configurações avisa.
+  - **Volta sozinho para a versão anterior** se a instalação, a compilação ou os testes falharem, ou se a versão nova cair 3 vezes seguidas em menos de 2 minutos depois de reiniciar. O erro fica em Configurações → Erros (novo tipo “Atualizações”).
+  - **Não atualiza** com alterações locais nos arquivos do programa (mostra a lista), fora do branch main ou no meio de uma resposta de IA (opção “Esperar terminar e atualizar”).
+- **Serviço do macOS com vigia** (`zsh scripts/instalar-servico.sh`, uma vez): a Cazia sobe sozinha ao entrar na conta, volta se cair e reinicia sozinha depois de atualizar. Para tirar: `scripts/remover-servico.sh`.
+- **O link temporário (trycloudflare) não muda mais quando o programa reinicia**: o túnel roda separado e é reaproveitado. Se ele cair, abre outro em até 30 s e publica o novo endereço. Configurações → Geral mostra há quanto tempo o link está ativo.
+
 ## 5.15.0 — barra lateral organizada, tema claro novo, endereço fixo, modelos grátis como R$ 0 e quanto resta de cada modelo
 
 - **Barra lateral reorganizada**, como no ChatGPT e no Claude:

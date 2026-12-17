@@ -78,6 +78,7 @@ export default function App() {
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
+  const [updateInfo, setUpdateInfo] = useState(null);
   const [artifactsOpen, setArtifactsOpen] = useState(false);
   const [personalizeOpen, setPersonalizeOpen] = useState(false);
   const [helpOpen, setHelpOpen] = useState(false);
@@ -457,6 +458,21 @@ export default function App() {
     setTimeout(() => textareaRef.current?.focus(), 0);
   }
 
+  // Administrador: há atualização no GitHub? (ponto no ícone de Configurações) e aviso depois de atualizar.
+  useEffect(() => {
+    if (!user?.admin) { setUpdateInfo(null); return undefined; }
+    let alive = true;
+    api('/update/check').then(info => {
+      if (!alive) return;
+      setUpdateInfo(info);
+      if (info.notice) {
+        notify(info.notice.kind === 'rolledback' ? info.notice.message : `Atualizado de ${info.notice.from} para ${info.notice.to}.`);
+        api('/update/dismiss', { method: 'POST' }).catch(() => {});
+      }
+    }).catch(() => {});
+    return () => { alive = false; };
+  }, [user?.admin, user?.username, notify]);
+
   async function projectAction(kind, project) {
     if (kind !== 'pin') return;
     try {
@@ -794,7 +810,7 @@ export default function App() {
         onToggleTheme={() => setTheme(theme === 'dark' ? 'light' : 'dark')} status={status} enabledProviders={enabledProviders}
         chats={chats} tags={tags} projects={projects} view={view} onView={setView} query={query} onQuery={setQuery} activeId={activeId}
         onNewChat={newChat} onNewProjectChat={id => { newChat(id); setSidebarOpen?.(false); }} onOpenChat={openChat} onChatAction={chatAction} onNewProject={newProject} onEditProject={setProjectModal} onProjectAction={projectAction}
-        onOpenSearch={() => { setSearchOpen(true); setSidebarOpen(false); }} onOpenArtifacts={() => { setArtifactsOpen(true); setSidebarOpen(false); }} onOpenSchedules={() => openSettings('schedules')}
+        onOpenSearch={() => { setSearchOpen(true); setSidebarOpen(false); }} onOpenArtifacts={() => { setArtifactsOpen(true); setSidebarOpen(false); }} onOpenSchedules={() => openSettings('schedules')} updateAvailable={Boolean(updateInfo?.available)}
         onOpenSettings={openSettings} onOpenPersonalize={() => { setPersonalizeOpen(true); setSidebarOpen(false); }} onOpenAccount={() => openSettings('account')} onSignOut={signOut} collapsed={sidebarCollapsed} onToggleCollapse={toggleSidebar} onOpenHelp={() => { setHelpOpen(true); setSidebarOpen(false); }} onOpenLibrary={() => setLibraryOpen('assistants')} library={library} />
 
       {searchOpen && <SearchModal chats={chats} projects={projects} onOpenChat={openChat} onClose={() => setSearchOpen(false)} />}
@@ -902,7 +918,7 @@ export default function App() {
       {workspaceOpen && activeId && (
         <WorkspacePanel isAdmin={Boolean(user.admin)} chatId={activeId} version={filesVersion} refData={refData} onRefUpload={uploadRefFolder} onRefFiles={uploadRefFiles} onRefLocal={pickRefLocal} onRefClear={clearRefFolder} busy={sending && (mode === 'agent' || mode === 'work')} notify={notify} onClose={() => setWorkspaceOpen(false)} />
       )}
-      {settingsOpen && <SettingsModal initialTab={settingsTab} onUser={u => setUser(prev => ({ ...prev, ...u }))} onOpenPersonalize={() => setPersonalizeOpen(true)} status={status} models={status.models} user={user} notify={notify} onConnectorsChanged={refreshLibrary} onOpenChat={id => { setSettingsOpen(false); openChat(id); }} onClose={() => setSettingsOpen(false)} onSaved={() => refreshStatus(true)} />}
+      {settingsOpen && <SettingsModal initialTab={settingsTab} onUser={u => setUser(prev => ({ ...prev, ...u }))} onOpenPersonalize={() => setPersonalizeOpen(true)} status={status} models={status.models} user={user} notify={notify} onConnectorsChanged={refreshLibrary} onOpenChat={id => { setSettingsOpen(false); openChat(id); }} onClose={() => setSettingsOpen(false)} onSaved={() => refreshStatus(true)} onUpdateInfo={setUpdateInfo} />}
       {paletteOpen && (
         <Palette actions={paletteActions} projects={projects} models={status.models} chats={chats} onOpenChat={openChat}
           onOpenProject={openProject} onUseModel={m => { setSelectedModel(m.key); notify(`Modelo: ${m.name}`); }} onClose={() => setPaletteOpen(false)} />

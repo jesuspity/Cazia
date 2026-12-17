@@ -13,7 +13,7 @@ export default function Sidebar({
   open, onClose, version, user, theme, onToggleTheme, status, enabledProviders,
   chats, tags, projects, view, onView, query, onQuery, activeId,
   onNewChat, onNewProjectChat, onOpenChat, onChatAction, onNewProject, onEditProject, onProjectAction, onOpenSettings, onOpenPersonalize, onOpenAccount, onSignOut, onOpenLibrary, library,
-  onOpenSearch, onOpenArtifacts, onOpenSchedules,
+  onOpenSearch, onOpenArtifacts, onOpenSchedules, updateAvailable = false,
   collapsed = false, onToggleCollapse, onOpenHelp
 }) {
   const [userMenu, setUserMenu] = useState(false);
@@ -199,7 +199,7 @@ export default function Sidebar({
           <div className="user-bar">
             <button className="user-chip" onClick={() => setUserMenu(o => !o)} title="Sua conta" aria-haspopup="menu"><span className="avatar-wrap"><Avatar user={user} size={32} /><span className={`presence ${enabledProviders.length ? 'on' : 'off'}`} /></span></button>
           </div>
-          <button className="icon-button settings-gear" onClick={() => onOpenSettings()} title={`Configurações (${MOD} ,)`} aria-label="Configurações"><Settings2 size={18} /></button>
+          <button className={`icon-button settings-gear ${updateAvailable ? 'has-update' : ''}`} onClick={() => onOpenSettings(updateAvailable ? 'about' : undefined)} title={updateAvailable ? 'Há uma atualização disponível (Configurações → Sobre)' : `Configurações (${MOD} ,)`} aria-label={updateAvailable ? 'Configurações, atualização disponível' : 'Configurações'}><Settings2 size={18} /></button>
         </div>
       </aside>
     );
@@ -295,7 +295,7 @@ export default function Sidebar({
             <span className="avatar-wrap"><Avatar user={user} size={32} /><span className={`presence ${enabledProviders.length ? 'on' : 'off'}`} title={enabledProviders.length ? 'Provedores conectados' : 'Nenhum provedor ativo'} /></span>
             <span className="user-chip-text"><strong>{user.name}</strong><small>{user.username}{user.admin ? ' · admin' : ''}</small></span>
           </button>
-          <button className="icon-button settings-gear" onClick={() => onOpenSettings()} title={`Configurações (${MOD} ,)`} aria-label="Configurações"><Settings2 size={17} /></button>
+          <button className={`icon-button settings-gear ${updateAvailable ? 'has-update' : ''}`} onClick={() => onOpenSettings(updateAvailable ? 'about' : undefined)} title={updateAvailable ? 'Há uma atualização disponível (Configurações → Sobre)' : `Configurações (${MOD} ,)`} aria-label={updateAvailable ? 'Configurações, atualização disponível' : 'Configurações'}><Settings2 size={17} /></button>
         </div>
       </div>
     </aside>

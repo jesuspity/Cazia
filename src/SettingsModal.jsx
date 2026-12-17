@@ -4,6 +4,7 @@ import {
   BarChart3, CalendarClock, Plug, Plus, Save, Settings2, SlidersHorizontal, Trash2, X, LogIn, Users, UserRound, Brain, ChevronLeft, Gauge, Leaf
 } from 'lucide-react';
 import TokenSaverPanel from './TokenSaverPanel.jsx';
+import UpdatesPanel from './UpdatesPanel.jsx';
 import MyAccountsPanel from './MyAccountsPanel.jsx';
 import GoogleDriveConfig from './GoogleDriveConfig.jsx';
 import ModelsPanel from './ModelsPanel.jsx';
@@ -223,6 +224,15 @@ function ProviderCard({ provider, statusInfo, keyRefs, onChange, onRemove, prese
   );
 }
 
+const activeFor = since => {
+  const min = Math.max(0, Math.round((Date.now() - since) / 60000));
+  if (min < 1) return 'menos de 1 minuto';
+  if (min < 60) return `${min} min`;
+  const h = Math.floor(min / 60);
+  if (h < 48) return `${h} h${min % 60 ? ` ${min % 60} min` : ''}`;
+  return `${Math.floor(h / 24)} dias`;
+};
+
 function RemoteAccess({ notify }) {
   const [state, setState] = useState(null);
   const [busy, setBusy] = useState(false);
@@ -261,6 +271,7 @@ function RemoteAccess({ notify }) {
           <button className="secondary-button" onClick={() => navigator.clipboard.writeText(state.url).then(() => notify('Endereço copiado.'))}><Copy size={13} /> Copiar</button>
         </div>
       )}
+      {state?.status === 'on' && state.activeSince > 0 && <small className="remote-age">Link ativo há {activeFor(state.activeSince)}. Ele continua o mesmo quando o programa reinicia ou se atualiza.</small>}
       {state?.fixedUrl && (
         <div className="remote-url fixed">
           <span>Endereço fixo:</span> <a href={state.fixedUrl} target="_blank" rel="noreferrer">{state.fixedUrl}</a>
@@ -296,7 +307,7 @@ const SECTIONS = [
   ] }
 ];
 
-export default function SettingsModal({ onClose, onSaved, status, notify, models, user, onUser, onOpenPersonalize, initialTab, onConnectorsChanged, onOpenChat }) {
+export default function SettingsModal({ onClose, onSaved, status, notify, models, user, onUser, onOpenPersonalize, initialTab, onConnectorsChanged, onOpenChat, onUpdateInfo }) {
   const [tab, setTabState] = useState(initialTab || (user.admin ? 'providers' : 'account'));
   // No celular: primeiro a lista de seções, depois a seção escolhida (como nos Ajustes do iPhone).
   const [showNav, setShowNav] = useState(!initialTab);
@@ -499,6 +510,7 @@ export default function SettingsModal({ onClose, onSaved, status, notify, models
           ) : (
             <div className="about">
               <h3>Cazia {status.version}</h3>
+              {user?.admin && <UpdatesPanel currentVersion={status.version} notify={notify} onChecked={onUpdateInfo} />}
               <p>Interface local de chat que conversa diretamente com provedores de IA compatíveis com a API da OpenAI. Conversas, anexos e configurações ficam na pasta <code>data/</code> do projeto, no seu computador.</p>
               <ul>
                 <li><strong>FreeLLM API</strong> — roteador local gratuito (precisa estar aberto).</li>

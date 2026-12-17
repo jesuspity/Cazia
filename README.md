@@ -35,9 +35,34 @@ O endereço provisório abaixo continua disponível como alternativa:
 4. Use o endereço `https://….trycloudflare.com` exibido (também salvo em `data/endereco-publico.txt`) em qualquer navegador.
 
 Observações:
+- **O link temporário não muda quando o programa reinicia** (desde a 5.16): o `cloudflared` roda separado do programa e é reaproveitado na volta (`data/tunnel.json`, saída em `data/tunnel.log`). Ele só muda se o túnel cair (internet fora, Mac dormiu): aí o programa abre outro em até 30 s e publica o novo endereço. Desligar em Configurações encerra o túnel; para encerrar junto ao fechar o programa, use `CASA_TUNNEL_KEEP=0`.
 - O computador precisa estar ligado e com o programa aberto. O `start.command` evita que o Mac durma sozinho, mas fechar a tampa do notebook ainda desliga o acesso.
 - O endereço **muda a cada reinício** do programa (túnel gratuito, sem conta). Para um endereço fixo, use um túnel nomeado da Cloudflare (requer conta e domínio) ou o Tailscale Funnel.
 - Por baixo do túnel, o programa continua escutando só em `127.0.0.1`; nenhuma porta é aberta no roteador.
+
+## Instalar como serviço (sobe sozinho e reinicia se cair)
+
+Rode **uma vez** no Terminal, na pasta do programa (feche antes a Cazia aberta pelo `start.command`):
+
+```bash
+zsh scripts/instalar-servico.sh
+```
+
+- Cria `~/Library/LaunchAgents/br.casaganza.cazia.plist` (launchd) com vigia: a Cazia sobe ao entrar na conta do Mac, volta sozinha se cair e reinicia sozinha depois de uma atualização pelo botão. O Mac não dorme enquanto ela roda (`caffeinate`).
+- O log fica em `data/server.log`. As variáveis `CASA_*` e `CAZIA_*` que estiverem definidas no Terminal vão junto para o serviço.
+- Se o macOS perguntar se o `node` pode acessar a pasta do Google Drive, clique em **Permitir**.
+- Para ver o arquivo antes de instalar: `zsh scripts/instalar-servico.sh --dry-run`. Para tirar o serviço: `zsh scripts/remover-servico.sh`.
+
+## Atualizar pelo botão
+
+Administradores: **Configurações → Sobre → Atualizações**.
+
+- **Verificar agora** consulta o GitHub (`origin/main`) e mostra as novidades do CHANGELOG. A Cazia também verifica sozinha uma vez por dia; um ponto vermelho no ícone de Configurações avisa quando há versão nova.
+- **Atualizar** baixa a versão nova (`git pull --ff-only`), instala as dependências se elas mudaram, compila a interface, roda os testes e reinicia. O programa fica fora do ar por alguns segundos; o link de acesso continua o mesmo, e a página recarrega sozinha na versão nova.
+- **Se algo falhar** (dependências, compilação ou testes), volta sozinho para a versão anterior e registra em Configurações → Erros (tipo “Atualizações”). Se a versão nova cair 3 vezes seguidas em menos de 2 minutos depois de reiniciar, o serviço volta sozinho para a anterior.
+- **Não atualiza** quando: há alterações locais nos arquivos do programa (a lista aparece na tela), a cópia não está no branch `main`, ou há uma resposta de IA em andamento (dá para pedir para esperar terminar).
+- **Sem o serviço instalado**, a atualização é instalada e compilada, mas é preciso fechar e abrir o programa para concluir.
+- Nunca mexe em `data/`, `users.json`, `apis.json` nem nas pastas de login; não usa `reset --hard`, `stash` nem `clean`.
 
 ## Usuários e senhas
 
