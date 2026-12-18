@@ -477,7 +477,7 @@ function CustomizeDialog({ type, onClose, onGenerate }) {
         )}
         {(VISUAL.has(type) || ['resumo', 'estudo', 'faq', 'linha', 'quiz', 'cartoes'].includes(type)) && (
           <div className="field">Cores
-            <div className="nb-themes">{Object.entries(THEMES).map(([k, t]) => <button key={k} className={theme === k ? 'on' : ''} style={{ '--sw': t.accent || t.primary }} onClick={() => setTheme(k)} title={t.name || k}><i />{t.name || k}</button>)}</div>
+            <div className="nb-themes">{Object.entries(THEMES).map(([k, t]) => <button key={k} className={theme === k ? 'on' : ''} style={{ '--sw': t.secondary || t.primary }} onClick={() => setTheme(k)} title={t.name || k}><i />{t.name || k}</button>)}</div>
           </div>
         )}
         <label className="field">O que destacar (opcional)

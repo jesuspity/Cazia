@@ -1,5 +1,10 @@
 # Histórico de versões
 
+## 6.9.1 — Cores certas no Estúdio e infográfico no estilo do NotebookLM
+
+- **Cores do Infográfico corrigidas:** a bolinha de cada tema mostrava a cor de destaque (Azul aparecia laranja, Laranja aparecia azul). Agora mostra a cor principal do tema.
+- **Infográfico do Notebook mais elaborado:** passa a ser uma página com o kit de design, no tema escolhido: faixa de título, 2 ou 3 colunas com faixas de título e ícones, blocos com texto curto, números grandes, barras, ilustração em SVG e gráfico, tudo com dados das fontes. Novas peças do kit: `cz-board`, `cz-panel`, `cz-banner`, `cz-item`, `cz-illus` e `cz-wide`.
+
 ## 6.9.0 — Interface mais limpa e operacional (computador e celular)
 
 - **Um só seletor de modelo:** o modelo some do topo e fica só na barra de mensagem, no formato "modelo · esforço" (ex.: GPT-6.2-Sol · Baixo). O esforço de raciocínio agora fica dentro do mesmo menu, como botões na parte de baixo, e o botão "Esforço" separado deixou de existir.

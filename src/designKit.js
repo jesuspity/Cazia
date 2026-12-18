@@ -98,6 +98,16 @@ export const KIT_CSS = `
 .cz-field input[type=range]{padding:0;accent-color:var(--cz-accent)}
 .cz-chart{position:relative;height:320px}
 @media (max-width:760px){.cz-page{padding:28px 16px}.cz-cols-2,.cz-cols-3,.cz-cols-4,.cz-split{grid-template-columns:1fr}.cz-span-2{grid-column:auto}.cz-hero.cz-band{padding:30px 22px}.cz-steps>li::after{display:none}.cz-bar{grid-template-columns:1fr auto}.cz-bar>.cz-track{grid-column:1/-1;grid-row:2}}
+.cz-wide{max-width:1500px}
+.cz-board{display:grid;gap:18px;grid-template-columns:repeat(3,minmax(0,1fr));align-items:start}.cz-board.cz-b2{grid-template-columns:repeat(2,minmax(0,1fr))}
+.cz-panel{display:grid;gap:12px;background:var(--cz-soft);border-radius:calc(var(--cz-radius) + 4px);padding:12px 12px 16px;break-inside:avoid}
+.cz-banner{display:flex;align-items:center;gap:10px;background:var(--cz-accent);color:#fff;border-radius:999px;padding:7px 20px 7px 7px;font-weight:760;font-size:1.02rem;line-height:1.2}
+.cz-banner>.cz-icon{width:38px;height:38px;margin:0;border-radius:50%;background:#fff}.cz-banner.cz-alt{background:var(--cz-accent-2)}
+.cz-item{display:flex;gap:12px;align-items:flex-start;background:var(--cz-surface);border:1px solid var(--cz-line);border-radius:var(--cz-radius);padding:12px 14px}
+.cz-item>div{min-width:0}.cz-item h3{font-size:.98rem;font-weight:700;margin:0 0 3px}.cz-item p{font-size:.9rem;color:var(--cz-muted);margin:0}
+.cz-panel .cz-bar{grid-template-columns:minmax(0,36%) 1fr auto;gap:10px}.cz-panel .cz-bar>span:first-child{overflow-wrap:anywhere;font-size:.86rem}
+.cz-illus{display:flex;align-items:center;justify-content:center;background:var(--cz-surface);border:1px solid var(--cz-line);border-radius:var(--cz-radius);padding:10px}.cz-illus svg{width:100%;height:auto;max-height:200px}
+@media(max-width:820px){.cz-board,.cz-board.cz-b2{grid-template-columns:1fr}}
 @media print{.cz{background:#fff}.cz-card,.cz-callout,.cz-steps>li,.cz-timeline>li{break-inside:avoid}.cz *{-webkit-print-color-adjust:exact;print-color-adjust:exact}}
 `.trim();
 

@@ -7,7 +7,7 @@ import { db, DATA_DIR } from './db.js';
 import { newId, safeId } from './storage.js';
 import { extractDocumentText } from './attachments.js';
 import { fetchPageText } from './web.js';
-import { SLIDES_GUIDE } from './formatPrompt.js';
+import { SLIDES_GUIDE, INFOGRAPHIC_GUIDE } from './formatPrompt.js';
 import { synthesize, voiceCatalog, macVoices } from './tts.js';
 
 export const NOTEBOOKS_DIR = path.join(DATA_DIR, 'notebooks');
@@ -279,7 +279,7 @@ export const STUDIO = {
   faq: { label: 'Perguntas frequentes', artifact: 'documento', prompt: 'um FAQ: # título; de 10 a 15 perguntas como "## Pergunta?" seguidas da resposta completa e objetiva, na ordem lógica do assunto.' },
   linha: { label: 'Linha do tempo', artifact: 'documento', prompt: 'uma LINHA DO TEMPO: # título; ## Cronologia (tabela Data | Acontecimento | Importância, em ordem cronológica, com todas as datas das fontes); ## Personagens e instituições (tabela Nome | Papel); ## Leitura da sequência (2 parágrafos). Se as fontes não tiverem datas, organize por etapas na ordem em que acontecem.' },
   mapa: { label: 'Mapa mental', artifact: 'arvore', prompt: 'um MAPA MENTAL interativo no formato "arvore" da Cazia: "# Tema central" (até 8 palavras) e, abaixo, uma lista Markdown com recuo de 2 espaços em 3 níveis: de 5 a 8 ramos principais ("- Ramo", nome curto de até 5 palavras, na ordem lógica do assunto), cada um com 2 a 5 itens ("  - Item") e, quando houver detalhe importante, subitens ("    - Detalhe") com número, prazo, nome ou dispositivo reais das fontes. Cada nó é uma frase curta (até 12 palavras), sem ponto final, sem negrito e sem repetir o ramo. Nenhum texto fora do título e da lista.' },
-  infografico: { label: 'Infográfico', artifact: 'infografico', prompt: 'um INFOGRÁFICO profissional no formato "infografico" da Cazia, que se lê em 30 segundos: "# Título" (a conclusão principal em até 10 palavras) e um parágrafo de subtítulo; "> frase de destaque" logo após o subtítulo com a mensagem central; seção "## 📊 Em números" só com 3 a 6 itens "- **42%** descrição curta" (números reais das fontes); seção "## 📈 Progresso" com 3 a 6 linhas "- Nome do item | 93%" quando houver percentuais ou andamento; seção "## 🧭 Como funciona" (ou o roteiro/cronologia) com lista numerada "1. Etapa: descrição de até 12 palavras" de 3 a 5 etapas; 2 a 3 cartões "## 🔎 Tema" com 3 a 4 tópicos curtos com **negrito**; "## ⚠️ Atenção" com os riscos ou pendências; termine com "fonte: nome dos documentos". Cada texto com no máximo 18 palavras; comece cada título de seção com um emoji que represente o assunto.' },
+  infografico: { label: 'Infográfico', artifact: 'html', prompt: INFOGRAPHIC_GUIDE },
   apresentacao: { label: 'Apresentação', artifact: 'apresentacao', prompt: SLIDES_GUIDE },
   quiz: { label: 'Questionário', artifact: 'documento', prompt: 'um QUESTIONÁRIO de 10 questões de múltipla escolha: # título; cada questão como "## 1. Enunciado" seguido das alternativas "- a) …" a "- e) …"; no fim, ## Gabarito com a letra certa e uma explicação curta citando a fonte.' },
   cartoes: { label: 'Cartões de estudo', artifact: 'documento', prompt: 'CARTÕES DE ESTUDO (flashcards): # título; de 15 a 25 cartões, cada um como "## Frente: pergunta curta" seguido de "**Verso:** resposta curta e exata".' },
@@ -293,7 +293,7 @@ export const AUDIO_FORMATS = {
 };
 const AUDIO_LENGTH = { curto: [10, 14], medio: [18, 26], longo: [30, 42] };
 
-export function studioMessages(nb, type, { focus = '', format = 'conversa', length = 'medio', budget = CONTEXT_CHARS } = {}) {
+export function studioMessages(nb, type, { focus = '', format = 'conversa', length = 'medio', theme = '', budget = CONTEXT_CHARS } = {}) {
   const spec = STUDIO[type];
   if (!spec) throw fail('Tipo de material desconhecido.');
   const ctx = buildContext(nb, { budget });
@@ -319,7 +319,7 @@ Responda SÓ com JSON válido, sem cercas: {"titulo":"título do episódio","fal
     messages: [
       { role: 'system', content: `Você cria materiais profissionais a partir das fontes do usuário (como o Estúdio do NotebookLM). Crie ${spec.prompt}
 Regras: use só o conteúdo das fontes (não invente dados; não escreva números de trecho como [3]; se faltar algo, diga que as fontes não trazem); português do Brasil; preserve números, datas, nomes e dispositivos legais; nível de especialista, completo e bem organizado.
-Responda SÓ com o conteúdo pronto (Markdown no formato pedido), sem cerca de código em volta do material, sem bloco artefato e sem comentários antes ou depois (os blocos kpis, barras, passos e roteiro, quando o formato pedir, fazem parte do conteúdo).${extra ? `\nFoco ou instruções do usuário: ${extra}` : ''}` },
+${spec.artifact === 'html' ? `Responda SÓ com a página HTML completa (começa em <!doctype html>), sem cerca de código e sem comentários antes ou depois. Tema de cores: data-cz-tema="${/^[a-z]{3,10}$/.test(theme) ? theme : 'azul'}".` : 'Responda SÓ com o conteúdo pronto (Markdown no formato pedido), sem cerca de código em volta do material, sem bloco artefato e sem comentários antes ou depois (os blocos kpis, barras, passos e roteiro, quando o formato pedir, fazem parte do conteúdo).'}${extra ? `\nFoco ou instruções do usuário: ${extra}` : ''}` },
       { role: 'user', content: ctx.text }
     ]
   };
@@ -336,7 +336,7 @@ export function cleanStudioText(text) {
   // Números de trecho [3] não fazem sentido fora da conversa (não há onde clicar).
   return t.replace(/[ \t]?(?:\[\d{1,3}(?:[,–-]\s?\d{1,3})*\])+/g, '');
 }
-const titleFrom = (content, fallback) => (/^#\s+(.+)$/m.exec(content)?.[1] || fallback).replace(/[*_`]/g, '').trim().slice(0, 120);
+const titleFrom = (content, fallback) => (/^#\s+(.+)$/m.exec(content)?.[1] || /<h1[^>]*>([\s\S]*?)<\/h1>/i.exec(content)?.[1]?.replace(/<[^>]+>/g, '') || fallback).replace(/[*_`]/g, '').trim().slice(0, 120);
 
 export function startOutput(owner, id, type, options = {}) {
   const nb = load(owner, id);
