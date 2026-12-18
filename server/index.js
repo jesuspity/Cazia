@@ -3,6 +3,7 @@ import multer from 'multer';
 import path from 'node:path';
 import fs from 'node:fs';
 import crypto from 'node:crypto';
+import os from 'node:os';
 import { ROOT, UPLOADS_DIR, listChats, listTags, getChat, saveChat, createChat, deleteChat, newId, uploadPath, saveUpload } from './lib/storage.js';
 import { getSettings, saveSettings, publicSettings, resolveKey, PROVIDER_PRESETS } from './lib/settings.js';
 import { listAllModels, listProviderModels, clearModelCache, streamChat, streamChatWithTools, isLocalProvider } from './lib/providers.js';
@@ -46,7 +47,7 @@ import { agentRoot, agentsPrompt, validateFolder, listFolders, getUserAgentsMd, 
 import { createCheckpoint, restoreCheckpoint, listCheckpoints, removeCheckpoints } from './lib/checkpoints.js';
 import { runAgent } from './lib/agent.js';
 import { streamChatGPT } from './lib/chatgpt.js';
-import { htmlFileArtifacts } from './lib/fileArtifacts.js';
+import { htmlFileArtifacts, pptxFileArtifacts } from './lib/fileArtifacts.js';
 import { listNotebooks, getNotebook, createNotebook, renameNotebook, deleteNotebook, publicNotebook, addFileSources, addUrlSource, addTextSource, updateSource, removeSource, sourceText, overviewMessages, parseJsonLoose, setOverview, chatMessages, appendChat, clearChat, studioMessages, startOutput, patchOutput, finishOutput, removeOutput, editOutput, parseScript, renderAudio, audioFile, audioSegmentName, recoverStuckOutputs, CONTEXT_CHARS } from './lib/notebooks.js';
 import { login, logout, authenticate, tokenFrom, loadUsers, USERS_FILE, listUsersAdmin, createUser, updateUser, deleteUser, changeOwnPassword, startSession, publicUser, canUseProvider, AVATAR_DIR, avatarFile } from './lib/auth.js';
 import { listProjects, getProject, createProject, updateProject, deleteProject, addProjectFiles, removeProjectFile, getPrefs, setPrefs, listMemories, addMemory, updateMemory, deleteMemory, buildUserContext } from './lib/projects.js';
@@ -971,9 +972,10 @@ const VIEW_IMAGE = /\.(png|jpe?g|gif|webp|bmp|ico)$/i;
 const VIEW_SHEET = /\.(xlsx|xlsm|xls|ods)$/i;
 const VIEW_DOC = /\.(docx?|odt|rtf|pptx?|odp)$/i;
 const VIEW_TEXT = /\.(txt|md|markdown|csv|tsv|json|jsonl|xml|ya?ml|toml|ini|cfg|log|html?|svg|css|scss|js|jsx|mjs|cjs|ts|tsx|py|rb|go|rs|java|kt|swift|c|h|cpp|hpp|cs|php|sh|zsh|bash|sql|r|tex|bib|srt|vtt|vue|svelte|dart|lua|pl)$/i;
-app.get('/api/chats/:id/view', wrap(async (req, res) => {
+/** Arquivo pedido pelo visualizador: src = out (pasta de trabalho), ref (referência) ou upload (anexo). */
+function viewTarget(req, res) {
   const chat = ownChat(req);
-  if (!chat) return res.status(404).json({ error: 'Conversa não encontrada.' });
+  if (!chat) { res.status(404).json({ error: 'Conversa não encontrada.' }); return null; }
   const src = String(req.query.src || 'out');
   const rel = String(req.query.path || '');
   let file;
@@ -987,18 +989,24 @@ app.get('/api/chats/:id/view', wrap(async (req, res) => {
     rawUrl = `/chats/${chat.id}/files/${enc}`;
   } else if (src === 'ref') {
     const root = refRoot(chat);
-    if (!root) return res.status(404).json({ error: 'Esta conversa não tem pasta de referência.' });
+    if (!root) { res.status(404).json({ error: 'Esta conversa não tem pasta de referência.' }); return null; }
     const target = path.resolve(root, rel);
     try { file = fs.realpathSync(target); } catch { file = null; }
-    if (!file || !target.startsWith(root + path.sep) || !file.startsWith(root + path.sep)) return res.status(404).json({ error: 'Arquivo não encontrado.' });
+    if (!file || !target.startsWith(root + path.sep) || !file.startsWith(root + path.sep)) { res.status(404).json({ error: 'Arquivo não encontrado.' }); return null; }
     rawUrl = `/chats/${chat.id}/ref/file?path=${enc}`;
   } else {
     const root = ownWorkspace(req, res, { read: true });
-    if (!root) return;
-    try { file = resolvePath(root, rel); } catch (error) { return res.status(400).json({ error: error.message }); }
+    if (!root) return null;
+    try { file = resolvePath(root, rel); } catch (error) { res.status(400).json({ error: error.message }); return null; }
     rawUrl = `/chats/${chat.id}/workspace/file?path=${enc}`;
   }
-  if (!file || !fs.existsSync(file) || !fs.statSync(file).isFile()) return res.status(404).json({ error: 'Arquivo não encontrado.' });
+  if (!file || !fs.existsSync(file) || !fs.statSync(file).isFile()) { res.status(404).json({ error: 'Arquivo não encontrado.' }); return null; }
+  return { chat, src, rel, file, name, rawUrl };
+}
+app.get('/api/chats/:id/view', wrap(async (req, res) => {
+  const target = viewTarget(req, res);
+  if (!target) return;
+  const { chat, src, rel, file, name, rawUrl } = target;
   const size = fs.statSync(file).size;
   const base = { name, size, rawUrl, downloadUrl: src === 'upload' ? rawUrl : `${rawUrl}&download=1` };
   const MAX = 400_000;
@@ -1020,6 +1028,13 @@ app.get('/api/chats/:id/view', wrap(async (req, res) => {
       return res.json({ ...base, kind: 'sheet', sheets });
     } catch (error) { return res.json({ ...base, kind: 'other', note: `Não consegui abrir a planilha (${error.message}).` }); }
   }
+  if (/\.pptx$/i.test(name)) {
+    try {
+      const { renderPptx } = await import('./lib/pptxRender.js');
+      const deck = await renderPptx(buffer);
+      return res.json({ ...base, kind: 'pptx', deck, editable: src === 'out', path: rel });
+    } catch { /* cai no texto simples abaixo */ }
+  }
   if (VIEW_DOC.test(name)) {
     let text = '';
     if (src === 'upload') { try { text = fs.readFileSync(`${file}.txt`, 'utf8'); } catch { /* sem texto extraído */ } }
@@ -1034,6 +1049,68 @@ app.get('/api/chats/:id/view', wrap(async (req, res) => {
     return res.json({ ...base, kind, ext, text, truncated: size > MAX });
   }
   res.json({ ...base, kind: 'other' });
+}));
+// Edição de textos de uma apresentação .pptx da pasta de trabalho (grava no próprio arquivo).
+app.put('/api/chats/:id/pptx', wrap(async (req, res) => {
+  const root = ownWorkspace(req, res);
+  if (!root) return;
+  let file;
+  try { file = resolvePath(root, String(req.body?.path || '')); } catch (error) { return res.status(400).json({ error: error.message }); }
+  if (!/\.pptx$/i.test(file) || !fs.existsSync(file)) return res.status(404).json({ error: 'Apresentação não encontrada.' });
+  const edits = Array.isArray(req.body?.edits) ? req.body.edits.slice(0, 5000) : [];
+  if (!edits.length) return res.json({ ok: true });
+  const { savePptxEdits, renderPptx } = await import('./lib/pptxRender.js');
+  let out;
+  try { out = await savePptxEdits(fs.readFileSync(file), edits); } catch (error) { return res.status(400).json({ error: error.message }); }
+  const tmp = `${file}.cazia-tmp`;
+  fs.writeFileSync(tmp, out);
+  fs.renameSync(tmp, file);
+  res.json({ ok: true, deck: await renderPptx(out), size: out.length });
+}));
+// Conversão para baixar em outros formatos (PDF, ODP, DOCX, ODT): usa o LibreOffice quando existe
+// no computador (fica igual ao original); senão, monta o arquivo a partir do texto dos slides.
+const SOFFICE = ['/Applications/LibreOffice.app/Contents/MacOS/soffice', '/usr/bin/soffice', '/usr/bin/libreoffice', '/usr/local/bin/soffice', '/opt/homebrew/bin/soffice', '/snap/bin/libreoffice'].find(p => { try { return fs.statSync(p).isFile(); } catch { return false; } });
+const CONVERT_TO = { pdf: 'application/pdf', odp: 'application/vnd.oasis.opendocument.presentation', docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', odt: 'application/vnd.oasis.opendocument.text', pptx: 'application/vnd.openxmlformats-officedocument.presentationml.presentation' };
+app.get('/api/chats/:id/convert', wrap(async (req, res) => {
+  const to = String(req.query.to || '').toLowerCase();
+  if (!CONVERT_TO[to]) return res.status(400).json({ error: 'Formato não suportado.' });
+  const target = viewTarget(req, res);
+  if (!target) return;
+  const { file, name } = target;
+  if (!/\.(pptx|odp|docx|odt)$/i.test(name)) return res.status(400).json({ error: 'Só apresentações e documentos podem ser convertidos.' });
+  const outName = `${name.replace(/\.[^.]+$/, '')}.${to}`;
+  let buffer = null;
+  // Texto: Word/Writer a partir de apresentação ficam melhores pelo texto dos slides.
+  const textOnly = ['docx', 'odt'].includes(to) && /\.(pptx|odp)$/i.test(name);
+  if (SOFFICE && !textOnly) {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cazia-conv-'));
+    try {
+      const { execFile } = await import('node:child_process');
+      await new Promise((resolve, reject) => execFile(SOFFICE, ['--headless', '--norestore', `-env:UserInstallation=file://${dir}/perfil`, '--convert-to', to, '--outdir', dir, file], { timeout: 120000 }, err => (err ? reject(err) : resolve())));
+      const made = fs.readdirSync(dir).find(f => f.toLowerCase().endsWith(`.${to}`));
+      if (made) buffer = fs.readFileSync(path.join(dir, made));
+    } catch { /* usa o caminho pelo texto */ } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+  }
+  if (!buffer) {
+    let markdown = '';
+    if (/\.pptx$/i.test(name)) {
+      const { pptxToSlides } = await import('./lib/pptxImport.js');
+      markdown = (await pptxToSlides(fs.readFileSync(file), { name, imageBudget: 0 })).content;
+    } else {
+      const out = await extractDocumentText(fs.readFileSync(file), name, '', { maxChars: 400000 });
+      markdown = out.text || '';
+    }
+    if (to === 'pptx' && /\.pptx$/i.test(name)) buffer = fs.readFileSync(file);
+    else {
+      const { OfficeParser } = await import('officeparser');
+      const ast = await OfficeParser.parseOffice(Buffer.from(markdown || ' ', 'utf8'), { fileType: 'md' });
+      const { value } = await ast.to(to, to === 'pdf' ? { pdfConfig: { engine: 'native' } } : undefined);
+      buffer = Buffer.from(value);
+    }
+  }
+  res.setHeader('Content-Type', CONVERT_TO[to]);
+  res.setHeader('Content-Disposition', `attachment; filename*=UTF-8''${encodeURIComponent(outName)}`);
+  res.send(buffer);
 }));
 app.put('/api/chats/:id/ref', (req, res) => {
   const chat = ownChat(req);
@@ -1806,7 +1883,7 @@ app.post('/api/chats/:id/messages', uploadFiles, wrap(async (req, res) => {
   // Página HTML criada na pasta nesta resposta: vira artefato (abre no painel ao terminar).
   if (!assistant.error && (root || codeRoot)) {
     try {
-      const pages = htmlFileArtifacts(root || codeRoot, started);
+      const pages = [...htmlFileArtifacts(root || codeRoot, started), ...pptxFileArtifacts(root || codeRoot, started)];
       const inText = new Set(scanArtifacts(assistant.text).map(a => a.id));
       const extra = pages.filter(p => !inText.has(p.id));
       if (extra.length) assistant.fileArtifacts = extra;

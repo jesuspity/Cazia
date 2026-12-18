@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { AlertCircle, ClipboardCheck, FolderDown, Undo2, Brain, ChevronLeft, ChevronRight, Clipboard, Columns2, GitBranch, Pencil, RotateCcw, Sparkles, ChevronDown, Search } from 'lucide-react';
+import { AlertCircle, ClipboardCheck, FolderDown, Undo2, Brain, ChevronLeft, ChevronRight, Clipboard, Columns2, GitBranch, Pencil, RotateCcw, Sparkles, ChevronDown, Search, Presentation, PanelRightOpen } from 'lucide-react';
 import { ToolSteps } from './AgentUI.jsx';
 import { TodoList } from './AgentExtras.jsx';
 import { namedFiles } from './ApplyDialog.jsx';
@@ -147,7 +147,13 @@ export default function MessageItem({
             ) : shown.text ? <MarkdownMessage content={shown.text} chatId={activeId} /> : null}
             {!editing && shown.fileArtifacts?.length > 0 && (
               <div className="file-artifacts">
-                {shown.fileArtifacts.map(a => <ArtifactCard key={a.id} source={`tipo: html\nid: ${a.id}\ntitulo: ${String(a.title || '').replace(/\n/g, ' ')}\n---\n`} closed />)}
+                {shown.fileArtifacts.map(a => (a.type === 'pptx' ? (
+                  <button key={a.id} type="button" className="artifact-card" onClick={() => openFile({ chatId: activeId, src: 'out', path: a.path, name: a.path.split('/').pop() })} title="Abrir a apresentação">
+                    <span className="artifact-badge"><Presentation size={17} /></span>
+                    <span className="artifact-card-text"><strong>{a.title}</strong><small>Apresentação PowerPoint · ver, editar e baixar</small></span>
+                    <PanelRightOpen size={16} className="artifact-card-open" />
+                  </button>
+                ) : <ArtifactCard key={a.id} source={`tipo: ${a.type || 'html'}\nid: ${a.id}\ntitulo: ${String(a.title || '').replace(/\n/g, ' ')}\n---\n`} closed />))}
               </div>
             )}
             {shown.files?.length > 0 && (

@@ -1,5 +1,14 @@
 # Histórico de versões
 
+## 6.7.0 — Apresentações PowerPoint abertas como no original, editáveis, e artefatos mais caprichados
+
+- **PowerPoint na interface:** um .pptx criado pelo Agente ou pelo Trabalho (ou qualquer .pptx da pasta, da referência ou anexado) abre no painel desenhado como no original: caixas, cores, fontes, tabelas e imagens, com miniaturas, setas do teclado e tela cheia para apresentar (`server/lib/pptxRender.js`, `src/PptxDeck.jsx`).
+- **Editar os textos:** botão Editar no painel; clique no texto do slide, altere e salve. A mudança é gravada no próprio .pptx, com a formatação do parágrafo (`PUT /api/chats/:id/pptx`).
+- **Baixar em vários formatos:** PowerPoint, PDF, LibreOffice Impress (.odp), Word (.docx) e LibreOffice Writer (.odt), só com o texto, e imagem do slide (`GET /api/chats/:id/convert`). Com o LibreOffice instalado, PDF e ODP saem iguais ao original; sem ele, são montados a partir do texto dos slides.
+- **Cartão na conversa:** a apresentação criada aparece como cartão e abre sozinha no fim da resposta.
+- **Artefatos também no modo Agente:** as instruções do Agente e do Trabalho agora pedem apresentações, infográficos, mapas mentais e documentos como artefato (abre editável ao lado da conversa); o arquivo na pasta só quando o usuário pedir.
+- **Capricho visual:** novas regras para todos os modos, resumidas com palavras próprias de skills públicas de design, visualização de dados, apresentações e infográficos (anthropics/skills frontend-design e pptx, anthropics/knowledge-work-plugins data-visualization, getsentry/skills presentation-creator e jimliu/baoyu-skills baoyu-infographic): a mensagem antes do formato, só dados reais, o gráfico certo para cada pergunta, arranjos de infográfico, direção visual das páginas e revisão antes de entregar. O roteiro de apresentações do Notebook ganhou variedade de slides e uma conferência final.
+
 ## 6.6.1 — Sem aviso de “Arquivo de chaves não encontrado”
 
 - Em Provedores, o aviso só aparece quando o `apis.json` existe. Quem guarda as chaves nas próprias configurações (como na VPS) não vê mais o aviso vermelho.

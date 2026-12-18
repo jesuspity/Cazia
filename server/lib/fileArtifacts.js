@@ -7,7 +7,7 @@ import { slugify, MAX_ARTIFACT_CHARS } from '../../src/artifacts.js';
 const SKIP = new Set(['node_modules', '.git', '.venv', 'venv', '__pycache__', 'dist', 'build', '.cache']);
 
 /** Arquivos .html/.htm alterados desde `since` (até 2 níveis de pasta), do mais novo para o mais antigo. */
-export function recentHtmlFiles(root, since, { depth = 2, max = 3 } = {}) {
+export function recentHtmlFiles(root, since, { depth = 2, max = 3, pattern = /\.html?$/i, maxSize = MAX_ARTIFACT_CHARS } = {}) {
   const found = [];
   const walk = (dir, level) => {
     let entries = [];
@@ -16,10 +16,10 @@ export function recentHtmlFiles(root, since, { depth = 2, max = 3 } = {}) {
       if (entry.name.startsWith('.') && entry.name !== '.') continue;
       const full = path.join(dir, entry.name);
       if (entry.isDirectory()) { if (level < depth && !SKIP.has(entry.name)) walk(full, level + 1); continue; }
-      if (!entry.isFile() || !/\.html?$/i.test(entry.name)) continue;
+      if (!entry.isFile() || !pattern.test(entry.name) || entry.name.startsWith('~$')) continue;
       try {
         const stat = fs.statSync(full);
-        if (stat.mtimeMs >= since - 1000 && stat.size > 0 && stat.size <= MAX_ARTIFACT_CHARS) found.push({ full, mtime: stat.mtimeMs });
+        if (stat.mtimeMs >= since - 1000 && stat.size > 0 && stat.size <= maxSize) found.push({ full, mtime: stat.mtimeMs });
       } catch { /* arquivo sumiu */ }
     }
   };
@@ -36,4 +36,14 @@ export function htmlFileArtifacts(root, since, opts) {
     const title = (/<title[^>]*>([^<]{1,120})<\/title>/i.exec(content)?.[1] || path.basename(rel).replace(/\.html?$/i, '').replace(/[_-]+/g, ' ')).trim();
     return { id: `arquivo-${slugify(rel.replace(/\.html?$/i, ''), 'pagina')}`.slice(0, 48), type: 'html', title, path: rel, content };
   }).filter(a => /<(html|body|div|script|canvas|svg|main)[\s>]/i.test(a.content));
+}
+
+/** Apresentações PowerPoint (.pptx) criadas na pasta nesta resposta: viram um cartão que abre a apresentação
+ *  desenhada como no original, com os textos editáveis e download em vários formatos. */
+export function pptxFileArtifacts(root, since, { max = 3 } = {}) {
+  if (!root || !fs.existsSync(root)) return [];
+  return recentHtmlFiles(root, since, { max, pattern: /\.pptx$/i, maxSize: 60 * 1024 * 1024 }).map(({ full }) => {
+    const rel = path.relative(root, full).split(path.sep).join('/');
+    return { id: `arquivo-${slugify(rel.replace(/\.pptx$/i, ''), 'apresentacao')}`.slice(0, 48), type: 'pptx', title: path.basename(rel).replace(/\.pptx$/i, '').replace(/[_-]+/g, ' '), path: rel };
+  });
 }

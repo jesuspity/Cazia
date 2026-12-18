@@ -32,6 +32,7 @@ import { extractArtifacts, scanArtifacts } from './artifacts.js';
 import { TagsDialog, MoveDialog } from './ChatPropsModal.jsx';
 import { DownloadMenu, Reasoning, storage, store } from './common.jsx';
 import { api, apiUrl, getServer, getToken, setToken, getAccounts, rememberAccount, forgetAccount, IS_HOSTED, OfflineError, AuthError, streamPost } from './api.js';
+import { openFile } from './openFile.js';
 
 const EMPTY_VIEW = { mode: 'all', projectId: '', tag: '' };
 
@@ -691,7 +692,9 @@ export default function App() {
       setMessages(prev => [...prev, finalMessage]);
       if (finalMessage.error) notify(finalMessage.error);
       const made = [...scanArtifacts(finalMessage.text || '').filter(a => a.hasContent), ...(finalMessage.fileArtifacts || [])];
-      if (made.length) setArtifactId(made[made.length - 1].id);
+      const lastMade = made[made.length - 1];
+      if (lastMade?.type === 'pptx') openFile({ chatId, src: 'out', path: lastMade.path, name: lastMade.path.split('/').pop() });
+      else if (lastMade) setArtifactId(lastMade.id);
     } else if (finalMessage) {
       // Terminou com outra conversa aberta: o servidor já guardou a resposta; só avisa.
       setUnseen(prev => new Set(prev).add(chatId));

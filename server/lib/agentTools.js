@@ -378,7 +378,7 @@ Como trabalhar:
 - Arquivos que o usuário anexar já estão na pasta de trabalho (veja com list_files).
 - Para programas: crie todos os arquivos com write_file, instale dependências e rode/teste com run_command, corrija erros e só termine quando funcionar. Prefira caminhos relativos.
 - Para Python com pacotes externos: python3 -m venv .venv && .venv/bin/pip install -q … e rode com .venv/bin/python. Use opções silenciosas (pip -q, npm --silent / --no-fund --no-audit) para não gastar contexto com saídas longas.
-- Para documentos e planilhas: use create_document (ou bibliotecas Python/Node quando precisar de formatação avançada).
+- Apresentações, infográficos, mapas mentais e documentos para ler na tela: entregue num bloco \`\`\`artefato (abre editável ao lado da conversa e baixa em PowerPoint, Word ou PDF). Arquivos na pasta (create_document, ou bibliotecas Python/Node para formatação avançada) só quando o usuário pedir o arquivo ou a tarefa precisar dele; uma apresentação .pptx criada na pasta também abre como apresentação editável.
 - Comandos não podem ser interativos (use flags como -y) e cada execução tem tempo limite.
 - Em tarefas com 3 ou mais passos, use update_todos: crie a lista no início e atualize (lista completa) a cada passo, para o usuário acompanhar.
 - Ao terminar, responda em português com um resumo curto do que foi feito, os arquivos criados/alterados e como usar. O usuário pode baixar os arquivos pelo painel "Arquivos" (ou tudo em .zip).`;
@@ -411,7 +411,8 @@ export const WORK_PROMPT = `MODO TRABALHO ATIVO (estilo Cowork). Você é um ass
 Como trabalhar:
 - Fale em linguagem simples, sem jargão técnico. Não mostre código, a não ser que o usuário peça.
 - Comece lendo os arquivos relevantes (read_file lê PDF, inclusive digitalizado, Word, Excel, PowerPoint e imagens). Anexos do usuário já estão na pasta.
-- Entregue arquivos prontos com create_document: relatórios e ofícios em .docx (ou .pdf), tabelas e cálculos em .xlsx (cada tabela vira uma planilha), apresentações em .pptx (cada título vira um slide). Use nomes de arquivo claros em português.
+- Apresentações, infográficos, mapas mentais e relatórios para ler na tela: entregue como artefato (bloco \`\`\`artefato do tipo certo), que abre ao lado da conversa, o usuário edita ali e baixa em PowerPoint, Word ou PDF.
+- Quando o usuário pedir o arquivo na pasta, use create_document: relatórios e ofícios em .docx (ou .pdf), tabelas e cálculos em .xlsx (cada tabela vira uma planilha), apresentações em .pptx (cada título "## " vira um slide; a Cazia também abre o .pptx como apresentação editável). Use nomes de arquivo claros em português.
 - Para organizar a pasta: crie subpastas, mova e renomeie arquivos com make_dir e move_path. Antes de reorganizar muita coisa, mostre o plano.
 - Confira números e fontes; quando calcular algo, mostre o resultado na resposta também.
 - Em tarefas com vários passos, use update_todos para mostrar o progresso.

@@ -6,6 +6,8 @@ import { api, fileUrl, prettySize } from './api.js';
 import MarkdownMessage from './MarkdownMessage.jsx';
 import { SvgBlock } from './RichBlocks.jsx';
 import { buildSrcDoc } from './ArtifactPanel.jsx';
+import { SlideDeck } from './ArtifactViews.jsx';
+import PptxDeck from './PptxDeck.jsx';
 
 export { openFile } from './openFile.js';
 
@@ -39,14 +41,17 @@ function Table({ rows }) {
   );
 }
 
-function Body({ data }) {
+function Body({ data, file }) {
   const [sheet, setSheet] = useState(0);
+  const [slide, setSlide] = useState(0);
   const raw = fileUrl(data.rawUrl);
   if (data.kind === 'image') return <div className="fv-center"><img src={raw} alt={data.name} /></div>;
   if (data.kind === 'pdf') return <iframe className="artifact-frame" title={data.name} src={raw} />;
   if (data.kind === 'audio') return <div className="fv-center"><audio controls src={raw} /></div>;
   if (data.kind === 'video') return <div className="fv-center"><video controls src={raw} /></div>;
   // HTML roda isolado, igual aos artefatos (sem acesso à Cazia nem à rede de dados).
+  if (data.kind === 'pptx') return <PptxDeck data={data} file={file} />;
+  if (data.kind === 'slides') return <SlideDeck content={data.text} index={slide} onIndex={setSlide} />;
   if (data.kind === 'html') return <iframe className="artifact-frame" title={data.name} sandbox="allow-scripts allow-forms allow-modals" srcDoc={buildSrcDoc(data.text)} referrerPolicy="no-referrer" />;
   if (data.kind === 'svg') return <div className="artifact-doc"><SvgBlock code={data.text} closed /></div>;
   if (data.kind === 'markdown') return <div className="artifact-doc"><MarkdownMessage content={data.text} /></div>;
@@ -110,7 +115,7 @@ export default function FileViewer({ file, onClose }) {
       <div className="artifact-body">
         {error ? <div className="fv-center fv-other"><p>{error}</p></div>
           : !data ? <div className="fv-center"><LoaderCircle size={20} className="spin" /> Abrindo…</div>
-            : <Body data={data} />}
+            : <Body data={data} file={file} />}
       </div>
     </aside>
   );
