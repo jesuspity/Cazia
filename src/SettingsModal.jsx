@@ -451,11 +451,13 @@ export default function SettingsModal({ accounts, onSwitchAccount, onAddAccount,
         <div className="settings-body">
           {tab === 'account' ? <AccountPanel user={user} notify={notify} onUser={onUser} accounts={accounts} onSwitchAccount={onSwitchAccount} onAddAccount={onAddAccount} onRemoveAccount={onRemoveAccount} onSignOut={onSignOut} /> : tab === 'personalize' ? <PersonalizePanel notify={notify} /> : tab === 'accounts' ? <MyAccountsPanel user={user} notify={notify} onChanged={onSaved} ChatGPTAccount={ChatGPTAccount} /> : tab === 'tokens' ? <TokenSaverPanel notify={notify} onChanged={onSaved} /> : tab === 'models' ? <ModelsPanel user={user} models={models} status={status} notify={notify} onChanged={onSaved} /> : tab === 'defaults' ? <DefaultsPanel models={models} notify={notify} onChanged={onSaved} /> : tab === 'users' ? <UsersPanel me={user} notify={notify} onPendingChange={onPendingChange} /> : tab === 'usage' ? <UsagePanel user={user} notify={notify} /> : tab === 'schedules' ? <SchedulesPanel models={models} notify={notify} onOpenChat={onOpenChat} /> : tab === 'connectors' ? <ConnectorsPanel notify={notify} onChanged={onConnectorsChanged} /> : tab === 'errors' ? <ErrorLogPanel notify={notify} /> : !settings ? <div className="settings-loading"><LoaderCircle size={18} className="spin" /> Carregando…</div> : tab === 'providers' ? (
             <>
-              <div className={`apis-file-banner ${settings.apisFileFound ? 'ok' : 'err'}`}>
-                {settings.apisFileFound ? <Check size={14} /> : <AlertCircle size={14} />}
-                <span>{settings.apisFileFound ? 'Arquivo de chaves encontrado' : 'Arquivo de chaves não encontrado'}: <code>{settings.apisFile}</code></span>
-                <button className="link-button" onClick={() => setTab('general')}>Alterar</button>
-              </div>
+              {settings.apisFileFound && (
+                <div className="apis-file-banner ok">
+                  <Check size={14} />
+                  <span>Arquivo de chaves encontrado: <code>{settings.apisFile}</code></span>
+                  <button className="link-button" onClick={() => setTab('general')}>Alterar</button>
+                </div>
+              )}
               <div className="provider-list">
                 {settings.providers.some(p => p.owner) && <div className="settings-hint">As contas particulares dos usuários ({settings.providers.filter(p => p.owner).length}) ficam em <button className="link-button" onClick={() => setTab('accounts')}>Minhas contas</button>.</div>}
                 {settings.providers.filter(p => !p.owner).map(provider => (

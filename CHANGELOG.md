@@ -1,5 +1,9 @@
 # Histórico de versões
 
+## 6.6.1 — Sem aviso de “Arquivo de chaves não encontrado”
+
+- Em Provedores, o aviso só aparece quando o `apis.json` existe. Quem guarda as chaves nas próprias configurações (como na VPS) não vê mais o aviso vermelho.
+
 ## 6.6.0 — Extensão também para Chrome, Firefox e Safari
 
 - **Quatro navegadores, uma base:** Edge, Chrome, Firefox e Safari usam o mesmo código (`extension/common`); só o manifesto muda (`server/lib/extensionBuild.js`). `npm run extension` gera as pastas em `extension/dist/`; `npm run extension:safari` gera o projeto do Xcode.
