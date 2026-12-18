@@ -306,7 +306,7 @@ const SECTIONS = [
   { group: 'Atividade', items: [
     { id: 'usage', label: 'Uso', icon: BarChart3, hint: 'Tokens e custo por modelo' },
     { id: 'schedules', label: 'Agendamentos', icon: CalendarClock, hint: 'Tarefas que rodam sozinhas' },
-    { id: 'errors', label: 'Erros', icon: Bug, admin: true, hint: 'Registro de falhas' },
+    { id: 'errors', label: 'Erros e aprimoramentos', icon: Bug, admin: true, hint: 'Falhas, reclamações e novas versões feitas pela IA' },
     { id: 'about', label: 'Sobre', icon: Info, admin: true, hint: 'Versão e provedores' }
   ] }
 ];
@@ -449,7 +449,7 @@ export default function SettingsModal({ accounts, onSwitchAccount, onAddAccount,
           <div><h2>{current?.label || 'Configurações'}</h2><small>{current?.hint || ''}</small></div>
         </div>
         <div className="settings-body">
-          {tab === 'account' ? <AccountPanel user={user} notify={notify} onUser={onUser} accounts={accounts} onSwitchAccount={onSwitchAccount} onAddAccount={onAddAccount} onRemoveAccount={onRemoveAccount} onSignOut={onSignOut} /> : tab === 'personalize' ? <PersonalizePanel notify={notify} /> : tab === 'accounts' ? <MyAccountsPanel user={user} notify={notify} onChanged={onSaved} ChatGPTAccount={ChatGPTAccount} /> : tab === 'tokens' ? <TokenSaverPanel notify={notify} onChanged={onSaved} /> : tab === 'models' ? <ModelsPanel user={user} models={models} status={status} notify={notify} onChanged={onSaved} /> : tab === 'defaults' ? <DefaultsPanel models={models} notify={notify} onChanged={onSaved} /> : tab === 'users' ? <UsersPanel me={user} notify={notify} onPendingChange={onPendingChange} /> : tab === 'usage' ? <UsagePanel user={user} notify={notify} /> : tab === 'schedules' ? <SchedulesPanel models={models} notify={notify} onOpenChat={onOpenChat} /> : tab === 'connectors' ? <ConnectorsPanel notify={notify} onChanged={onConnectorsChanged} /> : tab === 'errors' ? <ErrorLogPanel notify={notify} /> : !settings ? <div className="settings-loading"><LoaderCircle size={18} className="spin" /> Carregando…</div> : tab === 'providers' ? (
+          {tab === 'account' ? <AccountPanel user={user} notify={notify} onUser={onUser} accounts={accounts} onSwitchAccount={onSwitchAccount} onAddAccount={onAddAccount} onRemoveAccount={onRemoveAccount} onSignOut={onSignOut} /> : tab === 'personalize' ? <PersonalizePanel notify={notify} /> : tab === 'accounts' ? <MyAccountsPanel user={user} notify={notify} onChanged={onSaved} ChatGPTAccount={ChatGPTAccount} /> : tab === 'tokens' ? <TokenSaverPanel notify={notify} onChanged={onSaved} /> : tab === 'models' ? <ModelsPanel user={user} models={models} status={status} notify={notify} onChanged={onSaved} /> : tab === 'defaults' ? <DefaultsPanel models={models} notify={notify} onChanged={onSaved} /> : tab === 'users' ? <UsersPanel me={user} notify={notify} onPendingChange={onPendingChange} /> : tab === 'usage' ? <UsagePanel user={user} notify={notify} /> : tab === 'schedules' ? <SchedulesPanel models={models} notify={notify} onOpenChat={onOpenChat} /> : tab === 'connectors' ? <ConnectorsPanel notify={notify} onChanged={onConnectorsChanged} /> : tab === 'errors' ? <ErrorLogPanel notify={notify} onOpenChat={onOpenChat} /> : !settings ? <div className="settings-loading"><LoaderCircle size={18} className="spin" /> Carregando…</div> : tab === 'providers' ? (
             <>
               {settings.apisFileFound && (
                 <div className="apis-file-banner ok">

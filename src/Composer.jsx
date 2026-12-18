@@ -203,7 +203,7 @@ export default function Composer({
               )}
             </div>
             {extraOptions.filter(o => o.on).map(o => (
-              <button key={o.id} className={`web-toggle on icon-only ${o.id}`} disabled={sending} onClick={o.toggle} title={`${o.label} ligado. Clique para desligar.`} aria-label={`Desligar ${o.label}`}><o.icon size={14} /></button>
+              <button key={o.id} className={`web-toggle on icon-only ${o.id}`} disabled={sending && !['voicechat', 'speak'].includes(o.id)} onClick={o.toggle} title={`${o.label} ligado. Clique para desligar.`} aria-label={`Desligar ${o.label}`}><o.icon size={14} /></button>
             ))}
             {/* Anexar (só o clipe): arquivos do computador, Google Drive e pasta de referência num menu só. */}
             <div className="ref-menu-wrap">

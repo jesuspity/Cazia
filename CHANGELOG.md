@@ -1,5 +1,16 @@
 # Histórico de versões
 
+## 6.10.0 — Erros e aprimoramentos: a Cazia corrige e melhora o próprio código
+
+- **Nova aba Erros e aprimoramentos (só administradores):** substitui a aba Erros. Além das falhas de modelos, do servidor e da interface, registra a **insatisfação de quem usa**: mensagens como "não era isso", "está errado", "não funcionou" ou "as cores estão erradas" logo depois de uma resposta, e os pedidos para refazer uma resposta, com o trecho da resposta que não agradou e o modelo usado.
+- **Corrigir com IA:** marque vários erros e clique em Corrigir com IA. Abre uma conversa no modo Agente, com o modelo escolhido, que já começa a trabalhar numa **cópia do código** da Cazia (o programa em uso não muda enquanto isso).
+- **Aprimorar o programa:** descreva uma melhoria e abra uma conversa de aprimoramento, também numa cópia do código.
+- **Diretrizes de desenvolvimento (AGENTS.md):** a IA segue as regras aprendidas no desenvolvimento da Cazia: nunca tocar em dados, senhas e chaves; menor mudança possível; testes; interface em português no computador e no celular; histórico de versões.
+- **Testar e aplicar nova versão:** a Cazia confere os arquivos mudados (recusa mexer em dados, senhas e chaves), roda os testes e a compilação na cópia, sobe a versão, registra no histórico, **faz backup** (marca da versão atual no git e cópia do banco de dados), aplica, testa de novo e reinicia. Se algo falhar, nada muda ou ela volta sozinha.
+- **Voltar para a versão anterior:** um botão desfaz a última versão aplicada (feita pela IA ou pela atualização do GitHub).
+- **Atualização pelo botão:** se houver versões feitas pela própria Cazia que não estão no GitHub, a atualização junta as duas em vez de falhar.
+- **Correções da revisão da 6.9:** os gráficos dos infográficos em página não quebram mais (a limpeza de citações estragava o código dos gráficos); dá para trocar as cores do infográfico em página depois de gerado; o Infográfico em imagem só tenta de novo quando o erro é do tamanho da imagem e aceita roteiros com quebra de linha; os botões de conversa por voz podem ser desligados durante uma resposta.
+
 ## 6.9.1 — Cores certas no Estúdio e infográfico no estilo do NotebookLM
 
 - **Cores do Infográfico corrigidas:** a bolinha de cada tema mostrava a cor de destaque (Azul aparecia laranja, Laranja aparecia azul). Agora mostra a cor principal do tema.

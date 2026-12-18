@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { setCanRunCode } from './codeRun.js';
 import {
   Check, Download, FileText, FolderOpen, Menu, Paperclip, Pencil, Plus, Settings2, Sparkles, Zap, Code2, Bot, Command, PanelRight, Wand2,
-  HelpCircle, Briefcase
+  HelpCircle, Briefcase, Wrench
 } from 'lucide-react';
 import { ToolSteps, WorkspacePanel, ApprovalCard } from './AgentUI.jsx';
 import { TodoList, FolderPicker } from './AgentExtras.jsx';
@@ -48,6 +48,7 @@ export default function App() {
   const [activeMeta, setActiveMeta] = useState(null); // { title, projectId }
   const [messages, setMessages] = useState([]);
   const [draft, setDraft] = useState('');
+  const [pendingSend, setPendingSend] = useState(null); // pedido para enviar sozinho ao abrir (Erros e aprimoramentos)
   const [dictationInterim, setDictationInterim] = useState('');
   const voiceRef = useRef(null);
   const [attachments, setAttachments] = useState([]);
@@ -582,7 +583,7 @@ export default function App() {
       const { chat } = await api(`/chats/${id}`);
       activeIdRef.current = id;
       setActiveId(id);
-      setActiveMeta({ title: chat.title, projectId: chat.projectId || '', assistantId: chat.assistantId || '' });
+      setActiveMeta({ title: chat.title, projectId: chat.projectId || '', assistantId: chat.assistantId || '', devWork: chat.devWork || null });
       setMessages((runsRef.current[id] && liveMessagesRef.current[id]) || chat.messages || []);
       setArtifactEdits(chat.artifactEdits || {});
       setArtifactId(artifact || null);
@@ -710,6 +711,14 @@ export default function App() {
   }
 
   sendRef.current = (...a) => sendMessage(...a);
+
+  // Conversa criada em Erros e aprimoramentos: abre no modo Agente e envia o pedido sozinha.
+  useEffect(() => {
+    if (!pendingSend || activeId !== pendingSend.id || mode !== 'agent') return;
+    const text = pendingSend.text;
+    setPendingSend(null);
+    sendMessage(text, { includeComposer: false });
+  }, [pendingSend, activeId, mode]); // eslint-disable-line react-hooks/exhaustive-deps
 
   async function sendMessage(textOverride, { includeComposer = true, autonomyOverride = '' } = {}) {
     if (sendingRef.current || (activeIdRef.current && runsRef.current[activeIdRef.current])) return;
@@ -1012,6 +1021,14 @@ export default function App() {
           )}
         </section>
 
+        {activeMeta?.devWork && user?.admin && (
+          <div className="devwork-banner" role="note">
+            <Wrench size={15} />
+            <span><b>Esta conversa muda o programa.</b> A IA trabalha numa cópia do código da Cazia. Quando ela terminar, teste e aplique a nova versão (com backup e opção de voltar).</span>
+            <button className="primary-button small" onClick={() => openSettings('errors')}>Testar e aplicar</button>
+          </div>
+        )}
+
         <Composer
           draft={draft} setDraft={setDraft} attachments={attachments} setAttachments={setAttachments} addFiles={addFiles} dragging={dragging}
           autonomy={autonomy} onAutonomy={setAutonomy}
@@ -1034,7 +1051,7 @@ export default function App() {
       {!notebookOpen && workspaceOpen && activeId && (
         <WorkspacePanel isAdmin={Boolean(user.admin)} chatId={activeId} version={filesVersion} refData={refData} onRefUpload={uploadRefFolder} onRefFiles={uploadRefFiles} onRefLocal={pickRefLocal} onRefClear={clearRefFolder} busy={sending && (mode === 'agent' || mode === 'work')} notify={notify} onClose={() => setWorkspaceOpen(false)} />
       )}
-      {settingsOpen && <SettingsModal accounts={accounts} onSwitchAccount={switchAccount} onAddAccount={addAccount} onRemoveAccount={removeAccount} onSignOut={signOut} initialTab={settingsTab} onUser={u => setUser(prev => ({ ...prev, ...u }))} status={status} models={status.models} user={user} notify={notify} onConnectorsChanged={refreshLibrary} onOpenChat={id => { setSettingsOpen(false); openChat(id); }} onClose={() => setSettingsOpen(false)} onSaved={() => refreshStatus(true)} onUpdateInfo={setUpdateInfo} onPendingChange={setPendingRequests} />}
+      {settingsOpen && <SettingsModal accounts={accounts} onSwitchAccount={switchAccount} onAddAccount={addAccount} onRemoveAccount={removeAccount} onSignOut={signOut} initialTab={settingsTab} onUser={u => setUser(prev => ({ ...prev, ...u }))} status={status} models={status.models} user={user} notify={notify} onConnectorsChanged={refreshLibrary} onOpenChat={(id, opts) => { setSettingsOpen(false); openChat(id).then(() => { if (opts?.send) setPendingSend({ id, text: opts.send }); }); }} onClose={() => setSettingsOpen(false)} onSaved={() => refreshStatus(true)} onUpdateInfo={setUpdateInfo} onPendingChange={setPendingRequests} />}
       {paletteOpen && (
         <Palette actions={paletteActions} projects={projects} models={status.models} chats={chats} onOpenChat={openChat}
           onOpenProject={openProject} onUseModel={m => { setSelectedModel(m.key); notify(`Modelo: ${m.name}`); }} onClose={() => setPaletteOpen(false)} />

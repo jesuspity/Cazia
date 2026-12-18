@@ -26,7 +26,9 @@ import { cleanBackups, effectiveBackups, backupChain } from './lib/backups.js';
 import { normalizeUserDefaults } from './lib/userDefaults.js';
 import { BROWSERS, EXTENSION_DIR, buildFiles, isBrowser } from './lib/extensionBuild.js';
 import { BROWSER_TOOLS, BROWSER_PROMPT, sanitizeBrowserMessages, textToolsPrompt, flattenForText, parseTextToolCalls } from './lib/browserAgent.js';
-import { logError, readErrors, summarizeErrors, clearErrors, ERROR_LOG } from './lib/errorlog.js';
+import { logError, readErrors, summarizeErrors, clearErrors, ERROR_LOG, errorsByIds, dissatisfied } from './lib/errorlog.js';
+import { overview as selfdevOverview, startSession as startDevSession, discardSession, applySession, rollbackLast, getSession, fixPrompt, improvePrompt } from './lib/selfdev.js';
+import { backupDatabase } from './lib/db.js';
 import { synthesize, ttsConfig, voiceCatalog } from './lib/tts.js';
 import { findChrome, htmlToPdf } from './lib/pdf.js';
 import { INTERNAL_SECRET, listSchedules, createSchedule, updateSchedule, deleteSchedule, runNow, startScheduler } from './lib/schedules.js';
@@ -663,6 +665,50 @@ app.post('/api/errors/client', (req, res) => {
   logError({ kind: 'interface', user, message: body.message, stack: body.stack, page: body.page, agent: String(req.headers['user-agent'] || '') });
   res.json({ ok: true });
 });
+// ---------- Erros e aprimoramentos: a Cazia corrige e melhora o próprio código (só administradores) ----------
+app.get('/api/selfdev', requireAdmin, wrap(async (_req, res) => res.json(await selfdevOverview())));
+app.post('/api/selfdev/start', requireAdmin, wrap(async (req, res) => {
+  const b = req.body || {};
+  const kind = b.kind === 'aprimoramento' ? 'aprimoramento' : 'correcao';
+  let prompt;
+  let title;
+  let errors = [];
+  if (kind === 'correcao') {
+    const found = errorsByIds(Array.isArray(b.errors) ? b.errors.slice(0, 30) : []);
+    if (!found.length) return res.status(400).json({ error: 'Escolha pelo menos um erro da lista.' });
+    errors = found.map(e => e.id);
+    prompt = fixPrompt(found, String(b.note || '').slice(0, 2000));
+    title = `Correção de ${found.length} erro(s): ${found[0].message.replace(/\s+/g, ' ').slice(0, 60)}`;
+  } else {
+    const request = String(b.request || '').trim();
+    if (request.length < 10) return res.status(400).json({ error: 'Descreva o aprimoramento (pelo menos uma frase).' });
+    prompt = improvePrompt(request.slice(0, 4000));
+    title = `Aprimoramento: ${request.replace(/\s+/g, ' ').slice(0, 70)}`;
+  }
+  const chat = createChat(title.slice(0, 100), req.user.username, {});
+  try {
+    await startDevSession({ id: chat.id, kind, title: kind === 'correcao' ? `Correção: ${title.replace(/^Correção de \d+ erro\(s\): /, '')}` : title.replace(/^Aprimoramento: /, ''), owner: req.user.username, errors, request: b.request || '' });
+  } catch (error) { deleteChat(chat.id); return res.status(400).json({ error: error.message }); }
+  chat.mode = 'agent';
+  chat.devWork = { kind };
+  saveChat(chat);
+  res.json({ chatId: chat.id, prompt });
+}));
+const selfdevLog = req => entry => logError({ ...entry, user: req.user.username });
+app.post('/api/selfdev/:id/apply', requireAdmin, wrap(async (req, res) => {
+  const s = getSession(req.params.id);
+  if (!s) return res.status(404).json({ error: 'Cópia não encontrada.' });
+  const result = await applySession(req.params.id, { log: selfdevLog(req), onRestart: restartForUpdate, backupDb: backupDatabase });
+  res.status(result.ok ? 200 : 409).json({ ...result, overview: await selfdevOverview() });
+}));
+app.post('/api/selfdev/:id/discard', requireAdmin, wrap(async (req, res) => {
+  await discardSession(req.params.id);
+  res.json(await selfdevOverview());
+}));
+app.post('/api/selfdev/rollback', requireAdmin, wrap(async (req, res) => {
+  const result = await rollbackLast({ log: selfdevLog(req), onRestart: restartForUpdate });
+  res.status(result.ok ? 200 : 409).json({ ...result, overview: await selfdevOverview() });
+}));
 app.post('/api/models/test', requireAdmin, wrap(async (_req, res) => { const { models } = await listAllModels({}); res.json(startTest(models)); }));
 app.get('/api/models/test', (_req, res) => res.json(testJob() || { running: false }));
 
@@ -903,6 +949,7 @@ app.post('/api/chats/:id/messages/:messageId/version', (req, res) => {
 app.delete('/api/chats/:id', (req, res) => {
   if (!ownChat(req)) return res.status(404).json({ error: 'Conversa não encontrada.' });
   deleteChat(req.params.id);
+  if (getSession(req.params.id)?.status === 'aberta') discardSession(req.params.id).catch(() => {});
   removeWorkspace(req.params.id);
   removeCheckpoints(req.params.id);
   removeRefDir(req.params.id);
@@ -1579,6 +1626,7 @@ app.post('/api/chats/:id/messages', uploadFiles, wrap(async (req, res) => {
   const connectors = connectorsWanted ? enabledConnectors() : [];
   const text = String(req.body?.text || '').trim();
   if (req.body?.mode !== undefined) chat.mode = ['agent', 'work'].includes(req.body.mode) ? req.body.mode : 'chat';
+  if (chat.devWork && !req.user.admin) return res.status(403).json({ error: 'Só administradores podem usar conversas que mudam o programa.' });
   if (chat.mode === 'agent' && !req.user.agent) return res.status(403).json({ error: 'Seu usuário não tem o modo Agente liberado (peça ao administrador em Configurações → Usuários).' });
   if (chat.mode === 'work' && !req.user.work) return res.status(403).json({ error: 'Seu usuário não tem o modo Trabalho liberado (peça ao administrador em Configurações → Usuários).' });
   // Limite de uso (não vale para administradores nem para contas próprias em Minhas contas).
@@ -1588,6 +1636,7 @@ app.post('/api/chats/:id/messages', uploadFiles, wrap(async (req, res) => {
   if (regenerate) {
     while (chat.messages.length && chat.messages.at(-1).role === 'assistant') { const popped = chat.messages.pop(); previousAnswer ||= popped; }
     if (!chat.messages.length) return res.status(400).json({ error: 'Não há mensagem para refazer.' });
+    if (previousAnswer && !chat.devWork) logError({ kind: 'insatisfacao', category: 'refazer', user: req.user.username, message: `Pediu para refazer a resposta a: ${String(chat.messages.at(-1)?.text || '').slice(0, 500)}`, hint: `Resposta descartada: ${String(previousAnswer.text || previousAnswer.error || '').replace(/\s+/g, ' ').slice(0, 380)}`, provider: previousAnswer.providerName, model: previousAnswer.model, mode: chat.mode, chatId: chat.id });
   } else if (!text && !(req.files || []).length) {
     return res.status(400).json({ error: 'Escreva uma mensagem ou anexe um arquivo.' });
   }
@@ -1625,6 +1674,9 @@ app.post('/api/chats/:id/messages', uploadFiles, wrap(async (req, res) => {
     const files = await processUploads(chat.id, req.files || [], { onStatus: status => send({ type: 'status', status }) });
     const refRootDir = refRoot(chat);
     const refs = refRootDir ? findMentions(text, listRefFiles(refRootDir)) : [];
+    // Reclamação sobre a resposta anterior entra em Erros e aprimoramentos (para a Cazia corrigir).
+    const lastAnswer = chat.messages.at(-1)?.role === 'assistant' ? chat.messages.at(-1) : null;
+    if (lastAnswer && !chat.devWork && dissatisfied(text)) logError({ kind: 'insatisfacao', category: 'reclamacao', user: req.user.username, message: text.slice(0, 1200), hint: `Resposta anterior: ${String(lastAnswer.text || lastAnswer.error || '').replace(/\s+/g, ' ').slice(0, 380)}`, provider: lastAnswer.providerName, model: lastAnswer.model, mode: chat.mode, chatId: chat.id });
     chat.messages.push({ id: newId('m'), role: 'user', text, files, ...(refs.length ? { refs } : {}), createdAt: Date.now() });
     if (!chat.title || chat.title === 'Nova conversa') chat.title = makeTitle(text, files);
     send({ type: 'status', status: '' });
@@ -1642,7 +1694,7 @@ app.post('/api/chats/:id/messages', uploadFiles, wrap(async (req, res) => {
   if (agentMode) {
     const { files: tree } = listTree(root, '.', { depth: 3, limit: 300 });
     const lines = tree.map(f => (f.type === 'dir' ? `${f.path}/` : f.path));
-    workspaceNote = `${linked ? `ATENÇÃO: você está trabalhando numa PASTA REAL do usuário (“${path.basename(root)}”), não numa pasta temporária. São arquivos dele: leia antes de mudar, não apague nem reorganize nada sem ele pedir, e prefira editar a reescrever arquivos inteiros.\n` : ''}Conteúdo atual da pasta de trabalho${lines.length >= 300 ? ' (parcial)' : ''}:\n${lines.length ? lines.join('\n') : '(vazia)'}\nExecução de comandos: ${workMode ? 'não disponível no modo Trabalho' : !sandboxAvailable() ? 'indisponível neste sistema' : settings.agentCommands === false ? 'desativada' : 'ativada'}. Internet: ${settings.agentNetwork === false ? 'desativada' : 'ativada'}. Quando o usuário citar um arquivo com @nome: se for da pasta de referência, o conteúdo já vem na mensagem dele (em <arquivo_referencia>), e read_file também lê arquivos da pasta de referência pelo caminho; se for desta pasta de trabalho, leia-o com read_file antes de responder. Autonomia: ${planMode ? 'Plano (somente leitura)' : autonomy === 'ask' ? 'pedir aprovação para ações arriscadas' : 'automática'}.`;
+    workspaceNote = `${chat.devWork ? 'ATENÇÃO: esta pasta é uma CÓPIA do código da própria Cazia (o programa em que você está rodando), criada para corrigir ou aprimorar o programa. Siga o AGENTS.md à risca. Não faça commit nem mexa em git: quando você terminar, o administrador clica em "Testar e aplicar nova versão" e a Cazia testa, faz backup e aplica.\n' : ''}${linked ? `ATENÇÃO: você está trabalhando numa PASTA REAL do usuário (“${path.basename(root)}”), não numa pasta temporária. São arquivos dele: leia antes de mudar, não apague nem reorganize nada sem ele pedir, e prefira editar a reescrever arquivos inteiros.\n` : ''}Conteúdo atual da pasta de trabalho${lines.length >= 300 ? ' (parcial)' : ''}:\n${lines.length ? lines.join('\n') : '(vazia)'}\nExecução de comandos: ${workMode ? 'não disponível no modo Trabalho' : !sandboxAvailable() ? 'indisponível neste sistema' : settings.agentCommands === false ? 'desativada' : 'ativada'}. Internet: ${settings.agentNetwork === false ? 'desativada' : 'ativada'}. Quando o usuário citar um arquivo com @nome: se for da pasta de referência, o conteúdo já vem na mensagem dele (em <arquivo_referencia>), e read_file também lê arquivos da pasta de referência pelo caminho; se for desta pasta de trabalho, leia-o com read_file antes de responder. Autonomia: ${planMode ? 'Plano (somente leitura)' : autonomy === 'ask' ? 'pedir aprovação para ações arriscadas' : 'automática'}.`;
   }
   // Internet: o ChatGPT usa a busca da própria OpenAI; os demais, as ferramentas web_search e read_url da Cazia.
   let webTools = web && provider.type !== 'chatgpt' && (!agentMode || settings.agentNetwork !== false);
@@ -1882,7 +1934,7 @@ app.post('/api/chats/:id/messages', uploadFiles, wrap(async (req, res) => {
   if (!changedFiles) delete assistant.noCheckpoint;
   if (linked) assistant.folderName = path.basename(root);
   // Página HTML criada na pasta nesta resposta: vira artefato (abre no painel ao terminar).
-  if (!assistant.error && (root || codeRoot)) {
+  if (!assistant.error && !chat.devWork && (root || codeRoot)) {
     try {
       const pages = [...htmlFileArtifacts(root || codeRoot, started), ...pptxFileArtifacts(root || codeRoot, started)];
       const inText = new Set(scanArtifacts(assistant.text).map(a => a.id));
@@ -2069,8 +2121,13 @@ app.post('/api/notebooks/:id/studio', nbRoute(async (req, res) => {
         if (!brief.prompt) throw new Error('O modelo não devolveu um roteiro de imagem válido. Tente outro modelo.');
         patchOutput(owner, nb.id, out.id, { title: brief.title || out.title, progress: 'Desenhando o infográfico…', model });
         let made;
-        try { made = await generateImage(brief.prompt, { size: '1536x1024', signal: controller.signal }); } catch (e) { if (controller.signal.aborted) throw e; made = await generateImage(brief.prompt, { signal: controller.signal }); }
-        const image = saveOutputImage(nb.id, out.id, made.buffer, made.mime);
+        try { made = await generateImage(brief.prompt, { size: '1536x1024', signal: controller.signal }); } catch (e) {
+          // Só tenta de novo no tamanho padrão se o erro for do tamanho pedido (chave, cota e bloqueio não mudam).
+          if (controller.signal.aborted || !/size|dimens|resolu|aspect|tamanho/i.test(e.message)) throw e;
+          made = await generateImage(brief.prompt, { signal: controller.signal });
+        }
+        const image = saveOutputImage(owner, nb.id, out.id, made.buffer, made.mime);
+        if (!image) return;
         patchOutput(owner, nb.id, out.id, { status: 'pronto', progress: '', image, content: brief.prompt, finishedAt: Date.now() });
         return;
       }

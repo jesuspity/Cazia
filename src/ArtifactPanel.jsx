@@ -362,6 +362,14 @@ export default function ArtifactPanel({ artifacts, activeId, live, sending, onSe
               </select>
             </label>
           )}
+          {artifact.type === 'html' && !editing && !isLive && onSaveEdit && /data-cz-tema="[a-z]+"/.test(content) && (
+            <label className="theme-pick" title="Cores da página (salva uma nova versão)">
+              <PaletteIcon size={13} />
+              <select value={themeKey(/data-cz-tema="([a-z]+)"/.exec(content)?.[1])} onChange={e => onSaveEdit(artifact.id, content.replace(/data-cz-tema="[a-z]+"/g, `data-cz-tema="${e.target.value}"`), artifact.aiCount)} aria-label="Tema de cores">
+                {Object.entries(THEMES).map(([key, t]) => <option key={key} value={key}>{t.name}</option>)}
+              </select>
+            </label>
+          )}
           {artifact.type === 'html' && !editing && !isLive && view === 'preview' && (
             <div className="segmented device-pick" role="group" aria-label="Tamanho da tela">
               {[['desktop', Monitor, 'Computador'], ['tablet', Tablet, 'Tablet'], ['phone', Smartphone, 'Celular']].map(([k, I, label]) => (
