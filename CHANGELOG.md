@@ -3,7 +3,8 @@
 ## 6.9.1 — Cores certas no Estúdio e infográfico no estilo do NotebookLM
 
 - **Cores do Infográfico corrigidas:** a bolinha de cada tema mostrava a cor de destaque (Azul aparecia laranja, Laranja aparecia azul). Agora mostra a cor principal do tema.
-- **Infográfico do Notebook mais elaborado:** passa a ser uma página com o kit de design, no tema escolhido: faixa de título, 2 ou 3 colunas com faixas de título e ícones, blocos com texto curto, números grandes, barras, ilustração em SVG e gráfico, tudo com dados das fontes. Novas peças do kit: `cz-board`, `cz-panel`, `cz-banner`, `cz-item`, `cz-illus` e `cz-wide`.
+- **Infográfico do Notebook mais elaborado:** passa a ser uma página com o kit de design, no tema escolhido: faixa de título, 2 ou 3 colunas com faixas de título e ícones, blocos com texto curto, números grandes, barras, ilustração em SVG e gráfico, tudo com dados das fontes. Novas peças do kit: `cz-board`, `cz-panel`, `cz-banner`, `cz-item`, `cz-illus` e `cz-wide`, além de faixa de fase com seta (`cz-phase`), fluxo de etapas com setas (`cz-flow`), decisão SIM/NÃO (`cz-decision`) e marca de situação com ícone nas tabelas (`cz-status`).
+- **Infográfico em imagem (novo, no Estúdio do Notebook):** o modelo escolhido escreve o roteiro visual a partir das fontes (título, colunas, textos curtos, dados reais, cores do tema) e o provedor de imagens configurado em Configurações → Geral desenha o infográfico inteiro em 16:9, como o NotebookLM. A imagem abre num visualizador com download e mostra o roteiro enviado. Precisa de provedor de imagens com chave de API; sem ele, avisa onde configurar. Textos dentro de imagens geradas podem ter pequenos erros de grafia.
 
 ## 6.9.0 — Interface mais limpa e operacional (computador e celular)
 

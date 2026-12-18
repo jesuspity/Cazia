@@ -283,6 +283,7 @@ export const STUDIO = {
   apresentacao: { label: 'Apresentação', artifact: 'apresentacao', prompt: SLIDES_GUIDE },
   quiz: { label: 'Questionário', artifact: 'documento', prompt: 'um QUESTIONÁRIO de 10 questões de múltipla escolha: # título; cada questão como "## 1. Enunciado" seguido das alternativas "- a) …" a "- e) …"; no fim, ## Gabarito com a letra certa e uma explicação curta citando a fonte.' },
   cartoes: { label: 'Cartões de estudo', artifact: 'documento', prompt: 'CARTÕES DE ESTUDO (flashcards): # título; de 15 a 25 cartões, cada um como "## Frente: pergunta curta" seguido de "**Verso:** resposta curta e exata".' },
+  infoimg: { label: 'Infográfico em imagem', artifact: 'imagem' },
   audio: { label: 'Resumo em áudio', artifact: 'audio' }
 };
 export const AUDIO_FORMATS = {
@@ -310,6 +311,17 @@ export function studioMessages(nb, type, { focus = '', format = 'conversa', leng
 - Cada fala com 1 a 4 frases (até 70 palavras), sem marcações de cena, sem emojis, sem citar [n], sem ler títulos de arquivo; números por extenso quando curtos.
 - Use só o conteúdo das fontes.
 Responda SÓ com JSON válido, sem cercas: {"titulo":"título do episódio","falas":[{"quem":"A","texto":"…"},{"quem":"B","texto":"…"}]}${extra ? `\nFoco pedido pelo usuário: ${extra}` : ''}` },
+        { role: 'user', content: ctx.text }
+      ]
+    };
+  }
+  if (type === 'infoimg') {
+    const cor = { azul: 'azul', verde: 'verde', roxo: 'roxo', laranja: 'laranja', vinho: 'vinho', grafite: 'cinza-grafite', oceano: 'verde-água' }[theme] || 'azul';
+    return {
+      ctx,
+      messages: [
+        { role: 'system', content: `Você cria o roteiro visual de um INFOGRÁFICO completo, que um gerador de imagens vai desenhar de uma vez (como o infográfico do NotebookLM), a partir das fontes do usuário. Escreva o pedido de imagem em português do Brasil, em até 2800 caracteres, descrevendo: formato horizontal 16:9; título grande no topo (a conclusão principal, até 12 palavras) e uma linha de subtítulo; 3 colunas (ou fluxo em etapas com setas) com um título curto cada; em cada coluna de 2 a 4 blocos com ilustração vetorial limpa e colorida (ícones e objetos do assunto) e um texto curto de até 14 palavras; um gráfico simples ou números grandes com dados reais das fontes; paleta ${cor} com fundo claro e bom contraste; estilo infográfico profissional, tipografia sem serifa grande e legível. Escreva TODOS os textos que devem aparecer na imagem entre aspas, já revisados e sem erros de português, curtos e fiéis às fontes (use só dados das fontes). Peça: sem texto minúsculo, sem sobreposição, sem marcas d'água.
+Responda SÓ com JSON válido, sem cercas: {"titulo":"título do infográfico","prompt":"o pedido de imagem completo"}${extra ? `\nFoco pedido pelo usuário: ${extra}` : ''}` },
         { role: 'user', content: ctx.text }
       ]
     };
@@ -372,6 +384,7 @@ export function removeOutput(owner, id, outId) {
   if (!nb) throw fail('Notebook não encontrado.', 404);
   nb.outputs = nb.outputs.filter(o => o.id !== outId);
   fs.rmSync(path.join(dirOf(id), 'audio', outId), { recursive: true, force: true });
+  fs.rmSync(path.join(dirOf(id), 'img', outId), { recursive: true, force: true });
   save(nb);
   return true;
 }
@@ -514,4 +527,31 @@ export function recoverStuckOutputs() {
     for (const o of nb.outputs) if (o.status === 'gerando') { o.status = 'erro'; o.error = 'A geração foi interrompida (o programa reiniciou). Gere de novo.'; changed = true; }
     if (changed) save(nb);
   }
+}
+
+/** Imagem do Infográfico em imagem: guarda o arquivo e devolve { file, mime }. */
+export function saveOutputImage(id, outId, buffer, mime = 'image/png') {
+  const ext = /jpe?g/.test(mime) ? 'jpg' : /webp/.test(mime) ? 'webp' : 'png';
+  const dir = path.join(dirOf(id), 'img', outId);
+  fs.rmSync(dir, { recursive: true, force: true });
+  fs.mkdirSync(dir, { recursive: true });
+  const file = `infografico.${ext}`;
+  fs.writeFileSync(path.join(dir, file), buffer);
+  return { file, mime: ext === 'jpg' ? 'image/jpeg' : `image/${ext}` };
+}
+export function outputImageFile(owner, id, outId) {
+  const out = load(owner, id)?.outputs.find(o => o.id === outId);
+  if (!out?.image?.file) return null;
+  const full = path.resolve(dirOf(id), 'img', outId, path.basename(out.image.file));
+  return fs.existsSync(full) ? full : null;
+}
+/** Extrai {titulo, prompt} da resposta do modelo. */
+export function parseImageBrief(text) {
+  let t = String(text || '').trim().replace(/^```(?:json)?\s*|\s*```$/g, '');
+  const start = t.indexOf('{'); const end = t.lastIndexOf('}');
+  if (start >= 0 && end > start) t = t.slice(start, end + 1);
+  let json = null;
+  try { json = JSON.parse(t); } catch { /* sem JSON */ }
+  const prompt = String(json?.prompt || '').trim();
+  return { title: String(json?.titulo || '').trim().slice(0, 120), prompt: prompt.length >= 80 ? prompt.slice(0, 3800) : '' };
 }

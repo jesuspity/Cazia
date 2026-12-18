@@ -108,6 +108,20 @@ export const KIT_CSS = `
 .cz-panel .cz-bar{grid-template-columns:minmax(0,36%) 1fr auto;gap:10px}.cz-panel .cz-bar>span:first-child{overflow-wrap:anywhere;font-size:.86rem}
 .cz-illus{display:flex;align-items:center;justify-content:center;background:var(--cz-surface);border:1px solid var(--cz-line);border-radius:var(--cz-radius);padding:10px}.cz-illus svg{width:100%;height:auto;max-height:200px}
 @media(max-width:820px){.cz-board,.cz-board.cz-b2{grid-template-columns:1fr}}
+.cz-phase{display:flex;align-items:center;gap:10px;padding:12px 44px 12px 20px;color:#fff;font-weight:760;background:linear-gradient(90deg,var(--cz-accent),var(--cz-accent-2));clip-path:polygon(0 0,calc(100% - 28px) 0,100% 50%,calc(100% - 28px) 100%,0 100%);margin:6px 0 14px}
+.cz-flow{list-style:none;margin:0;padding:0;display:grid;grid-auto-flow:column;grid-auto-columns:1fr;gap:6px}
+.cz-flow>li{position:relative;padding:14px 22px 14px 26px;background:var(--cz-soft);clip-path:polygon(0 0,calc(100% - 18px) 0,100% 50%,calc(100% - 18px) 100%,0 100%,18px 50%);text-align:center}
+.cz-flow>li:first-child{clip-path:polygon(0 0,calc(100% - 18px) 0,100% 50%,calc(100% - 18px) 100%,0 100%)}
+.cz-flow h3{font-size:.95rem;margin:0 0 3px}.cz-flow p{font-size:.84rem;color:var(--cz-muted);margin:0}
+.cz-decision{display:grid;gap:12px;grid-template-columns:1fr 1fr}
+.cz-decision>div{border:3px solid var(--cz-good);border-radius:var(--cz-radius);padding:12px 14px;background:var(--cz-surface)}
+.cz-decision>div.cz-no{border-color:var(--cz-warn)}
+.cz-decision b{display:block;font-size:1.5rem;font-weight:800;letter-spacing:-.02em;color:var(--cz-good)}.cz-decision .cz-no b{color:var(--cz-warn)}
+.cz-decision p{margin:4px 0 0;font-size:.9rem}
+.cz-status{display:inline-flex;align-items:center;justify-content:center;width:26px;height:26px;border-radius:50%;color:#fff;background:var(--cz-good);flex:none}
+.cz-status.cz-alert{background:var(--cz-warn)}.cz-status.cz-fail{background:var(--cz-bad)}
+.cz-table td .cz-status{vertical-align:middle;margin-right:8px}
+@media(max-width:820px){.cz-flow{grid-auto-flow:row}.cz-decision{grid-template-columns:1fr}}
 @media print{.cz{background:#fff}.cz-card,.cz-callout,.cz-steps>li,.cz-timeline>li{break-inside:avoid}.cz *{-webkit-print-color-adjust:exact;print-color-adjust:exact}}
 `.trim();
 

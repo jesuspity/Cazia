@@ -49,7 +49,7 @@ import { createCheckpoint, restoreCheckpoint, listCheckpoints, removeCheckpoints
 import { runAgent } from './lib/agent.js';
 import { streamChatGPT } from './lib/chatgpt.js';
 import { htmlFileArtifacts, pptxFileArtifacts } from './lib/fileArtifacts.js';
-import { listNotebooks, getNotebook, createNotebook, renameNotebook, deleteNotebook, publicNotebook, addFileSources, addUrlSource, addTextSource, updateSource, removeSource, sourceText, overviewMessages, parseJsonLoose, setOverview, chatMessages, appendChat, clearChat, studioMessages, startOutput, patchOutput, finishOutput, removeOutput, editOutput, parseScript, renderAudio, audioFile, audioSegmentName, recoverStuckOutputs, CONTEXT_CHARS } from './lib/notebooks.js';
+import { listNotebooks, getNotebook, createNotebook, renameNotebook, deleteNotebook, publicNotebook, addFileSources, addUrlSource, addTextSource, updateSource, removeSource, sourceText, overviewMessages, parseJsonLoose, setOverview, chatMessages, appendChat, clearChat, studioMessages, startOutput, patchOutput, finishOutput, removeOutput, editOutput, parseScript, renderAudio, audioFile, audioSegmentName, saveOutputImage, outputImageFile, parseImageBrief, recoverStuckOutputs, CONTEXT_CHARS } from './lib/notebooks.js';
 import { login, logout, authenticate, tokenFrom, loadUsers, USERS_FILE, listUsersAdmin, createUser, updateUser, deleteUser, changeOwnPassword, startSession, publicUser, canUseProvider, AVATAR_DIR, avatarFile } from './lib/auth.js';
 import { listProjects, getProject, createProject, updateProject, deleteProject, addProjectFiles, removeProjectFile, getPrefs, setPrefs, listMemories, addMemory, updateMemory, deleteMemory, buildUserContext } from './lib/projects.js';
 import { startTunnel, stopTunnel, tunnelState } from './lib/tunnel.js';
@@ -2053,6 +2053,7 @@ app.post('/api/notebooks/:id/studio', nbRoute(async (req, res) => {
   const type = String(b.type || '');
   const options = { focus: b.focus, theme: b.theme, format: b.format, length: b.length };
   studioMessages(nb, type, options); // valida antes de criar a saída
+  if (type === 'infoimg') { const cfg = imageConfig(); if (!cfg.ready) return res.status(400).json({ error: cfg.reason }); }
   const out = startOutput(req.user.username, req.params.id, type, options);
   const owner = req.user.username;
   const user = req.user;
@@ -2063,6 +2064,16 @@ app.post('/api/notebooks/:id/studio', nbRoute(async (req, res) => {
     try {
       patchOutput(owner, nb.id, out.id, { progress: type === 'audio' ? 'Escrevendo o roteiro…' : 'Escrevendo…' });
       const { text, model } = await completeText(user, b.model, budget => studioMessages(nb, type, { ...options, budget }).messages, { signal: controller.signal });
+      if (type === 'infoimg') {
+        const brief = parseImageBrief(text);
+        if (!brief.prompt) throw new Error('O modelo não devolveu um roteiro de imagem válido. Tente outro modelo.');
+        patchOutput(owner, nb.id, out.id, { title: brief.title || out.title, progress: 'Desenhando o infográfico…', model });
+        let made;
+        try { made = await generateImage(brief.prompt, { size: '1536x1024', signal: controller.signal }); } catch (e) { if (controller.signal.aborted) throw e; made = await generateImage(brief.prompt, { signal: controller.signal }); }
+        const image = saveOutputImage(nb.id, out.id, made.buffer, made.mime);
+        patchOutput(owner, nb.id, out.id, { status: 'pronto', progress: '', image, content: brief.prompt, finishedAt: Date.now() });
+        return;
+      }
       if (type !== 'audio') { finishOutput(owner, nb.id, out.id, text, { model }); return; }
       const script = parseScript(text);
       if (script.lines.length < 4) throw new Error('O modelo não devolveu um roteiro válido. Tente outro modelo.');
@@ -2081,6 +2092,13 @@ app.delete('/api/notebooks/:id/outputs/:oid', nbRoute((req, res) => {
   studioJobs.get(req.params.oid)?.abort();
   removeOutput(req.user.username, req.params.id, req.params.oid);
   res.json({ notebook: publicNotebook(ownNotebook(req)) });
+}));
+app.get('/api/notebooks/:id/outputs/:oid/image', nbRoute((req, res) => {
+  ownNotebook(req);
+  const file = outputImageFile(req.user.username, req.params.id, req.params.oid);
+  if (!file) return res.status(404).json({ error: 'Imagem não encontrada.' });
+  if (req.query.download === '1') res.setHeader('Content-Disposition', `attachment; filename="infografico${path.extname(file)}"`);
+  res.sendFile(file);
 }));
 // Áudio: "episodio" (tudo junto) ou o número da fala.
 app.get('/api/notebooks/:id/outputs/:oid/audio/:file', nbRoute((req, res) => {

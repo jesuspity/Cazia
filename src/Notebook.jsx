@@ -3,7 +3,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   ArrowLeft, ArrowUp, AudioLines, BookOpen, Brain, CalendarRange, Check, ChevronDown, Copy, FileText, Globe, HelpCircle, Layers, LayoutPanelTop,
   Link2, ListChecks, LoaderCircle, Menu, MessageSquare, MoreHorizontal, Pause, Play, Plus, Presentation, RefreshCw, Sparkles, Square, StickyNote,
-  Trash2, Type, Upload, Wand2, X, Download, Pencil, NotebookPen
+  Trash2, Type, Upload, Wand2, X, Download, Pencil, NotebookPen, Image as ImageIcon
 } from 'lucide-react';
 import { api, fileUrl, streamPost } from './api.js';
 import MarkdownMessage from './MarkdownMessage.jsx';
@@ -15,6 +15,7 @@ const STUDIO_TILES = [
   { type: 'audio', label: 'Resumo em áudio', hint: 'Dois apresentadores conversam sobre as fontes', icon: AudioLines, tone: 'violet' },
   { type: 'mapa', label: 'Mapa mental', hint: 'Os temas e as ligações entre eles', icon: Brain, tone: 'teal' },
   { type: 'infografico', label: 'Infográfico', hint: 'Números, etapas e destaques num painel', icon: LayoutPanelTop, tone: 'amber' },
+  { type: 'infoimg', label: 'Infográfico em imagem', hint: 'Desenhado por IA, como no NotebookLM (usa o provedor de imagens)', icon: ImageIcon, tone: 'rose' },
   { type: 'apresentacao', label: 'Apresentação', hint: 'Slides prontos para apresentar', icon: Presentation, tone: 'blue' },
   { type: 'resumo', label: 'Resumo executivo', hint: 'Visão geral, pontos-chave e conclusões', icon: FileText, tone: 'green' },
   { type: 'estudo', label: 'Guia de estudo', hint: 'Conceitos, glossário e questões', icon: BookOpen, tone: 'rose' },
@@ -24,7 +25,7 @@ const STUDIO_TILES = [
   { type: 'cartoes', label: 'Cartões de estudo', hint: 'Frente e verso para revisar', icon: Layers, tone: 'amber' }
 ];
 const TILE = Object.fromEntries(STUDIO_TILES.map(t => [t.type, t]));
-const VISUAL = new Set(['mapa', 'infografico', 'apresentacao']);
+const VISUAL = new Set(['mapa', 'infografico', 'apresentacao', 'infoimg']);
 const AUDIO_FORMATS = [['conversa', 'Conversa aprofundada'], ['breve', 'Resumo rápido'], ['debate', 'Debate'], ['critica', 'Análise crítica']];
 const AUDIO_LENGTHS = [['curto', 'Curto'], ['medio', 'Médio'], ['longo', 'Longo']];
 const MODEL_KEY = 'casa-notebook-model';
@@ -183,7 +184,9 @@ function NotebookView({ id, onBack, status, selectedModel, favorites, onToggleFa
       {viewSource && <SourceViewer id={id} source={viewSource} onClose={() => setViewSource(null)} />}
       {current && current.status === 'pronto' && (current.type === 'audio'
         ? <AudioViewer nbId={id} output={current} onClose={() => setOpenOutput(null)} />
-        : <OutputArtifact nbId={id} output={current} onClose={() => setOpenOutput(null)} onSaved={setNb} notify={notify} />)}
+        : current.type === 'infoimg'
+          ? <ImageViewer nbId={id} output={current} onClose={() => setOpenOutput(null)} />
+          : <OutputArtifact nbId={id} output={current} onClose={() => setOpenOutput(null)} onSaved={setNb} notify={notify} />)}
     </main>
   );
 }
@@ -487,6 +490,22 @@ function CustomizeDialog({ type, onClose, onGenerate }) {
           <button className="secondary-button" onClick={onClose}>Cancelar</button>
           <button className="primary-button" onClick={() => onGenerate({ focus, theme, format, length })}><Sparkles size={14} /> Gerar</button>
         </div>
+      </div>
+    </div>
+  );
+}
+
+/** Infográfico em imagem: mostra a figura gerada, com download e o roteiro usado. */
+function ImageViewer({ nbId, output, onClose }) {
+  const url = `/notebooks/${nbId}/outputs/${output.id}/image`;
+  useEffect(() => { const esc = e => { if (e.key === 'Escape') onClose(); }; window.addEventListener('keydown', esc); return () => window.removeEventListener('keydown', esc); }, [onClose]);
+  return (
+    <div className="modal-backdrop" onMouseDown={e => { if (e.target === e.currentTarget) onClose(); }}>
+      <div className="nb-dialog nb-image" role="dialog" aria-label={output.title}>
+        <div className="nb-dialog-head"><strong><ImageIcon size={16} /> {output.title}</strong><button className="icon-button" onClick={onClose} aria-label="Fechar"><X size={17} /></button></div>
+        <img className="nb-image-view" src={fileUrl(url)} alt={output.title} />
+        <details className="nb-image-prompt"><summary>Roteiro enviado ao gerador de imagens</summary><p>{output.content}</p></details>
+        <div className="nb-dialog-foot"><a className="primary-button" href={fileUrl(`${url}?download=1`)} download><Download size={14} /> Baixar imagem</a></div>
       </div>
     </div>
   );
