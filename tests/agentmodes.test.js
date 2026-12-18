@@ -163,11 +163,9 @@ test('pasta do usuário: só subpastas seguras da pasta pessoal', async () => {
   // A pasta da Cazia (e as que a contêm) nunca podem ser usadas.
   const cazia = fs.realpathSync(path.resolve((await import('node:url')).fileURLToPath(new URL('..', import.meta.url))));
   if (cazia.startsWith(home)) {
-    // Numa cópia dentro de uma pasta oculta (~/.casagpt/workspaces, onde a Cazia testa as versões que ela mesma faz),
-    // a recusa vem antes, pelo motivo "pastas ocultas"; em qualquer caso a pasta é recusada.
-    assert.throws(() => ctxLib.validateFolder(cazia), /Cazia|ocultas/);
+    assert.throws(() => ctxLib.validateFolder(cazia), /Cazia/);
     // Se a Cazia fica direto na pasta pessoal (como em ~/Cazia), a pasta de cima é a própria pasta pessoal.
-    assert.throws(() => ctxLib.validateFolder(path.dirname(cazia)), path.dirname(cazia) === home ? /pasta pessoal/ : /Cazia|ocultas/);
+    assert.throws(() => ctxLib.validateFolder(path.dirname(cazia)), path.dirname(cazia) === home ? /pasta pessoal/ : /Cazia/);
   }
   // Uma conversa sem pasta (ou com pasta inválida) usa a pasta interna.
   const internal = ctxLib.agentRoot({ id: 'cX', folder: '/etc' });

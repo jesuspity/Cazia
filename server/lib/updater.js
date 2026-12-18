@@ -108,7 +108,7 @@ export function writeState(value) { fs.mkdirSync(path.dirname(STATE_FILE), { rec
 
 // ---------- Comandos ----------
 // Ambiente limpo para npm e testes: sem as variáveis da própria Cazia (dados, túnel, vigia).
-export const cleanEnv = () => Object.fromEntries(Object.entries(process.env).filter(([k]) => !/^(CASA_|CAZIA_|INVOCATION_ID$)/.test(k)));
+const cleanEnv = () => Object.fromEntries(Object.entries(process.env).filter(([k]) => !/^(CASA_|CAZIA_|INVOCATION_ID$)/.test(k)));
 export function run(cmd, args, { timeout = 120000, cwd = ROOT, env } = {}) {
   return new Promise(resolve => {
     execFile(cmd, args, { cwd, timeout, maxBuffer: 20 * 1024 * 1024, windowsHide: true, env: env || process.env }, (error, stdout, stderr) => {
@@ -116,7 +116,7 @@ export function run(cmd, args, { timeout = 120000, cwd = ROOT, env } = {}) {
     });
   });
 }
-export const git = (args, opts = {}) => run('git', args, { timeout: 60000, ...opts });
+const git = (args, opts = {}) => run('git', args, { timeout: 60000, ...opts });
 const npmCli = () => {
   const local = path.join(path.dirname(process.execPath), process.platform === 'win32' ? 'npm.cmd' : 'npm');
   return fs.existsSync(local) ? local : 'npm';
@@ -124,20 +124,8 @@ const npmCli = () => {
 // Sem caminhos absolutos (a pasta do programa pode ter o nome ou o e-mail do usuário).
 const HOME = process.env.HOME || '';
 export const scrubPaths = text => String(text).split(ROOT).join('.').split(encodeURI(ROOT)).join('.').split(HOME).join('~');
-/**
- * Resumo de uma falha de comando para mostrar na tela. Nos testes, vai direto à seção "failing tests"
- * (nome e motivo de cada teste que falhou) e corta linhas enormes, como um texto de prompt inteiro
- * impresso numa comparação, que escondiam o nome do teste.
- */
-export function failureTail(text) {
-  const lines = String(text || '').trim().split('\n').map(l => (l.length > 260 ? `${l.slice(0, 260)}…` : l));
-  const at = lines.findIndex(l => /^✖ failing tests:/.test(l));
-  if (at >= 0) return lines.slice(at, at + 40).join('\n');
-  const failed = lines.filter(l => /^\s*✖ /.test(l));
-  return (failed.length ? [...failed.slice(0, 15), '…', ...lines.slice(-8)] : lines.slice(-15)).join('\n');
-}
-export const tail = r => scrubPaths(`${r.error}\n${failureTail(r.stderr || r.stdout)}`.trim()).slice(-2500);
-export const localVersion = () => { try { return JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8')).version; } catch { return '?'; } };
+const tail = r => scrubPaths(`${r.error}\n${(r.stderr || r.stdout).trim().split('\n').slice(-15).join('\n')}`.trim()).slice(-2500);
+const localVersion = () => { try { return JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8')).version; } catch { return '?'; } };
 // Quem reinicia o programa depois de atualizar: o vigia do macOS (launchd, CAZIA_SUPERVISED=1)
 // ou o systemd do Linux (que define INVOCATION_ID). No systemd, sair com código diferente de zero
 // faz o serviço subir de novo com Restart=on-failure ou Restart=always.
@@ -148,7 +136,7 @@ export const restartExitCode = () => (restartMode() === 'systemd' ? RESTART_EXIT
 // Versão que está rodando (lida ao abrir o programa). Se os arquivos forem de outra versão,
 // a atualização foi instalada e falta reiniciar.
 const RUNNING = localVersion();
-export const restartHint = () => (process.platform === 'linux'
+const restartHint = () => (process.platform === 'linux'
   ? 'Reinicie o serviço da Cazia (sudo systemctl restart cazia) ou o programa.'
   : 'Feche e abra o programa (start.command). Para reiniciar sozinho, instale o serviço uma vez: zsh scripts/instalar-servico.sh.');
 
@@ -197,7 +185,7 @@ async function buildUi() {
   return r.ok ? { ok: true } : { ok: false, detail: tail(r) };
 }
 /** Instala dependências (se mudaram) e compila a versão que estiver no disco (usado para voltar). */
-export async function installAndBuild({ deps }) {
+async function installAndBuild({ deps }) {
   if (deps || missingDeps().length) { const d = await installDeps(); if (!d.ok) return { ...d, where: 'deps' }; }
   const b = await buildUi();
   return b.ok ? b : { ...b, where: 'build' };
@@ -237,12 +225,7 @@ export async function applyUpdate({ wait = false, log = () => {}, onRestart = ()
   writeState({ ...readState(), prev, from, phase: 'applying', startedAt: Date.now() });
 
   step('download', 'running');
-  let pull = await git(['pull', '--ff-only', 'origin', 'main'], { timeout: 120000 });
-  // Versões feitas pela própria Cazia (Erros e aprimoramentos) deixam commits locais: junta com a do GitHub.
-  if (!pull.ok && Number((await git(['rev-list', '--count', 'origin/main..HEAD'])).stdout.trim()) > 0) {
-    pull = await git(['-c', 'user.name=Cazia', '-c', 'user.email=cazia@localhost', 'merge', '--no-edit', 'origin/main'], { timeout: 120000 });
-    if (!pull.ok) await git(['merge', '--abort']);
-  }
+  const pull = await git(['pull', '--ff-only', 'origin', 'main'], { timeout: 120000 });
   if (!pull.ok) {
     step('download', 'error');
     return fail(`Não consegui baixar a atualização (nada foi alterado): ${tail(pull)}`, { log, from, rolledBack: false });

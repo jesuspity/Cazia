@@ -346,10 +346,7 @@ export function cleanStudioText(text) {
   const header = /^(?:(?:tipo|id|titulo|título|tema)\s*:.*\n){1,5}---\n/i.exec(t);
   if (header) t = t.slice(header[0].length).trim();
   // Números de trecho [3] não fazem sentido fora da conversa (não há onde clicar).
-  const strip = s => s.replace(/[ \t]?(?:\[\d{1,3}(?:[,–-]\s?\d{1,3})*\])+/g, '');
-  // Em páginas HTML, scripts e estilos ficam intactos ([45, 30], data[0] são código, não citações).
-  if (/^<(?:!doctype|html)/i.test(t)) return t.split(/(<(script|style)\b[\s\S]*?<\/\2>)/i).map((part, i) => (i % 3 === 0 ? strip(part) : i % 3 === 1 ? part : '')).join('');
-  return strip(t);
+  return t.replace(/[ \t]?(?:\[\d{1,3}(?:[,–-]\s?\d{1,3})*\])+/g, '');
 }
 const titleFrom = (content, fallback) => (/^#\s+(.+)$/m.exec(content)?.[1] || /<h1[^>]*>([\s\S]*?)<\/h1>/i.exec(content)?.[1]?.replace(/<[^>]+>/g, '') || fallback).replace(/[*_`]/g, '').trim().slice(0, 120);
 
@@ -533,8 +530,7 @@ export function recoverStuckOutputs() {
 }
 
 /** Imagem do Infográfico em imagem: guarda o arquivo e devolve { file, mime }. */
-export function saveOutputImage(owner, id, outId, buffer, mime = 'image/png') {
-  if (!load(owner, id)?.outputs.some(o => o.id === outId)) return null; // apagado durante a geração
+export function saveOutputImage(id, outId, buffer, mime = 'image/png') {
   const ext = /jpe?g/.test(mime) ? 'jpg' : /webp/.test(mime) ? 'webp' : 'png';
   const dir = path.join(dirOf(id), 'img', outId);
   fs.rmSync(dir, { recursive: true, force: true });
@@ -555,11 +551,7 @@ export function parseImageBrief(text) {
   const start = t.indexOf('{'); const end = t.lastIndexOf('}');
   if (start >= 0 && end > start) t = t.slice(start, end + 1);
   let json = null;
-  try { json = JSON.parse(t); } catch {
-    // Alguns modelos quebram a linha dentro do texto: pega os campos direto.
-    const field = key => new RegExp(`"${key}"\\s*:\\s*"([\\s\\S]*?)"\\s*(?:,\\s*"\\w+"\\s*:|}\\s*$)`).exec(t)?.[1]?.replace(/\\"/g, '"');
-    json = { titulo: field('titulo'), prompt: field('prompt') };
-  }
+  try { json = JSON.parse(t); } catch { /* sem JSON */ }
   const prompt = String(json?.prompt || '').trim();
   return { title: String(json?.titulo || '').trim().slice(0, 120), prompt: prompt.length >= 80 ? prompt.slice(0, 3800) : '' };
 }

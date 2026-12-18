@@ -1,5 +1,10 @@
 # Histórico de versões
 
+## 6.10.2 — Volta ao programa da 6.9.1 (sem Erros e aprimoramentos pela própria Cazia)
+
+- **Removido** o módulo em que a Cazia corrigia e aprimorava o próprio código (aba Erros e aprimoramentos, conversas de correção, aplicar nova versão, voltar à versão anterior e o AGENTS.md). O programa volta a ser o da 6.9.1; a aba Erros volta a ser só o registro de falhas.
+- As versões 6.10.0 e 6.10.1 continuam neste histórico só como registro.
+
 ## 6.10.1 — Falha de testes mais clara em Erros e aprimoramentos
 
 - **Testes na cópia do código:** um teste da pasta do Agente falhava só quando o programa ficava dentro de uma pasta oculta (como a cópia em `~/.casagpt/workspaces`, onde a Cazia testa as versões que faz), porque a pasta era recusada por outro motivo. O teste agora aceita os dois motivos; a recusa continua igual. Sem isso, **toda** versão feita pela Cazia no Mac era barrada nos testes.
