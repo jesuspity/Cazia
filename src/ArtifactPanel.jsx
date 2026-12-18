@@ -10,6 +10,7 @@ import { DocEditor, HtmlTextEditor, InfographicView, MindmapView, SheetGrid, Sli
 import { MindTreeView } from './MindTree.jsx';
 import { splitSlides } from './richtext.js';
 import { parseSheet } from './sheet.js';
+import { kitHead, usesKit, withKit } from './designKit.js';
 
 // Política de segurança da página: sem rede de dados (fetch/XHR/WebSocket), só scripts embutidos e de CDNs conhecidas.
 const CSP = "default-src 'none'; script-src 'unsafe-inline' 'unsafe-eval' https://cdn.jsdelivr.net https://cdnjs.cloudflare.com https://unpkg.com https://esm.sh; style-src 'unsafe-inline' https:; img-src data: blob: https:; font-src data: https:; media-src data: blob: https:; connect-src 'none'; frame-src 'none'; form-action 'none'";
@@ -17,8 +18,10 @@ const CSP = "default-src 'none'; script-src 'unsafe-inline' 'unsafe-eval' https:
 const HELPER = `<script data-casa-helper>addEventListener('message',function(e){if(e.source!==parent||!e.data)return;var d=e.data;if(d.type==='casa-print'){print();return;}if(d.type==='casa-dom'){parent.postMessage({type:'casa-dom',id:d.id,html:document.documentElement.outerHTML,width:document.documentElement.scrollWidth},'*');}});</script>`;
 
 export function buildSrcDoc(html) {
-  const meta = `<meta http-equiv="Content-Security-Policy" data-casa-csp="1" content="${CSP}">${HELPER}`;
   const source = String(html || '');
+  // Kit de design da Cazia (classes cz- e ícones data-icon), só quando a página o usa.
+  const kit = usesKit(source) && !source.includes('data-casa-kit') ? kitHead() : '';
+  const meta = `<meta http-equiv="Content-Security-Policy" data-casa-csp="1" content="${CSP}">${HELPER}${kit}`;
   for (const re of [/<head[^>]*>/i, /<html[^>]*>/i, /<!doctype[^>]*>/i]) {
     const match = re.exec(source);
     if (match) return source.slice(0, match.index + match[0].length) + meta + source.slice(match.index + match[0].length);
@@ -251,7 +254,7 @@ export default function ArtifactPanel({ artifacts, activeId, live, sending, onSe
       const type = artifact.type;
       if (format === 'src' || (format === 'md' && type !== 'planilha') || format === 'mmd' || format === 'json' || (format === 'svg' && type === 'svg') || (format === 'html' && type === 'html')) {
         const mime = { md: 'text/markdown', mmd: 'text/plain', json: 'application/json', svg: 'image/svg+xml', html: 'text/html' }[format] || ARTIFACT_TYPES[type]?.mime || 'text/plain';
-        x.saveText(format === 'src' ? filename : `${base}.${format}`, text, mime);
+        x.saveText(format === 'src' ? filename : `${base}.${format}`, format === 'html' && type === 'html' ? withKit(text) : text, mime);
       } else if (format === 'csv') x.saveText(`${base}.csv`, `﻿${text}`, 'text/csv');
       else if (format === 'docx') await x.exportDocx(`${base}.docx`, artifact.title, content, theme);
       else if (format === 'pptx') await x.exportPptx(`${base}.pptx`, artifact.title, splitSlides(content), theme);

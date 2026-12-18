@@ -4,6 +4,7 @@ import path from 'node:path';
 import fs from 'node:fs';
 import crypto from 'node:crypto';
 import os from 'node:os';
+import { cleanRepair, repairMessages } from './lib/blockRepair.js';
 import { ROOT, UPLOADS_DIR, listChats, listTags, getChat, saveChat, createChat, deleteChat, newId, uploadPath, saveUpload } from './lib/storage.js';
 import { getSettings, saveSettings, publicSettings, resolveKey, PROVIDER_PRESETS } from './lib/settings.js';
 import { listAllModels, listProviderModels, clearModelCache, streamChat, streamChatWithTools, isLocalProvider } from './lib/providers.js';
@@ -2199,6 +2200,14 @@ app.get('/api/browser/extension.zip', wrap(async (req, res) => {
   res.setHeader('Content-Type', 'application/zip');
   res.setHeader('Content-Disposition', `attachment; filename*=UTF-8''${BROWSERS[browser].folder}.zip`);
   res.send(await zip.generateAsync({ type: 'nodebuffer', compression: 'DEFLATE' }));
+}));
+
+// Conserto automático de diagrama/gráfico que não abriu: devolve só o código corrigido.
+app.post('/api/repair-block', wrap(async (req, res) => {
+  const { kind, code, error, model } = req.body || {};
+  const messages = repairMessages(String(kind || ''), code, error);
+  const { text } = await completeText(req.user, typeof model === 'string' ? model : '', messages, { signal: AbortSignal.timeout(90_000) });
+  res.json({ code: cleanRepair(text, kind) });
 }));
 
 app.use('/api', (_req, res) => res.status(404).json({ error: 'Rota não encontrada.' }));

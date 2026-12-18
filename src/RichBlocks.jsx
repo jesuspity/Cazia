@@ -5,6 +5,8 @@ import { createPortal } from 'react-dom';
 import katex from 'katex';
 import { AlertCircle, BarChart3, Check, Code2, Copy, Download, ExternalLink, Image as ImageIcon, Shapes, Sigma, Workflow, X } from 'lucide-react';
 import { chartSummary, parseChartSpec, sampleFunctions, PALETTE } from './chartSpec.js';
+import { buildSpecialConfig, registerSpecial } from './chartSpecial.js';
+import { cachedFix, quickFixMermaid, repairBlock } from './blockRepair.js';
 import { KATEX_OPTIONS } from './mathText.js';
 import { fileUrl } from './api.js';
 import { canvasMeasure, isMermaidMindmap, renderMindmap } from './mindmap.js';
@@ -44,7 +46,7 @@ function CopyButton({ text, label = 'Copiar' }) {
 }
 
 /** Moldura comum: título, alternar entre visual e código, baixar e copiar. */
-function VisualFrame({ icon, label, code, onDownload, downloadLabel = 'Baixar', status, error, className = '', children }) {
+function VisualFrame({ icon, label, code, onDownload, downloadLabel = 'Baixar', status, error, note, className = '', children }) {
   const [showCode, setShowCode] = useState(false);
   const failed = status === 'error';
   return (
@@ -67,11 +69,22 @@ function VisualFrame({ icon, label, code, onDownload, downloadLabel = 'Baixar', 
       {(showCode || failed) && <pre><code>{code}</code></pre>}
       <div className="visual-body" hidden={showCode || failed}>
         {status === 'pending' && <div className="visual-pending"><span className="thinking-pulse" /> {label === 'Gráfico' ? 'Desenhando o gráfico…' : label === 'Diagrama' ? 'Montando o diagrama…' : 'Desenhando…'}</div>}
+        {status === 'repairing' && <div className="visual-pending"><span className="thinking-pulse" /> {label === 'Gráfico' ? 'O gráfico veio com um erro; corrigindo…' : 'O diagrama veio com um erro; corrigindo…'}</div>}
+        {note && status === 'ok' && <div className="visual-note">{note}</div>}
         {children}
       </div>
     </div>
   );
 }
+
+// Código em uso: o original ou o conserto já guardado deste bloco.
+function useFixed(kind, code) {
+  const initial = () => { const c = cachedFix(kind, code); return c && c !== '!' ? c : ''; };
+  const [fixed, setFixed] = useState(initial);
+  useEffect(() => { setFixed(initial()); }, [kind, code]); // eslint-disable-line react-hooks/exhaustive-deps
+  return [fixed, setFixed];
+}
+const FIXED_NOTE = 'Corrigido automaticamente pela Cazia (o código original tinha um erro).';
 
 // ---------- Gráficos ----------
 
@@ -224,6 +237,7 @@ function buildChartConfig(spec, sampled, colors) {
       label: s.name, data, borderColor: isBar && colorScale ? scaleColors(data, c) : c,
       backgroundColor: isBar ? (colorScale ? scaleColors(data, c) : withAlpha(c, 0.88)) : area ? withAlpha(c, 0.22) : c,
       ...(isBar ? { borderRadius: 6, borderSkipped: 'start', maxBarThickness: 64, borderWidth: 0, valueLabels: showValues, labelColor: colors.text } : {}),
+      ...(isBar && spec.histogram ? { barPercentage: 1, categoryPercentage: 1, borderRadius: 2, maxBarThickness: undefined, borderWidth: 1, borderColor: colors.panel } : {}),
       fill: area ? 'origin' : false,
       ...(isBar ? {} : { borderWidth: spec.type === 'scatter' ? 0 : 2 }),
       pointRadius: spec.type === 'scatter' ? 4 : data.length > 60 ? 0 : 3,
@@ -287,27 +301,36 @@ export function ChartBlock({ code, closed }) {
   const canvasRef = useRef(null);
   const chartRef = useRef(null);
   const [state, setState] = useState({ status: 'pending' });
+  const [fixed, setFixed] = useFixed('grafico', code);
+  const active = fixed || code;
 
   useEffect(() => {
     if (!closed) return undefined;
     let cancelled = false;
     (async () => {
       try {
-        const spec = parseChartSpec(code);
+        const spec = parseChartSpec(active);
         const [{ default: Chart }, sampled] = await Promise.all([
           import('chart.js/auto'),
           spec.type === 'function' || spec.functions.length ? sampleFunctions(spec) : null
         ]);
+        if (spec.special) await registerSpecial(Chart, spec.type);
         if (cancelled || !canvasRef.current) return;
         chartRef.current?.destroy();
-        chartRef.current = new Chart(canvasRef.current, buildChartConfig(spec, sampled, themeColors()));
-        setState({ status: 'ok', title: spec.title, pie: ['pie', 'doughnut', 'polarArea'].includes(spec.type), summary: chartSummary(spec) });
+        chartRef.current = new Chart(canvasRef.current, spec.special ? buildSpecialConfig(spec, themeColors(), background) : buildChartConfig(spec, sampled, themeColors()));
+        setState({ status: 'ok', title: spec.title, pie: ['pie', 'doughnut', 'polarArea', 'gauge'].includes(spec.type), tall: ['sankey', 'treemap', 'heatmap'].includes(spec.type), summary: chartSummary(spec) });
       } catch (error) {
-        if (!cancelled) setState({ status: 'error', error: `Não foi possível desenhar o gráfico: ${error.message}` });
+        if (cancelled) return;
+        const message = `Não foi possível desenhar o gráfico: ${error.message}`;
+        if (fixed) { setState({ status: 'error', error: message }); return; }
+        setState({ status: 'repairing' });
+        const repaired = await repairBlock('grafico', code, error.message, { validate: c => parseChartSpec(c) });
+        if (cancelled) return;
+        if (repaired) setFixed(repaired); else setState({ status: 'error', error: message });
       }
     })();
     return () => { cancelled = true; };
-  }, [code, closed, theme]);
+  }, [active, closed, theme]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => () => chartRef.current?.destroy(), []);
 
@@ -318,13 +341,13 @@ export function ChartBlock({ code, closed }) {
   };
 
   return (
-    <VisualFrame icon={<BarChart3 size={13} />} label="Gráfico" code={code} status={closed ? state.status : 'pending'} error={state.error} onDownload={download} downloadLabel="Baixar PNG">
+    <VisualFrame icon={<BarChart3 size={13} />} label="Gráfico" code={active} status={closed ? state.status : 'pending'} error={state.error} note={fixed ? FIXED_NOTE : ''} onDownload={download} downloadLabel="Baixar PNG">
       {state.status === 'ok' && state.summary?.length > 0 && (
         <div className="chart-stats">
           {state.summary.map((item, i) => <div key={i}><span>{item.label}</span><strong>{item.value}</strong>{item.hint && <small>{item.hint}</small>}</div>)}
         </div>
       )}
-      <div className={`chart-wrap ${state.pie ? 'pie' : ''}`} hidden={state.status !== 'ok'}><canvas ref={canvasRef} role="img" aria-label={state.title || 'Gráfico'} /></div>
+      <div className={`chart-wrap ${state.pie ? 'pie' : ''} ${state.tall ? 'tall' : ''}`} hidden={state.status !== 'ok'}><canvas ref={canvasRef} role="img" aria-label={state.title || 'Gráfico'} /></div>
     </VisualFrame>
   );
 }
@@ -368,9 +391,16 @@ export function MermaidBlock({ code, closed }) {
   return <MermaidDiagram code={code} closed={closed} />;
 }
 
+async function mermaidValid(code) {
+  const mermaid = (await import('mermaid')).default;
+  return mermaid.parse(code, { suppressErrors: true });
+}
+
 function MermaidDiagram({ code, closed }) {
   const [state, setState] = useState({ status: 'pending' });
   const artifactTheme = useContext(ArtifactThemeContext);
+  const [fixed, setFixed] = useFixed('mermaid', code);
+  const active = fixed || code;
 
   useEffect(() => {
     if (!closed) return undefined;
@@ -388,22 +418,32 @@ function MermaidDiagram({ code, closed }) {
           sequence: { wrap: true, width: 180 },
           gantt: { useWidth: 1100 }
         });
-        const valid = await mermaid.parse(code, { suppressErrors: true });
+        const valid = await mermaid.parse(active, { suppressErrors: true });
         if (!valid) throw new Error('o diagrama tem um erro de sintaxe.');
-        const { svg } = await mermaid.render(id, code);
+        const { svg } = await mermaid.render(id, active);
         if (!cancelled) setState({ status: 'ok', svg });
       } catch (error) {
-        if (!cancelled) setState({ status: 'error', error: `Não foi possível montar o diagrama: ${error.message}` });
+        if (cancelled) return;
+        const message = `Não foi possível montar o diagrama: ${error.message}`;
+        if (fixed) { setState({ status: 'error', error: message }); return; }
+        // O conserto roda fora da fila (pode levar alguns segundos) para não travar os outros diagramas.
+        setState({ status: 'repairing' });
+        let detail = error.message;
+        try { (await import('mermaid')).default.parse(code); } catch (e) { detail = e?.message || detail; }
+        repairBlock('mermaid', code, detail, { localFix: quickFixMermaid, validate: mermaidValid }).then(repaired => {
+          if (cancelled) return;
+          if (repaired) setFixed(repaired); else setState({ status: 'error', error: message });
+        });
       } finally {
         document.getElementById(`d${id}`)?.remove();
         document.getElementById(id)?.remove();
       }
     });
     return () => { cancelled = true; };
-  }, [code, closed, artifactTheme]);
+  }, [active, closed, artifactTheme]); // eslint-disable-line react-hooks/exhaustive-deps
 
   return (
-    <VisualFrame icon={<Workflow size={13} />} label="Diagrama" code={code} status={closed ? state.status : 'pending'} error={state.error}
+    <VisualFrame icon={<Workflow size={13} />} label="Diagrama" code={active} status={closed ? state.status : 'pending'} error={state.error} note={fixed ? FIXED_NOTE : ''}
       onDownload={() => saveBlob(new Blob([mermaidSvgFile(state.svg)], { type: 'image/svg+xml' }), 'diagrama.svg')} downloadLabel="Baixar SVG">
       {state.status === 'ok' && <div className="mermaid-view" dangerouslySetInnerHTML={{ __html: state.svg }} />}
     </VisualFrame>

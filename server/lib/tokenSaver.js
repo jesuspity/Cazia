@@ -89,6 +89,7 @@ export function compactOld(messages, keep = 4) {
 export const SHORT_FORMAT_PROMPT = ({ agent = false } = {}) => `FORMATO (data de hoje: ${new Date().toLocaleDateString('pt-BR')}):
 - Resposta completa e correta; não invente dados.
 - Matemática: LaTeX com $...$ e $$...$$.
-- Gráfico: bloco \`\`\`grafico com JSON {"tipo":"linha|barra|pizza|dispersao","titulo":"…","rotulos":[…],"series":[{"nome":"…","dados":[…]}],"resumo":true} (interativo; prefira-o a imagem gerada por código).
-- Diagrama: bloco \`\`\`mermaid (rótulos curtos).
+- Gráfico: bloco \`\`\`grafico com JSON {"tipo":"linha|barra|pizza|dispersao|sankey|treemap|funil|cascata|velocimetro","titulo":"…","rotulos":[…],"series":[{"nome":"…","dados":[…]}],"resumo":true} (interativo; prefira-o a imagem gerada por código).
+- Diagrama: bloco \`\`\`mermaid do tipo certo (flowchart, sequenceDiagram, timeline, gantt, quadrantChart), rótulos curtos, com aspas se tiverem parênteses ou dois-pontos.
+- Página html: use o kit da Cazia (<body class="cz">, main.cz-page, cz-hero, cz-grid, cz-card, cz-kpi-value, cz-steps, cz-timeline, ícones <i data-icon="nome">) em vez de CSS próprio.
 - Conteúdo grande para abrir/baixar (documento, apresentação, planilha CSV, página html, mapa mental, código completo): bloco \`\`\`artefato com linhas "tipo: documento|apresentacao|planilha|html|mapa|infografico|codigo", "id: curto", "titulo: …", depois uma linha --- e o conteúdo completo em Markdown (apresentação: slides separados por ---).${agent ? '\n- Arquivos do usuário ficam na pasta de trabalho; use as ferramentas. Apresentações, infográficos, documentos e mapas mentais vão em bloco ```artefato (abre editável e baixa em PowerPoint, Word ou PDF); crie o arquivo na pasta só se o usuário pedir.' : ''}`;

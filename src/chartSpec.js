@@ -10,8 +10,18 @@ const TYPES = {
   rosca: 'doughnut', donut: 'doughnut', doughnut: 'doughnut',
   dispersao: 'scatter', 'dispersão': 'scatter', scatter: 'scatter', pontos: 'scatter',
   radar: 'radar', polar: 'polarArea', polararea: 'polarArea',
-  funcao: 'function', 'função': 'function', funcoes: 'function', 'funções': 'function', function: 'function', functions: 'function', plot: 'function'
+  funcao: 'function', 'função': 'function', funcoes: 'function', 'funções': 'function', function: 'function', functions: 'function', plot: 'function',
+  sankey: 'sankey', fluxo: 'sankey', fluxos: 'sankey',
+  treemap: 'treemap', 'mapa-de-areas': 'treemap', 'mapa-de-áreas': 'treemap', blocos: 'treemap',
+  'mapa-de-calor': 'heatmap', calor: 'heatmap', heatmap: 'heatmap', matriz: 'heatmap',
+  funil: 'funnel', funnel: 'funnel',
+  cascata: 'waterfall', waterfall: 'waterfall', ponte: 'waterfall',
+  velocimetro: 'gauge', 'velocímetro': 'gauge', medidor: 'gauge', gauge: 'gauge',
+  histograma: 'histogram', histogram: 'histogram'
 };
+
+/** Tipos desenhados por extensões do Chart.js ou montados pela Cazia (não usam séries comuns). */
+export const SPECIAL_TYPES = new Set(['sankey', 'treemap', 'heatmap', 'funnel', 'waterfall', 'gauge']);
 
 export const PALETTE = ['#3f63b8', '#22a06b', '#e5a00d', '#e5484d', '#0ea5c6', '#d6409f', '#7cb518', '#3b82f6', '#f97316', '#64748b'];
 
@@ -95,6 +105,7 @@ export function parseChartSpec(code) {
     .filter(f => f.expr);
   const rawType = text(first(spec.tipo, spec.type)).toLowerCase();
   const type = TYPES[rawType] || (functions.length ? 'function' : 'line');
+  if (SPECIAL_TYPES.has(type) || type === 'histogram') return parseSpecial(spec, type);
   let series = normalizeSeries(first(spec.series, spec.datasets, spec['séries'], spec.conjuntos));
   if (!series.length) {
     const data = first(spec.dados, spec.data, spec.valores, spec.values);
@@ -121,6 +132,90 @@ export function parseChartSpec(code) {
     colorScale: flag(first(spec.escala, spec.escalaDeCor, spec.gradiente, spec.colorScale)),
     summary: first(spec.resumo, spec.destaques_numericos, spec.estatisticas, spec['estatísticas'], spec.summary, spec.stats)
   });
+}
+
+/** Sankey, treemap, mapa de calor, funil, cascata, velocímetro e histograma. */
+function parseSpecial(spec, type) {
+  const base = {
+    type,
+    title: text(first(spec.titulo, spec['título'], spec.title)),
+    subtitle: text(first(spec.subtitulo, spec['subtítulo'], spec.subtitle, spec.descricao)),
+    xLabel: axisLabel(spec, 'x'), yLabel: axisLabel(spec, 'y'),
+    unit: text(first(spec.unidade, spec.unit, spec.sufixo, spec.suffix)),
+    labels: [], series: [], functions: [], points: [], xRange: null, yRange: null, stacked: false, showValues: null, colorScale: null,
+    summary: first(spec.resumo, spec.destaques_numericos, spec.summary)
+  };
+  const labels = (first(spec.rotulos, spec['rótulos'], spec.labels, spec.categorias, spec.categories, spec.etapas) || []).map(text);
+  const rawData = first(spec.dados, spec.data, spec.valores, spec.values);
+  const values = (Array.isArray(rawData) ? rawData : first(spec.series, spec.datasets)?.[0]?.dados || first(spec.series, spec.datasets)?.[0]?.data || []).map(v => (v === null ? null : num(v)));
+  const fail = message => { throw new Error(message); };
+
+  if (type === 'sankey') {
+    const flows = (first(spec.fluxos, spec.links, spec.ligacoes, spec['ligações'], spec.flows) || []).slice(0, 300).map(f => (Array.isArray(f)
+      ? { from: text(f[0]), to: text(f[1]), flow: num(f[2]) }
+      : { from: text(first(f.de, f.from, f.origem, f.source)), to: text(first(f.para, f.to, f.destino, f.target)), flow: num(first(f.valor, f.value, f.flow, f.quantidade)) }))
+      .filter(f => f.from && f.to && f.from !== f.to && Number.isFinite(f.flow) && f.flow > 0);
+    if (!flows.length) fail('O Sankey precisa de "fluxos": [{"de":"A","para":"B","valor":10}].');
+    return { ...base, special: { flows } };
+  }
+  if (type === 'treemap') {
+    let items = (first(spec.itens, spec.items, spec.blocos) || []).map(it => (Array.isArray(it)
+      ? { nome: text(it[0]), valor: num(it[1]), grupo: text(it[2]) }
+      : { nome: text(first(it.nome, it.name, it.rotulo, it.label)), valor: num(first(it.valor, it.value, it.v)), grupo: text(first(it.grupo, it.group, it.categoria)) }));
+    if (!items.length && labels.length) items = labels.map((nome, i) => ({ nome, valor: values[i], grupo: '' }));
+    items = items.filter(it => it.nome && Number.isFinite(it.valor) && it.valor > 0).slice(0, 200);
+    if (!items.length) fail('O treemap precisa de "itens": [{"nome":"A","valor":10,"grupo":"opcional"}].');
+    return { ...base, special: { items, grouped: items.some(it => it.grupo) } };
+  }
+  if (type === 'heatmap') {
+    const rows = (first(spec.linhas, spec.rows, spec.y) || []).map(text);
+    const cols = (first(spec.colunas, spec.columns, spec.cols, spec.x) || []).map(text);
+    const matrix = (first(spec.valores, spec.values, spec.matriz, spec.dados, spec.data) || []).slice(0, 60).map(r => (Array.isArray(r) ? r.slice(0, 60).map(num) : []));
+    if (!rows.length || !cols.length || !matrix.length) fail('O mapa de calor precisa de "linhas", "colunas" e "valores" (uma lista por linha).');
+    const cells = [];
+    rows.forEach((y, i) => cols.forEach((x, j) => { const v = matrix[i]?.[j]; if (Number.isFinite(v)) cells.push({ x, y, v }); }));
+    if (!cells.length) fail('O mapa de calor não tem valores numéricos.');
+    return { ...base, special: { rows, cols, cells } };
+  }
+  if (type === 'gauge') {
+    const value = num(first(spec.valor, spec.value, spec.atual, values[0]));
+    const min = num(first(spec.min, spec.minimo, spec['mínimo'], 0));
+    const max = num(first(spec.max, spec.maximo, spec['máximo'], spec.meta, 100));
+    if (!Number.isFinite(value) || !Number.isFinite(min) || !Number.isFinite(max) || max <= min) fail('O velocímetro precisa de "valor", "min" e "max" numéricos.');
+    const bands = (first(spec.faixas, spec.bands, spec.zonas) || []).map(b => ({ ate: num(first(b.ate, b['até'], b.to, b.max)), cor: text(first(b.cor, b.color)), nome: text(first(b.nome, b.label)) })).filter(b => Number.isFinite(b.ate));
+    return { ...base, special: { value, min, max, bands, label: text(first(spec.rotulo, spec['rótulo'], spec.legenda, spec.label)) } };
+  }
+  if (type === 'histogram') {
+    const raw = values.filter(Number.isFinite);
+    if (raw.length < 2) fail('O histograma precisa da lista de "valores" medidos (pelo menos 2).');
+    const lo = Math.min(...raw), hi = Math.max(...raw);
+    const bins = Math.max(2, Math.min(40, Math.round(num(first(spec.classes, spec.faixas, spec.bins)) || Math.ceil(Math.log2(raw.length) + 1))));
+    const width = (hi - lo) / bins || 1;
+    const counts = Array(bins).fill(0);
+    for (const v of raw) counts[Math.min(bins - 1, Math.floor((v - lo) / width))] += 1;
+    const f = v => (+v.toFixed(2)).toLocaleString('pt-BR');
+    return finish({ ...base, type: 'bar', histogram: true, colorScale: false, yLabel: base.yLabel || 'Frequência',
+      labels: counts.map((_, i) => `${f(lo + i * width)}–${f(lo + (i + 1) * width)}`), series: [{ name: 'Frequência', data: counts }] });
+  }
+  // Funil e cascata: rótulos + valores.
+  if (!labels.length || !values.length) fail(`O ${type === 'funnel' ? 'funil' : 'gráfico em cascata'} precisa de "rotulos" e "dados".`);
+  if (type === 'funnel') {
+    const steps = labels.map((l, i) => ({ label: l, value: values[i] })).filter(s => Number.isFinite(s.value)).slice(0, 12);
+    return { ...base, special: { steps } };
+  }
+  const startIsTotal = first(spec.inicio, spec['início'], spec.start) !== false;
+  const finalTotal = first(spec.total, spec.final, spec.totalFinal);
+  const bars = [];
+  let cum = 0;
+  labels.slice(0, 40).forEach((label, i) => {
+    const v = values[i];
+    if (i === 0 && startIsTotal && Number.isFinite(v)) { cum = v; bars.push({ label, from: 0, to: v, kind: 'total', value: v }); return; }
+    if (!Number.isFinite(v)) { bars.push({ label, from: 0, to: cum, kind: 'total', value: cum }); return; }
+    bars.push({ label, from: cum, to: cum + v, kind: v >= 0 ? 'up' : 'down', value: v });
+    cum += v;
+  });
+  if (finalTotal !== undefined && finalTotal !== false) bars.push({ label: typeof finalTotal === 'string' ? finalTotal : 'Total', from: 0, to: cum, kind: 'total', value: cum });
+  return { ...base, special: { bars } };
 }
 
 /** true/false explícitos; qualquer outro valor = automático (null). */

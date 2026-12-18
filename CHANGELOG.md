@@ -1,5 +1,14 @@
 # Histórico de versões
 
+## 6.8.0 — Artefatos com acabamento profissional: kit de design, gráficos novos e conserto automático
+
+- **Kit de design das páginas:** as páginas HTML criadas pela IA passam a usar peças prontas da Cazia: capa com faixa colorida, cartões, números em destaque com variação, etapas numeradas, linha do tempo, barras, pirâmide, matriz 2×2, avisos, citação, tabela, botões e campos. Há 7 temas de cor e modo escuro, e 90 ícones (Lucide, licença ISC) com `<i data-icon="nome">`. O modelo monta a página com essas peças em vez de inventar o visual a cada resposta. O kit vai junto no HTML baixado, no PNG e no PDF, e a edição visual guarda só a marcação (`src/designKit.js`, `src/kitIcons.js`).
+- **Gráficos novos** no bloco `grafico`: Sankey, treemap (com grupos), mapa de calor, funil, cascata, velocímetro (com faixas de cor) e histograma. Os três primeiros usam extensões oficiais do Chart.js, de licença MIT: chartjs-chart-sankey, chartjs-chart-treemap e chartjs-chart-matrix (`src/chartSpecial.js`).
+- **Conserto automático:** quando um diagrama Mermaid ou um gráfico vem com erro, a Cazia primeiro tenta um ajuste local sem custo (aspas nos rótulos com parênteses ou dois-pontos). Se não der, pede o conserto uma vez ao modelo escolhido (`POST /api/repair-block`). O resultado fica guardado no navegador e aparece com o aviso "Corrigido automaticamente".
+- **Catálogo de diagramas:** o modelo escolhe o tipo certo de diagrama para cada pergunta: fluxograma, organograma, arquitetura em camadas, sequência, estados, linha do tempo, cronograma, matriz de prioridade, banco de dados ou jornada. Pirâmide, Venn, ciclo e matriz vão em figura ou página com o kit.
+- **Figuras técnicas:** regras para esquemas em SVG (unifilares e circuitos com símbolos normalizados, corpo livre, vigas, geometria com cotas, química e biologia), com legenda, unidades e rótulos que não se sobrepõem.
+- Referências usadas para as regras, resumidas com palavras próprias: cathrynlavery/diagram-design, softaworks/agent-toolkit mermaid-diagrams, github/awesome-copilot e anthropics/knowledge-work-plugins data-visualization.
+
 ## 6.7.0 — Apresentações PowerPoint abertas como no original, editáveis, e artefatos mais caprichados
 
 - **PowerPoint na interface:** um .pptx criado pelo Agente ou pelo Trabalho (ou qualquer .pptx da pasta, da referência ou anexado) abre no painel desenhado como no original: caixas, cores, fontes, tabelas e imagens, com miniaturas, setas do teclado e tela cheia para apresentar (`server/lib/pptxRender.js`, `src/PptxDeck.jsx`).

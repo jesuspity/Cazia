@@ -305,7 +305,9 @@ export function prepareEditableHtml(html) {
 /** Desfaz o preparo: devolve os scripts e eventos originais e tira o que a Cazia inseriu. */
 export function restoreEditedHtml(html) {
   const doc = new DOMParser().parseFromString(String(html || ''), 'text/html');
-  doc.querySelectorAll('[data-casa-csp], [data-casa-helper], #casa-editor').forEach(el => el.remove());
+  doc.querySelectorAll('[data-casa-csp], [data-casa-helper], [data-casa-kit], #casa-editor').forEach(el => el.remove());
+  // Ícones do kit: o desenho é refeito ao abrir; guarda só a marcação <i data-icon="…">.
+  doc.querySelectorAll('[data-icon]').forEach(el => { if (el.children.length === 1 && el.firstElementChild.tagName.toLowerCase() === 'svg') el.innerHTML = ''; });
   doc.querySelectorAll('script[data-casa-type]').forEach(s => {
     const type = s.getAttribute('data-casa-type');
     s.removeAttribute('data-casa-type');
