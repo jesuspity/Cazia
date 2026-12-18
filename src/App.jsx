@@ -8,7 +8,6 @@ import { ToolSteps, WorkspacePanel, ApprovalCard } from './AgentUI.jsx';
 import { TodoList, FolderPicker } from './AgentExtras.jsx';
 import { fileFromDriveLink, pickFromDrive } from './drive.js';
 import MarkdownMessage from './MarkdownMessage.jsx';
-import ModelPicker from './ModelPicker.jsx';
 import { effortLabel } from './EffortPicker.jsx';
 import { joinDictation } from './VoiceButton.jsx';
 import { speak, stopSpeaking, loadNeuralStatus } from './speech.js';
@@ -940,8 +939,6 @@ export default function App() {
           <div className="topbar-left">
             <button className="icon-button mobile-menu" onClick={() => setSidebarOpen(true)} aria-label="Abrir menu"><Menu size={19} /></button>
             <div className="mobile-brand"><span className="brand-mark small-mark"><img src="./favicon.svg" alt="" width="26" height="26" /></span></div>
-            <ModelPicker status={status} selected={selectedModel} onSelect={setSelectedModel} favorites={favorites} canTest={user.admin}
-              onToggleFavorite={toggleFavorite} onRefresh={() => refreshStatus(true)} onOpenSettings={tab => openSettings(tab)} />
             <div className="topbar-title">
               {activeAssistant && <button className="project-chip assistant-chip" onClick={() => setLibraryOpen('assistants')} title="Assistente desta conversa"><Wand2 size={12} />{activeAssistant.name}</button>}
               {activeProject && <button className="project-chip" onClick={() => setProjectModal(activeProject)} title="Instruções e arquivos do projeto"><span className={`project-dot ${activeProject.color || ''}`} />{activeProject.name}</button>}

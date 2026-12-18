@@ -1,7 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { AudioLines, AlertCircle, ArrowUp, Bot, Briefcase, Check, MoreHorizontal, SquareTerminal, FolderSearch, Cloud, HelpCircle, Globe, MessageSquare, Paperclip, Plug, Square, Telescope, Volume2, X } from 'lucide-react';
 import ModelPicker from './ModelPicker.jsx';
-import EffortPicker from './EffortPicker.jsx';
 import VoiceButton, { joinDictation } from './VoiceButton.jsx';
 import { speechSupported } from './speech.js';
 import { fileIcon } from './common.jsx';
@@ -96,6 +95,8 @@ export default function Composer({
     { id: 'web', label: 'Internet', icon: Globe, on: webOn, toggle: onToggleWeb, hint: 'Pesquisa e lê páginas e PDFs quando precisa', title: 'O modelo pode pesquisar na internet e ler páginas para responder.' },
     chatLike && { id: 'research', label: 'Pesquisa profunda', icon: Telescope, on: researchOn, toggle: onToggleResearch, hint: 'Relatório com fontes (alguns minutos)', title: 'Para a próxima mensagem: planeja, pesquisa e lê várias fontes e escreve um relatório com citações.' },
     chatLike && status?.codeAvailable && { id: 'code', label: 'Executar código', icon: SquareTerminal, on: codeOn, toggle: onToggleCode, hint: 'Python ou JavaScript para contas, planilhas e gráficos', title: 'O modelo roda Python ou JavaScript num ambiente isolado, sem internet.' },
+    speechSupported && { id: 'voicechat', label: 'Conversa por voz', icon: AudioLines, on: voiceChat, toggle: onToggleVoiceChat, hint: 'Você fala, ele responde em voz alta e volta a ouvir', title: 'Conversa por voz: fale, faça uma pausa para enviar; a resposta é lida e o microfone volta sozinho.' },
+    speechSupported && { id: 'speak', label: 'Falar as respostas', icon: Volume2, on: speakOn, toggle: onToggleSpeak, hint: 'Lê cada resposta em voz alta', title: 'Falar: ler as respostas em voz alta.' },
     connectorsAvailable && { id: 'connectors', label: 'Conectores', icon: Plug, on: connectorsOn, toggle: onToggleConnectors, hint: 'Notion e outros (só ChatGPT)', title: 'O ChatGPT pode usar os serviços conectados.' }
   ].filter(Boolean);
 
@@ -234,27 +235,14 @@ export default function Composer({
               )}
             </div>
             {(mode === 'agent' || mode === 'work') && <AutonomyPicker value={autonomy} onChange={onAutonomy} disabled={sending} />}
-            <span className="composer-divider" />
-            <ModelPicker variant="composer" status={status} selected={selectedModel} onSelect={onSelectModel} favorites={favorites} canTest={canTestModels}
-              onToggleFavorite={onToggleFavorite} onRefresh={onRefresh} onOpenSettings={onOpenSettings} />
-            <EffortPicker model={currentModel} value={currentEffort} onChange={onEffort} disabled={sending} />
           </div>
           <div className="composer-actions">
             {tokenEstimate > 0
               ? <span className="enter-hint token-estimate" title="Estimativa aproximada do que vai para o modelo: sua mensagem, anexos já lidos e o histórico enviado (Configurações → Economia de tokens).">≈ {tokenEstimate >= 1000 ? `${(tokenEstimate / 1000).toLocaleString('pt-BR', { maximumFractionDigits: 1 })} mil` : tokenEstimate} tokens</span>
               : <span className="enter-hint">Enter envia · Shift + Enter quebra linha</span>}
-            {speechSupported && (
-              <button className={`voice-icon ${voiceChat ? 'on' : ''}`} aria-pressed={voiceChat} onClick={onToggleVoiceChat} aria-label="Conversar por voz"
-                title={voiceChat ? 'Conversa por voz ligada: fale, faça uma pausa para enviar; a resposta é lida e o microfone volta sozinho. Clique para desligar.' : 'Conversar por voz: você fala, ele responde em voz alta e volta a ouvir.'}>
-                <AudioLines size={17} />
-              </button>
-            )}
-            {speechSupported && (
-              <button className={`voice-icon ${speakOn ? 'on' : ''}`} aria-pressed={speakOn} onClick={onToggleSpeak} aria-label="Falar as respostas"
-                title={speakOn ? 'Falar ligado: as respostas são lidas em voz alta. Clique para desligar.' : 'Falar: ler as respostas em voz alta.'}>
-                <Volume2 size={17} />
-              </button>
-            )}
+            <ModelPicker variant="composer" status={status} selected={selectedModel} onSelect={onSelectModel} favorites={favorites} canTest={canTestModels}
+              onToggleFavorite={onToggleFavorite} onRefresh={onRefresh} onOpenSettings={onOpenSettings}
+              effort={{ model: currentModel, value: currentEffort, onChange: onEffort, disabled: sending }} />
             <VoiceButton ref={voiceRef} disabled={sending} notify={notify} onSilence={voiceChat ? onVoiceSend : undefined}
               onAppend={text => setDraft(current => joinDictation(current, text))} onInterim={setDictationInterim} />
             {sending

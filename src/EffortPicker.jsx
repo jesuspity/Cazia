@@ -6,7 +6,7 @@ import { Check, ChevronDown, Gauge } from 'lucide-react';
 export const EFFORT_LABELS = {
   none: 'Sem raciocínio', minimal: 'Mínimo', low: 'Baixo', medium: 'Médio', high: 'Alto', xhigh: 'Muito alto', max: 'Máximo', ultra: 'Ultra'
 };
-const HINTS = {
+export const EFFORT_HINTS = {
   none: 'Responde direto, sem pensar antes',
   minimal: 'O mínimo de raciocínio; o mais rápido',
   low: 'Rápido, com um pouco de raciocínio',
@@ -52,7 +52,7 @@ export default function EffortPicker({ model, value, onChange, disabled }) {
               onClick={() => { onChange(level); setOpen(false); }}>
               <span>
                 <strong>{level ? effortLabel(level) : defaultLabel}</strong>
-                <small>{level ? HINTS[level] || '' : 'O provedor decide quanto pensar'}</small>
+                <small>{level ? EFFORT_HINTS[level] || '' : 'O provedor decide quanto pensar'}</small>
               </span>
               {current === level && <Check size={14} />}
             </button>

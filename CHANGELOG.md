@@ -1,5 +1,15 @@
 # Histórico de versões
 
+## 6.9.0 — Interface mais limpa e operacional (computador e celular)
+
+- **Um só seletor de modelo:** o modelo some do topo e fica só na barra de mensagem, no formato "modelo · esforço" (ex.: GPT-6.2-Sol · Baixo). O esforço de raciocínio agora fica dentro do mesmo menu, como botões na parte de baixo, e o botão "Esforço" separado deixou de existir.
+- **Menu de modelos redesenhado:** atalhos em vez de listas escondidas (Todos, Favoritos, Grátis, Mais inteligentes, Rápidos); ordenar e filtrar com mais detalhes ficam em "Mais". O Automático virou uma linha só, com a estratégia ao lado. Cada modelo mostra nome, nota de inteligência, custo e um ponto de cor para a saúde (verde, âmbar ou vermelho) no lugar dos rótulos de texto.
+- **Barra de mensagem enxuta:** clipe, "…" e modelo à esquerda e à direita; Conversa por voz e Falar as respostas foram para o menu "…" (e aparecem como botão aceso quando ligados). A dica "Enter envia" some em telas estreitas.
+- **Topo mais simples:** título da conversa, modo (Chat, Trabalho, Agente) e ações. No celular o título da conversa aparece ao lado do menu.
+- **Celular:** o menu de modelos, o "…" e o clipe abrem como folha que sobe de baixo, com fundo escurecido e alvos de toque maiores. Isso corrige o menu de esforço cortado na esquerda. A tela inicial mostra os cartões acima da barra de mensagem.
+- **Acabamento:** foco visível ao navegar pelo teclado, toque sem atraso de duplo toque e respeito à opção "reduzir movimento" do sistema.
+- Referências usadas, resumidas com palavras próprias: Web Interface Guidelines (Vercel) e frontend-design (Anthropic). Nenhum skill foi instalado.
+
 ## 6.8.0 — Artefatos com acabamento profissional: kit de design, gráficos novos e conserto automático
 
 - **Kit de design das páginas:** as páginas HTML criadas pela IA passam a usar peças prontas da Cazia: capa com faixa colorida, cartões, números em destaque com variação, etapas numeradas, linha do tempo, barras, pirâmide, matriz 2×2, avisos, citação, tabela, botões e campos. Há 7 temas de cor e modo escuro, e 90 ícones (Lucide, licença ISC) com `<i data-icon="nome">`. O modelo monta a página com essas peças em vez de inventar o visual a cada resposta. O kit vai junto no HTML baixado, no PNG e no PDF, e a edição visual guarda só a marcação (`src/designKit.js`, `src/kitIcons.js`).
