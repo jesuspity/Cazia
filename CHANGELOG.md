@@ -1,5 +1,10 @@
 # Histórico de versões
 
+## 6.10.1 — Falha de testes mais clara em Erros e aprimoramentos
+
+- **Testes na cópia do código:** um teste da pasta do Agente falhava só quando o programa ficava dentro de uma pasta oculta (como a cópia em `~/.casagpt/workspaces`, onde a Cazia testa as versões que faz), porque a pasta era recusada por outro motivo. O teste agora aceita os dois motivos; a recusa continua igual. Sem isso, **toda** versão feita pela Cazia no Mac era barrada nos testes.
+- **O motivo da falha aparece:** quando os testes falham ao aplicar uma versão (ou numa atualização), a tela agora mostra o nome de cada teste que falhou e o motivo, e corta linhas gigantes (como um prompt inteiro impresso numa comparação), que antes escondiam o nome do teste.
+
 ## 6.10.0 — Erros e aprimoramentos: a Cazia corrige e melhora o próprio código
 
 - **Nova aba Erros e aprimoramentos (só administradores):** substitui a aba Erros. Além das falhas de modelos, do servidor e da interface, registra a **insatisfação de quem usa**: mensagens como "não era isso", "está errado", "não funcionou" ou "as cores estão erradas" logo depois de uma resposta, e os pedidos para refazer uma resposta, com o trecho da resposta que não agradou e o modelo usado.

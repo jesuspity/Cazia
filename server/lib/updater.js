@@ -124,7 +124,19 @@ const npmCli = () => {
 // Sem caminhos absolutos (a pasta do programa pode ter o nome ou o e-mail do usuário).
 const HOME = process.env.HOME || '';
 export const scrubPaths = text => String(text).split(ROOT).join('.').split(encodeURI(ROOT)).join('.').split(HOME).join('~');
-export const tail = r => scrubPaths(`${r.error}\n${(r.stderr || r.stdout).trim().split('\n').slice(-15).join('\n')}`.trim()).slice(-2500);
+/**
+ * Resumo de uma falha de comando para mostrar na tela. Nos testes, vai direto à seção "failing tests"
+ * (nome e motivo de cada teste que falhou) e corta linhas enormes, como um texto de prompt inteiro
+ * impresso numa comparação, que escondiam o nome do teste.
+ */
+export function failureTail(text) {
+  const lines = String(text || '').trim().split('\n').map(l => (l.length > 260 ? `${l.slice(0, 260)}…` : l));
+  const at = lines.findIndex(l => /^✖ failing tests:/.test(l));
+  if (at >= 0) return lines.slice(at, at + 40).join('\n');
+  const failed = lines.filter(l => /^\s*✖ /.test(l));
+  return (failed.length ? [...failed.slice(0, 15), '…', ...lines.slice(-8)] : lines.slice(-15)).join('\n');
+}
+export const tail = r => scrubPaths(`${r.error}\n${failureTail(r.stderr || r.stdout)}`.trim()).slice(-2500);
 export const localVersion = () => { try { return JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8')).version; } catch { return '?'; } };
 // Quem reinicia o programa depois de atualizar: o vigia do macOS (launchd, CAZIA_SUPERVISED=1)
 // ou o systemd do Linux (que define INVOCATION_ID). No systemd, sair com código diferente de zero

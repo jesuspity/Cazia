@@ -72,3 +72,14 @@ test('roteiro de imagem aceita quebra de linha dentro do texto', () => {
   assert.equal(brief.title, 'T');
   assert.match(brief.prompt, /segunda linha/);
 });
+
+test('resumo de falha dos testes mostra o nome do teste e corta linhas enormes', async () => {
+  const { failureTail } = await import('../server/lib/updater.js');
+  const huge = 'x'.repeat(5000);
+  const out = ['✔ ok (1ms)', `✖ prompt do kit (3ms)`, 'ℹ tests 2', 'ℹ fail 1', '', '✖ failing tests:', '', 'test at tests/a.test.js:1:1', '✖ prompt do kit (3ms)', `  AssertionError: ${huge}`].join('\n');
+  const t = failureTail(out);
+  assert.match(t, /✖ failing tests:/);
+  assert.match(t, /✖ prompt do kit/);
+  assert.ok(t.length < 700);
+  assert.match(failureTail('a\nb\n✖ um teste (1ms)\nc'), /✖ um teste/);
+});
