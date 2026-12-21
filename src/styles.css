@@ -37,6 +37,9 @@
   --green: oklch(76% 0.13 160);
   --danger: oklch(74% 0.14 25);
   --shade: oklch(32% 0.07 220);
+  --mark-bg: oklch(76% 0.11 226);
+  --mark-line: oklch(17% 0.03 245);
+  --mark-dot: oklch(55% 0.16 45);
   --light: oklch(22.5% 0.034 245);
   --shadow-ink: oklch(5% 0.03 245);
   --edge-light: inset 0 1px 0 oklch(100% 0 0 / 0.05);
@@ -80,6 +83,9 @@
   --green: oklch(48% 0.11 160);
   --danger: oklch(50% 0.16 25);
   --shade: oklch(86% 0.05 212);
+  --mark-bg: oklch(23% 0.035 245);
+  --mark-line: oklch(99% 0.003 95);
+  --mark-dot: oklch(64% 0.16 50);
   --light: oklch(99.7% 0.004 95);
   --shadow-ink: oklch(40% 0.06 230);
   --edge-light: inset 0 1px 0 oklch(100% 0 0 / 0.9), inset 0 0 0 1px oklch(100% 0 0 / 0.55);
@@ -2235,12 +2241,11 @@ button:focus-visible, [role='radio']:focus-visible, [role='menuitem']:focus-visi
 
 /* Refract: formas, superfícies e voz dos componentes principais (Hallmark restyle + Impeccable operate). */
 .cz-mark { display: block; }
-.cz-mark-bg { fill: var(--accent-soft); }
-.cz-mark-house { stroke: var(--accent); }
-.cz-mark-door { fill: var(--accent); }
+.cz-mark-bg { fill: var(--mark-bg); }
+.cz-mark-roof { stroke: var(--mark-line); }
+.cz-mark-dot { fill: var(--mark-dot); }
 .brand-mark, .welcome-orb { width: auto; height: auto; border-radius: var(--r-inner); }
 .welcome-orb { margin: 0 auto 26px; width: 64px; height: 64px; border-radius: var(--r-card); box-shadow: var(--shadow), var(--edge-light) !important; }
-.welcome-orb .cz-mark-bg { fill: var(--light); }
 .brand-copy strong { font: 500 21px/1.1 var(--font-display); letter-spacing: -.02em; }
 .brand-copy span { font-size: 12.5px; line-height: 1.35; }
 .welcome-content h1, .connect-card h1, .login-card h1 { font-family: var(--font-display); font-weight: 400; letter-spacing: -.032em; line-height: 1.05; text-wrap: balance; overflow-wrap: break-word; min-width: 0; }

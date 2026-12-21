@@ -1,5 +1,10 @@
 # Histórico de versões
 
+## 6.11.1 — Logo novo: telhado mínimo
+
+- **Logo novo:** só o telhado e um ponto, num quadrado de cantos arredondados. No tema claro, fundo azul-tinta, telhado branco e a janela (o ponto) em laranja-escuro; no escuro, fundo azul-piscina, telhado azul-tinta e a mesma janela laranja-escuro. Aparece no menu, na tela inicial, no login e na tela de conexão.
+- **Ícone da aba e do app** (favicon, ícone do celular e do app instalado) trocados pelo logo novo, e a cor da barra do navegador no celular passa a ser o azul-tinta.
+
 ## 6.11.0 — Visual novo: tema Refract
 
 - **Cores e formas novas no tema claro:** fundo de gesso branco, tinta azul-escura e um único acento azul-piscina, no lugar do azul-marinho com dourado. Cartões com cantos arredondados e sombras suaves azuladas, botões em forma de pílula e a barra de mensagem como um cartão claro.
