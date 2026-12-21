@@ -198,7 +198,7 @@ export const MindTreeView = forwardRef(function MindTreeView({ content, theme },
       >
         <div className="mindtree-canvas" style={{ transform: `translate(${v.x}px, ${v.y}px) scale(${v.k})` }} dangerouslySetInnerHTML={{ __html: svg }} />
       </div>
-      <div className="mindtree-hint">Clique num ramo para abrir ou fechar · arraste para mover · role para aproximar</div>
+      <div className="mindtree-hint">Clique num ramo para abrir ou fechar, arraste para mover e role para aproximar.</div>
     </div>
   );
 });

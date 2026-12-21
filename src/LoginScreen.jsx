@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
+import CaziaMark from './CaziaMark.jsx';
 import { AlertCircle, CheckCircle2, Eye, EyeOff, LoaderCircle, LogIn, Lock, Mail, MessageSquare, User, UserPlus } from 'lucide-react';
 import { api, setToken, IS_HOSTED, getServer } from './api.js';
 
@@ -119,8 +120,7 @@ export default function LoginScreen({ onLogin, message, adding = false, onCancel
   const goRequest = () => { openedAt.current = Date.now(); setError(''); setView('pedido'); };
   const header = (title, text) => (
     <>
-      <div className="welcome-orb"><img src="./favicon.svg" alt="" width="58" height="58" /></div>
-      <div className="eyebrow">CAZIA</div>
+      <div className="welcome-orb"><CaziaMark size={64} /></div>
       <h1>{title}</h1>
       <p>{text}</p>
     </>

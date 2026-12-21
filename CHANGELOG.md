@@ -1,5 +1,14 @@
 # Histórico de versões
 
+## 6.11.0 — Visual novo: tema Refract
+
+- **Cores e formas novas no tema claro:** fundo de gesso branco, tinta azul-escura e um único acento azul-piscina, no lugar do azul-marinho com dourado. Cartões com cantos arredondados e sombras suaves azuladas, botões em forma de pílula e a barra de mensagem como um cartão claro.
+- **Tema escuro no mesmo estilo:** fundo azul-tinta com o mesmo acento azul-piscina, mais claro.
+- **Fontes Funnel Display e Funnel Sans**, instaladas junto com o programa (funcionam sem internet).
+- **Reflexo de luz na água** na tela inicial, ao lado do título. Ele se move devagar, para quando a aba fica oculta e fica parado se o sistema pedir menos movimento.
+- **Logo da casa** desenhado com as cores do tema, no claro e no escuro.
+- **Acabamento (Hallmark e Impeccable):** sem rótulos em maiúsculas espaçadas nem sobretítulo acima do título; foco do teclado sempre visível em contorno; botões desativados mudam de cor e de cursor; sem degradês nos botões de modo; contraste corrigido nos botões ligados e no botão de parar; todas as cores do programa passam pelas variáveis do tema.
+
 ## 6.10.2 — Volta ao programa da 6.9.1 (sem Erros e aprimoramentos pela própria Cazia)
 
 - **Removido** o módulo em que a Cazia corrigia e aprimorava o próprio código (aba Erros e aprimoramentos, conversas de correção, aplicar nova versão, voltar à versão anterior e o AGENTS.md). O programa volta a ser o da 6.9.1; a aba Erros volta a ser só o registro de falhas.

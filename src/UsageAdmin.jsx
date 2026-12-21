@@ -111,7 +111,7 @@ function StackedChart({ data, metric, colors, hidden, userNames }) {
 
 function Spark({ values, color }) {
   const W = 92; const H = 26; const max = Math.max(...values, 1);
-  if (!values.some(v => v > 0)) return <span className="muted">—</span>;
+  if (!values.some(v => v > 0)) return <span className="muted">Sem uso</span>;
   const step = values.length > 1 ? W / (values.length - 1) : W;
   const pts = values.map((v, i) => `${(i * step).toFixed(1)},${(H - 2 - (v / max) * (H - 4)).toFixed(1)}`);
   return <svg width={W} height={H} aria-hidden="true"><polygon points={`0,${H} ${pts.join(' ')} ${W},${H}`} fill={color} opacity=".18" /><polyline points={pts.join(' ')} fill="none" stroke={color} strokeWidth="1.6" strokeLinejoin="round" /></svg>;

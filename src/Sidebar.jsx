@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
+import CaziaMark from './CaziaMark.jsx';
 import {
   Archive, ArchiveRestore, Brain, CalendarClock, Check, ChevronDown, ChevronRight, Folder, FolderOpen, Download, FolderKanban, LogOut, MessageSquare, Moon, MoreHorizontal, Pencil, Pin, PinOff,
   Loader2, PauseCircle, Plus, Search, Settings2, Shapes, Sun, Tag, Trash2, Wand2, X, PanelLeftClose, PanelLeftOpen, HelpCircle, UserRound, NotebookPen, UserPlus, ArrowLeftRight
@@ -225,8 +226,8 @@ export default function Sidebar({
   return (
     <aside className={`sidebar ${open ? 'sidebar-open' : ''}`}>
       <div className="sidebar-brand">
-        <div className="brand-mark"><img src="./favicon.svg" alt="" width="36" height="36" /></div>
-        <div className="brand-copy"><strong>Cazia</strong><span>A IA da sua casa · v{version || '3'}</span></div>
+        <div className="brand-mark"><CaziaMark size={36} /></div>
+        <div className="brand-copy"><strong>Cazia</strong><span>A IA da sua casa</span><span>Versão {version || '3'}</span></div>
         <button className="icon-button mobile-close" onClick={onClose} aria-label="Fechar menu"><X size={18} /></button>
         <button className="icon-button collapse-toggle" onClick={onToggleCollapse} title={`Recolher o menu (${MOD} B)`} aria-label="Recolher o menu"><PanelLeftClose size={17} /></button>
       </div>

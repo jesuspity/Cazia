@@ -107,9 +107,9 @@ export default function UpdatesPanel({ currentVersion, notify, onChecked }) {
           <h4>Atualizações</h4>
           <p>
             Rodando: <strong>{info?.running || currentVersion}</strong>
-            {info?.needsRestart && <> · instalada: <strong>{info.current}</strong></>}
-            {info?.latest && info.latest !== '?' && <> · no GitHub: <strong>{info.latest}</strong></>}
-            {info?.at ? <small> · verificado {new Date(info.at).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })}</small> : null}
+            {info?.needsRestart && <>, instalada: <strong>{info.current}</strong></>}
+            {info?.latest && info.latest !== '?' && <>, no GitHub: <strong>{info.latest}</strong></>}
+            {info?.at ? <small> (verificado {new Date(info.at).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })})</small> : null}
           </p>
         </div>
         <div className="updates-actions">

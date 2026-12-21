@@ -185,7 +185,7 @@ function ProviderCard({ provider, statusInfo, keyRefs, onChange, onRemove, prese
             </div>
             {keyMode === 'ref' ? (
               <select value={provider.keyRef} onChange={e => onChange({ keyRef: e.target.value })}>
-                <option value="">— sem chave —</option>
+                <option value="">Sem chave</option>
                 {keyRefs.map(ref => <option key={ref} value={ref}>{ref}</option>)}
                 {provider.keyRef && !keyRefs.includes(provider.keyRef) && <option value={provider.keyRef}>{provider.keyRef} (não encontrado)</option>}
               </select>
@@ -491,7 +491,7 @@ export default function SettingsModal({ accounts, onSwitchAccount, onAddAccount,
                 <div className="field-row three">
                   <label className="field"><span>Provedor</span>
                     <select value={settings.ttsProviderId || ''} onChange={e => patch({ ttsProviderId: e.target.value })}>
-                      <option value="">— desligado —</option>
+                      <option value="">Desligado</option>
                       {settings.providers.filter(p => p.type !== 'chatgpt').map(p => <option key={p.id} value={p.id}>{p.name}{p.keySource || p.noKey ? '' : ' (sem chave)'}</option>)}
                     </select>
                   </label>
@@ -504,7 +504,7 @@ export default function SettingsModal({ accounts, onSwitchAccount, onAddAccount,
                 <div className="field-row">
                   <label className="field"><span>Provedor</span>
                     <select value={settings.imageProviderId || ''} onChange={e => patch({ imageProviderId: e.target.value })}>
-                      <option value="">— desligado —</option>
+                      <option value="">Desligado</option>
                       {settings.providers.filter(p => p.type !== 'chatgpt').map(p => <option key={p.id} value={p.id}>{p.name}{p.keySource || p.noKey ? '' : ' (sem chave)'}</option>)}
                     </select>
                   </label>
@@ -514,7 +514,7 @@ export default function SettingsModal({ accounts, onSwitchAccount, onAddAccount,
               <label className="field"><span>Arquivo de chaves (apis.json)</span><input value={settings.apisFile} onChange={e => patch({ apisFile: e.target.value })} /><small>Caminho completo do JSON com suas chaves. Os provedores leem a chave por referência, ex.: <code>openrouter.api_key</code>. As chaves nunca são enviadas ao navegador.</small></label>
               <label className="field"><span>Modelo padrão para novas conversas</span>
                 <select value={settings.defaultModel} onChange={e => patch({ defaultModel: e.target.value })}>
-                  <option value="">— último usado —</option>
+                  <option value="">Último usado</option>
                   {models.map(m => <option key={m.key} value={m.key}>{m.providerName} · {m.name}</option>)}
                 </select>
               </label>

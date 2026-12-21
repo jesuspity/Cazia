@@ -1,4 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import CaziaMark from './CaziaMark.jsx';
+import WaterLight from './WaterLight.jsx';
 import { setCanRunCode } from './codeRun.js';
 import {
   Check, Download, FileText, FolderOpen, Menu, Paperclip, Pencil, Plus, Settings2, Sparkles, Zap, Code2, Bot, Command, PanelRight, Wand2,
@@ -938,7 +940,7 @@ export default function App() {
         <header className={`topbar ${mainWidth && mainWidth < 980 ? 'narrow' : ''} ${mainWidth && mainWidth < 760 ? 'tight' : ''}`}>
           <div className="topbar-left">
             <button className="icon-button mobile-menu" onClick={() => setSidebarOpen(true)} aria-label="Abrir menu"><Menu size={19} /></button>
-            <div className="mobile-brand"><span className="brand-mark small-mark"><img src="./favicon.svg" alt="" width="26" height="26" /></span></div>
+            <div className="mobile-brand"><span className="brand-mark small-mark"><CaziaMark size={26} /></span></div>
             <div className="topbar-title">
               {activeAssistant && <button className="project-chip assistant-chip" onClick={() => setLibraryOpen('assistants')} title="Assistente desta conversa"><Wand2 size={12} />{activeAssistant.name}</button>}
               {activeProject && <button className="project-chip" onClick={() => setProjectModal(activeProject)} title="Instruções e arquivos do projeto"><span className={`project-dot ${activeProject.color || ''}`} />{activeProject.name}</button>}
@@ -961,11 +963,12 @@ export default function App() {
         </header>
 
         <section className={`conversation-area ${isEmpty ? 'conversation-empty' : ''}`} ref={scrollRef} onScroll={onScroll}>
+          {isEmpty && <WaterLight />}
           {isEmpty ? (
             <div className="welcome-content">
-              <div className="welcome-orb"><img src="./favicon.svg" alt="" width="58" height="58" /></div>
-              <div className="eyebrow">{activeAssistant ? `ASSISTENTE · ${activeAssistant.name.toUpperCase()}` : activeProject ? `PROJETO · ${activeProject.name.toUpperCase()}` : 'SEU ASSISTENTE PESSOAL'}</div>
-              <h1>O que vamos <span>explorar</span> hoje?</h1>
+              <div className="welcome-orb"><CaziaMark size={64} /></div>
+              <h1>O que vamos explorar hoje?</h1>
+              {(activeAssistant || activeProject) && <div className="welcome-context">{activeAssistant ? `Assistente ${activeAssistant.name}` : `Projeto ${activeProject.name}`}</div>}
               <p>{activeProject
                 ? (activeProject.description || 'Esta conversa segue as instruções e usa os arquivos de referência do projeto.')
                 : 'Converse com modelos do FreeLLM API, OpenRouter, Groq, Google AI Studio, Ollama e outros. Envie documentos e mantenha tudo salvo no seu computador.'}</p>
