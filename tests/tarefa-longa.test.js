@@ -119,6 +119,25 @@ test('o modelo para com tarefas por começar: segue até concluir', async () => 
   assert.equal(message.resumed, undefined);
 });
 
+test('o Word pronto aparece em Artefatos e abre como Word; o capítulo abre sem marcações', async () => {
+  const chat = await newChat();
+  await (await post(chat, 'FAZ-WORD')).text();
+  const messages = await answerOf(chat);
+  assert.deepEqual(messages.at(-1).documents?.map(d => d.path), ['pronto/Apostila.docx']);
+  const list = async (token = admin) => (await call('GET', '/artifacts', null, token)).body.artifacts.filter(a => a.type === 'arquivo');
+  assert.deepEqual((await list()).map(a => [a.chatId, a.title, a.path]), [[chat, 'Apostila.docx', 'pronto/Apostila.docx']]);
+  assert.deepEqual(await list(ana), [], 'cada pessoa só vê os seus');
+  const view = async query => (await call('GET', `/chats/${chat}/view?src=out&path=${query}`)).body;
+  assert.equal((await view('pronto/Apostila.docx')).kind, 'word');
+  assert.notEqual((await view('pronto/Apostila.docx&text=1')).kind, 'word', 'a reserva em texto não volta a pedir o desenho');
+  const chapter = await view('01.md');
+  assert.equal(chapter.kind, 'markdown');
+  assert.doesNotMatch(chapter.text, /:::/);
+  assert.match(chapter.text, /Prazo[\s\S]*Não é \*\*15\*\*/);
+  fs.rmSync(path.join(workspaces, chat, 'pronto'), { recursive: true });
+  assert.deepEqual(await list(), [], 'arquivo apagado sai da lista');
+});
+
 test('Notebook: a resposta termina no servidor depois de sair do site; a tela se liga de novo; Parar interrompe', async () => {
   const nb = (await call('POST', '/notebooks', { title: 'Normas' })).body.notebook.id;
   assert.equal((await call('POST', `/notebooks/${nb}/sources`, { name: 'Lei', text: 'Art. 1º Texto da fonte sobre normas.' })).status, 200);

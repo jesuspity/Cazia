@@ -505,7 +505,7 @@ export function resolveImageSrc(src, chatId) {
   return fileUrl(`/chats/${chatId}/workspace/file?path=${encodeURIComponent(path)}`);
 }
 
-function Lightbox({ src, alt, original, light, onClose }) {
+export function Lightbox({ src, alt, original, light, onClose }) {
   useEffect(() => {
     const onKey = e => { if (e.key === 'Escape') onClose(); };
     window.addEventListener('keydown', onKey);

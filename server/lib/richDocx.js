@@ -128,10 +128,14 @@ export function mathToDocx(latex, d) {
   const kids = node => node.children.filter(c => typeof c !== 'string');
   const all = nodes => nodes.flatMap(walk);
   const one = node => { const out = node ? walk(node) : []; return out.length ? out : [new MathRun(' ')]; };
+  // Texto dentro da fórmula (\text{…}): letra em pé, com o espaço normal das palavras.
+  const Tag = class extends d.XmlComponent { constructor(name, ...inner) { super(name); this.root.push(...inner); } };
+  const words = t => { const run = new MathRun(t); run.root.unshift(new Tag('m:rPr', new Tag('m:nor'))); return run; };
   function walk(node) {
     const [a, b, c] = kids(node);
     switch (node.name) {
-      case 'mi': case 'mn': case 'mo': case 'mtext': { const t = textOf(node).replace(/[\u2061-\u2064]/g, ''); return t ? [new MathRun(t)] : []; }
+      case 'mtext': { const t = textOf(node); return t ? [words(t)] : []; }
+      case 'mi': case 'mn': case 'mo': { const t = textOf(node).replace(/[\u2061-\u2064]/g, ''); return t ? [new MathRun(t)] : []; }
       case 'mspace': return [new MathRun(' ')];
       case 'mfrac': return [new MathFraction({ numerator: one(a), denominator: one(b) })];
       case 'msup': return [new MathSuperScript({ children: one(a), superScript: one(b) })];
@@ -141,8 +145,8 @@ export function mathToDocx(latex, d) {
       case 'mroot': return [new MathRadical({ children: one(a), degree: one(b) })];
       case 'mover': {
         // Vetor, barra, chapéu e ponto: acento junto da letra, como no editor de equações.
-        const accent = { '→': '\u20d7', '⃗': '\u20d7', '‾': '\u0305', 'ˉ': '\u0305', '¯': '\u0305', '^': '\u0302', 'ˆ': '\u0302', '˙': '\u0307', '~': '\u0303', '˜': '\u0303' }[textOf(b || '').trim()];
-        if (accent && textOf(a).length <= 2) return [new MathRun(`${textOf(a)}${accent}`)];
+        const accent = { '→': '\u20d7', '⃗': '\u20d7', '‾': '\u0305', 'ˉ': '\u0305', '¯': '\u0305', '^': '\u0302', 'ˆ': '\u0302', '˙': '\u0307', '~': '\u0303', '˜': '\u0303', 'ˊ': '\u0301', '´': '\u0301', 'ˋ': '\u0300', '`': '\u0300', '¨': '\u0308', '¸': '\u0327' }[textOf(b || '').trim()];
+        if (accent && textOf(a).length <= 2) { const t = `${textOf(a)}${accent}`.normalize('NFC'); return [a.name === 'mtext' ? words(t) : new MathRun(t)]; }
         return [new MathLimitUpper({ children: one(a), limit: one(b) })];
       }
       case 'munder': return [new MathLimitLower({ children: one(a), limit: one(b) })];

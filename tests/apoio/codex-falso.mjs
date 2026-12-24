@@ -38,6 +38,7 @@ if (prompt.includes('DEMORA')) {
   tool('item_1', 'write_file', { path: 'longo.md' }, { changed: ['longo.md'] });
   for (let i = 1; i <= Number(/DEMORA-(\d+)/.exec(prompt)?.[1] || 6); i += 1) { await sleep(250); text(`Parte ${i}.`); }
 }
+if (prompt.includes('FAZ-WORD')) { fs.mkdirSync(path.join(dir, 'pronto'), { recursive: true }); fs.writeFileSync(path.join(dir, 'pronto', 'Apostila.docx'), 'PK-teste'); fs.writeFileSync(path.join(dir, '01.md'), '# Capítulo\n\n:::atencao Prazo\nNão é **15**.\n:::\n'); }
 tool('item_1', 'update_todos', { todos: [{ content: 'Tudo', status: 'completed' }] });
 text(`Terminei (${time}): ${task.slice(0, 60)}`);
 say({ type: 'turn.completed', usage: { input_tokens: 1, output_tokens: 1 } });

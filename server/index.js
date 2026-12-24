@@ -863,11 +863,27 @@ app.post('/api/chats', (req, res) => {
 });
 
 // Todos os artefatos criados nas conversas do usuário (barra lateral → Artefatos).
+/** Word, Excel e PDF prontos da conversa (os cartões da resposta), só os que ainda estão na pasta. */
+function finishedDocuments(req, chat, summary) {
+  const latest = new Map();
+  for (const m of chat.messages) for (const doc of m.documents || []) latest.set(doc.path, m.createdAt || 0);
+  if (!latest.size || (chat.mode === 'work' && !req.user.work) || (chat.mode === 'agent' && !req.user.agent)) return [];
+  const { root } = agentRoot(chat);
+  return [...latest].flatMap(([rel, at]) => {
+    try {
+      const stat = fs.statSync(resolvePath(root, rel));
+      if (!stat.isFile()) return [];
+      return [{ chatId: chat.id, chatTitle: chat.title || summary.title, projectId: summary.projectId || '', archived: summary.archived, id: `arquivo:${rel}`, path: rel, type: 'arquivo', typeLabel: 'Arquivo', title: path.basename(rel), versions: 1, at: at || stat.mtimeMs, preview: '' }];
+    } catch { return []; }
+  });
+}
 app.get('/api/artifacts', (req, res) => {
   const items = [];
   for (const summary of listChats(req.user, { archived: 'all' })) {
     const chat = getChat(summary.id);
-    if (!chat?.messages?.some(m => m.role === 'assistant' && /rtefato|rtifact/.test(m.text || ''))) continue;
+    if (!chat?.messages) continue;
+    items.push(...finishedDocuments(req, chat, summary));
+    if (!chat.messages.some(m => m.role === 'assistant' && /rtefato|rtifact/.test(m.text || ''))) continue;
     for (const a of extractArtifacts(chat.messages, chat.artifactEdits || {})) {
       const last = a.versions[a.versions.length - 1] || {};
       items.push({
@@ -1021,7 +1037,7 @@ app.get('/api/chats/:id/ref/file', wrap(async (req, res) => {
 // src = out (pasta de trabalho/saída), ref (pasta de referência) ou upload (anexo, path = nome guardado).
 const VIEW_IMAGE = /\.(png|jpe?g|gif|webp|bmp|ico)$/i;
 const VIEW_SHEET = /\.(xlsx|xlsm|xls|ods)$/i;
-const VIEW_DOC = /\.(docx?|odt|rtf|pptx?|odp)$/i;
+const VIEW_DOC = /\.(docx?|docm|dotx|odt|rtf|pptx?|odp)$/i;
 const VIEW_TEXT = /\.(txt|md|markdown|csv|tsv|json|jsonl|xml|ya?ml|toml|ini|cfg|log|html?|svg|css|scss|js|jsx|mjs|cjs|ts|tsx|py|rb|go|rs|java|kt|swift|c|h|cpp|hpp|cs|php|sh|zsh|bash|sql|r|tex|bib|srt|vtt|vue|svelte|dart|lua|pl)$/i;
 /** Arquivo pedido pelo visualizador: src = out (pasta de trabalho), ref (referência) ou upload (anexo). */
 function viewTarget(req, res) {
@@ -1065,6 +1081,8 @@ app.get('/api/chats/:id/view', wrap(async (req, res) => {
   if (/\.pdf$/i.test(name)) return res.json({ ...base, kind: 'pdf' });
   if (/\.(mp3|wav|ogg|m4a|aac|flac)$/i.test(name)) return res.json({ ...base, kind: 'audio' });
   if (/\.(mp4|webm|mov)$/i.test(name)) return res.json({ ...base, kind: 'video' });
+  // Word: a tela desenha o próprio arquivo. O texto (text=1) fica de reserva para quando ele não abre.
+  if (/\.(docx|docm|dotx)$/i.test(name) && req.query.text !== '1' && size <= 80 * 1024 * 1024) return res.json({ ...base, kind: 'word' });
   if (size > 25 * 1024 * 1024) return res.json({ ...base, kind: 'other', note: 'Arquivo grande demais para mostrar aqui.' });
   const buffer = fs.readFileSync(file);
   if (VIEW_SHEET.test(name)) {
@@ -1097,7 +1115,9 @@ app.get('/api/chats/:id/view', wrap(async (req, res) => {
     const text = buffer.subarray(0, MAX).toString('utf8');
     const ext = (/\.([^.]+)$/.exec(name)?.[1] || '').toLowerCase();
     const kind = ['html', 'htm'].includes(ext) ? 'html' : ext === 'svg' ? 'svg' : ['md', 'markdown'].includes(ext) ? 'markdown' : ['csv', 'tsv'].includes(ext) ? 'csv' : 'code';
-    return res.json({ ...base, kind, ext, text, truncated: size > MAX });
+    // Capítulo de apostila: os quadros (:::) e as figuras em código viram texto comum, sem marcações cruas.
+    const chapter = kind === 'markdown' && /^\s*(?::{3,}\s*\p{L}|(?:`{3,}|~{3,})\s*figura\b)/mu.test(text);
+    return res.json({ ...base, kind, ext, text: chapter ? (await import('./lib/richDocx.js')).flattenDocument(text) : text, truncated: size > MAX });
   }
   res.json({ ...base, kind: 'other' });
 }));

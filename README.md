@@ -225,6 +225,8 @@ O Agente escreve um arquivo por capítulo (`capitulos/01.md`, `02.md`…) e mont
 
 No fim, a ferramenta devolve uma conferência (palavras por capítulo, tabelas, figuras e marcas sem efeito). Os esquemas usam o matplotlib do Python da Cazia; sem ele, viram lista. O sumário é preenchido quando o Word abre o arquivo e pergunta se pode atualizar os campos.
 
+Na Cazia, o Word abre com a formatação, as figuras, as tabelas e as equações (`src/WordView.jsx`, com a biblioteca docx-preview; `src/omml.js` traduz as equações do Word para MathML). Cabeçalho, rodapé e número de página aparecem só no arquivo baixado.
+
 **Segurança dos comandos (macOS):** cada comando roda num **sandbox do macOS** que só deixa escrever na pasta da conversa, não lê suas outras pastas (Documentos, Google Drive, chaves, `users.json`…), não abre aplicativos, não controla outros programas (AppleScript), não lê a área de transferência, não acessa o Keychain e não alcança serviços do próprio computador (`localhost`). Cada comando tem tempo limite (até 15 min). Em **Configurações → Geral → Modo Agente** dá para desligar a execução de comandos ou o acesso à internet (endereços da rede local ficam sempre bloqueados para downloads). No Windows o agente manipula arquivos, mas a execução de comandos fica desativada.
 
 **Linux (ex.: VPS):** a execução usa o **bubblewrap** (`bwrap`). Cada programa só enxerga `/usr`, a pasta da conversa e um `/tmp` vazio: não vê `/home`, a pasta da Cazia, `apis.json`, `users.json`, `data/` nem `~/.ssh`, e roda **sem rede** (nem `127.0.0.1`), sem poder criar outro isolamento. Para ligar no Ubuntu 24.04:

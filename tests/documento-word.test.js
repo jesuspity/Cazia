@@ -30,6 +30,16 @@ test('quadros, figuras e comandos são separados do texto, sem tocar em blocos d
   assert.equal(boxKind('Art. 37'), '');
 });
 
+test('texto dentro da fórmula sai em pé e com os acentos na letra', async () => {
+  const docx = await import('docx');
+  const { mathToDocx } = await import('../server/lib/richDocx.js');
+  const doc = new docx.Document({ sections: [{ children: [new docx.Paragraph({ children: [new docx.Math({ children: mathToDocx('x_{\\text{último à ação}}=\\dot{m}', docx) })] })] }] });
+  const xml = await xmlOf(await docx.Packer.toBuffer(doc));
+  assert.equal([...xml.matchAll(/<m:nor\/><\/m:rPr><m:t[^>]*>([^<]*)/g)].map(m => m[1]).join('').replace(/\u00a0/g, ' '), 'último à ação');
+  assert.doesNotMatch(xml, /limUpp/);
+  assert.match(xml, /<m:r><m:t>ṁ<\/m:t>/);
+});
+
 test('capítulos de arquivos diferentes ficam no mesmo nível', () => {
   const text = alignHeadings('# APOSTILA\n\n## CAPÍTULO 1\n### 1.1\n\n# 2. Meio ambiente\n## 2.1\n```\n# comentário\n```\n\n## CAPÍTULO 3\n### 3.1');
   assert.deepEqual(text.match(/^#+ .*$/gm), ['# APOSTILA', '## CAPÍTULO 1', '### 1.1', '## 2. Meio ambiente', '### 2.1', '# comentário', '## CAPÍTULO 3', '### 3.1']);

@@ -1483,6 +1483,7 @@ a.icon-button { text-decoration: none; }
 .fv-other p { text-align: center; max-width: 360px; }
 .fv-note { padding: 8px 14px; font-size: 12px; color: var(--muted); }
 .fv-doc { white-space: normal; }
+.word-view { flex: 1; min-height: 0; display: flex; flex-direction: column; }
 .fv-table-wrap { flex: 1; overflow: auto; }
 .fv-table { border-collapse: collapse; font-size: 12.5px; min-width: 100%; }
 .fv-table th, .fv-table td { border: 1px solid var(--border); padding: 4px 8px; text-align: left; white-space: nowrap; max-width: 320px; overflow: hidden; text-overflow: ellipsis; }
@@ -1973,7 +1974,9 @@ button.message-file:hover { border-color: var(--accent); }
 .topbar.narrow .topbar-mode .mode-option.active span { display: inline; }
 
 /* Painel de artefatos (6.0): largura ajustável e prévia em tamanhos de tela. */
-.artifact-panel { position: relative; }
+@media (min-width: 1101px) { .artifact-panel { position: relative; } }
+/* Celular deitado: o artefato usa a tela toda. */
+@media (max-width: 1100px) and (max-height: 600px) { .artifact-panel { left: 0; width: auto; } }
 .artifact-resize { position: absolute; left: -4px; top: 0; bottom: 0; width: 8px; z-index: 5; cursor: col-resize; }
 .artifact-resize::after { content: ''; position: absolute; left: 3px; top: 50%; width: 2px; height: 42px; margin-top: -21px; border-radius: 2px; background: var(--border-strong); opacity: 0; transition: opacity .15s; }
 .artifact-resize:hover::after, body.resizing-panel .artifact-resize::after { opacity: 1; background: var(--accent); }

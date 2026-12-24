@@ -90,7 +90,7 @@ export default function App() {
     window.addEventListener('cazia-open-file', onOpen);
     return () => window.removeEventListener('cazia-open-file', onOpen);
   }, []);
-  useEffect(() => { setViewFile(null); }, [activeId]);
+  useEffect(() => { setViewFile(f => (f?.chatId === activeId ? f : null)); }, [activeId]);
   const [artifactEdits, setArtifactEdits] = useState({});
   const [filesVersion, setFilesVersion] = useState(0);
   const [theme, setThemeState] = useState(() => storage('cazia-theme-own', '') || 'light');
@@ -644,7 +644,7 @@ export default function App() {
     } catch (error) { notify(error.message); }
   }
 
-  async function openChat(id, { artifact } = {}) {
+  async function openChat(id, { artifact, file } = {}) {
     const leaving = id !== activeIdRef.current;
     // Já respondeu a pergunta e a outra conversa ainda está carregando: não pergunta de novo.
     if (leaving && !openingRef.current && !confirmLeave()) return;
@@ -665,11 +665,12 @@ export default function App() {
       setMessages((runsRef.current[id] && liveMessagesRef.current[id]) || chat.messages || []);
       setArtifactEdits(chat.artifactEdits || {});
       setArtifactId(artifact || null);
-      if (artifact) setViewFile(null);
+      if (artifact) setViewFile(null); else if (file) setViewFile(file);
       // O antigo modo Programador (code) virou Chat.
       const chatMode = (chat.mode === 'agent' && user?.agent) || (chat.mode === 'work' && user?.work) ? chat.mode : 'chat';
       setMode(chatMode);
-      setWorkspaceOpen(['agent', 'work'].includes(chatMode) && window.innerWidth > 1100);
+      // Com um artefato aberto, o painel Arquivos espremeria a conversa.
+      setWorkspaceOpen(['agent', 'work'].includes(chatMode) && window.innerWidth > 1100 && !artifact && !file);
       setFilesVersion(v => v + 1);
       stickToBottom.current = true;
       if (chat.model && modelInfo(chat.model)) setSelectedModel(chat.model);
@@ -1110,7 +1111,7 @@ export default function App() {
         onOpenNotebook={() => { setNotebookOpen(true); setArtifactId(null); setSidebarOpen(false); }} notebookActive={notebookOpen} />
 
       {searchOpen && <SearchModal chats={chats} projects={projects} onOpenChat={openChat} onClose={() => setSearchOpen(false)} />}
-      {artifactsOpen && <ArtifactsModal onOpenArtifact={(chatId, id) => openChat(chatId, { artifact: id })} onClose={() => setArtifactsOpen(false)} />}
+      {artifactsOpen && <ArtifactsModal onOpenArtifact={a => openChat(a.chatId, a.path ? { file: { chatId: a.chatId, src: 'out', path: a.path, name: a.title } } : { artifact: a.id })} onClose={() => setArtifactsOpen(false)} />}
       {sidebarOpen && <button className="sidebar-scrim" onClick={() => setSidebarOpen(false)} aria-label="Fechar menu" />}
 
       {notebookOpen ? (

@@ -104,7 +104,7 @@ export function ArtifactsModal({ onOpenArtifact, onClose }) {
     <div className="modal-backdrop" onMouseDown={e => e.target === e.currentTarget && onClose()}>
       <div className="artifacts-modal" role="dialog" aria-label="Artefatos">
         <div className="artifacts-head">
-          <div><h2><Shapes size={18} /> Artefatos</h2><small>Páginas, documentos, planilhas, gráficos e outros criados nas suas conversas.</small></div>
+          <div><h2><Shapes size={18} /> Artefatos</h2><small>Páginas, documentos, planilhas, gráficos e arquivos prontos das suas conversas.</small></div>
           <button className="icon-button" onClick={onClose} aria-label="Fechar"><X size={17} /></button>
         </div>
         <div className="artifacts-tools">
@@ -123,7 +123,7 @@ export function ArtifactsModal({ onOpenArtifact, onClose }) {
           {shown.map(a => {
             const Icon = TYPE_ICONS[a.type] || Shapes;
             return (
-              <button key={`${a.chatId}:${a.id}`} className="artifact-card" onClick={() => { onClose(); onOpenArtifact(a.chatId, a.id); }}>
+              <button key={`${a.chatId}:${a.id}`} className="artifact-card" onClick={() => { onClose(); onOpenArtifact(a); }}>
                 <span className="artifact-card-icon"><Icon size={18} /></span>
                 <span className="artifact-card-text">
                   <strong>{a.title}</strong>

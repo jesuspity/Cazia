@@ -1,5 +1,16 @@
 # Histórico de versões
 
+## 6.14.0 — Word na tela com formatação, figuras e equações
+
+- **O Word abre como ele é:** títulos, cores, quadros, tabelas, listas, destaques e figuras aparecem na própria Cazia. Antes, aparecia só o texto. Tocar numa figura amplia.
+- **Equações de verdade:** frações, raízes, integrais, somatórios, índices e acentos (ṁ, ū) são desenhados como no Word.
+- **Feito para o celular:** a página acompanha a largura da tela, a equação longa diminui, as fórmulas em sequência quebram de linha e a tabela larga rola de lado.
+- **Celular deitado:** o painel de artefatos ocupa a tela toda. Antes, ele saía pela direita e escondia os botões de baixar e fechar.
+- **Artefatos no menu lateral:** os arquivos prontos (Word, Excel e PDF) também aparecem na lista, com o filtro Arquivo.
+- **Capítulos em Markdown** abrem sem as marcações cruas dos quadros e das figuras.
+- **Documentos novos:** as palavras dentro das fórmulas saem em pé e com os acentos na letra certa. Antes, “último” saía com o acento solto.
+- A visualização não mostra cabeçalho, rodapé nem número de página, que dependem da paginação do Word. Eles continuam no arquivo baixado. Se um arquivo não puder ser desenhado, aparece o texto, com um aviso.
+
 ## 6.13.2 — Renomear e menu lateral no celular
 
 - **Renomear conversa no celular e no tablet:** o nome é trocado numa janela com Cancelar e Salvar. Antes, o campo ficava na própria lista, a tela dava zoom e o teclado cobria o campo.

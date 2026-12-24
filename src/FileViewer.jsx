@@ -8,6 +8,7 @@ import { SvgBlock } from './RichBlocks.jsx';
 import { buildSrcDoc } from './ArtifactPanel.jsx';
 import { SlideDeck } from './ArtifactViews.jsx';
 import PptxDeck from './PptxDeck.jsx';
+import WordView from './WordView.jsx';
 
 export { openFile } from './openFile.js';
 
@@ -51,6 +52,7 @@ function Body({ data, file }) {
   if (data.kind === 'video') return <div className="fv-center"><video controls src={raw} /></div>;
   // HTML roda isolado, igual aos artefatos (sem acesso à Cazia nem à rede de dados).
   if (data.kind === 'pptx') return <PptxDeck data={data} file={file} />;
+  if (data.kind === 'word') return <WordView data={data} file={file} />;
   if (data.kind === 'slides') return <SlideDeck content={data.text} index={slide} onIndex={setSlide} />;
   if (data.kind === 'html') return <iframe className="artifact-frame" title={data.name} sandbox="allow-scripts allow-forms allow-modals" srcDoc={buildSrcDoc(data.text)} referrerPolicy="no-referrer" />;
   if (data.kind === 'svg') return <div className="artifact-doc"><SvgBlock code={data.text} closed /></div>;
