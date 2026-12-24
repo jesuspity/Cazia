@@ -32,7 +32,7 @@ import FindBar from './FindBar.jsx';
 import { announce, unlockSound } from './doneNotice.js';
 import { ArtifactContext } from './ArtifactContext.js';
 import { extractArtifacts, scanArtifacts } from './artifacts.js';
-import { TagsDialog, MoveDialog } from './ChatPropsModal.jsx';
+import { TagsDialog, MoveDialog, RenameDialog } from './ChatPropsModal.jsx';
 import { DownloadMenu, downloadItems, Reasoning, storage, store } from './common.jsx';
 import ActionMenu, { usePhone } from './ActionMenu.jsx';
 import { api, apiUrl, getServer, getToken, setToken, getAccounts, rememberAccount, forgetAccount, IS_HOSTED, OfflineError, AuthError, streamPost, streamGet, untilBack } from './api.js';
@@ -143,6 +143,7 @@ export default function App() {
   const [projectModal, setProjectModal] = useState(null);
   const [tagsFor, setTagsFor] = useState(null);
   const [moveFor, setMoveFor] = useState(null);
+  const [renameFor, setRenameFor] = useState(null);
   const [toast, setToast] = useState('');
   const [editing, setEditing] = useState(null);
   const [editValue, setEditValue] = useState('');
@@ -1007,7 +1008,7 @@ export default function App() {
 
   async function chatAction(kind, chat, extra) {
     if (kind === 'pin') return patchChat(chat.id, { pinned: !chat.pinned });
-    if (kind === 'rename') return patchChat(chat.id, { title: extra });
+    if (kind === 'rename') return extra ? patchChat(chat.id, { title: extra }) : setRenameFor(chat);
     if (kind === 'archive') { await patchChat(chat.id, { archived: !chat.archived }); notify(chat.archived ? 'Conversa desarquivada.' : 'Conversa arquivada. Veja em “Arquivadas”.'); return undefined; }
     if (kind === 'tags') return setTagsFor(chat);
     if (kind === 'move') return setMoveFor(chat);
@@ -1255,6 +1256,7 @@ export default function App() {
           onDeleted={id => { if (view.projectId === id) setView(v => ({ ...v, projectId: '' })); if (activeMeta?.projectId === id) setActiveMeta(m => ({ ...m, projectId: '' })); refreshProjects(); refreshChats(); }} />
       )}
       {tagsFor && <TagsDialog chat={tagsFor} allTags={tags} onClose={() => setTagsFor(null)} onSave={list => { patchChat(tagsFor.id, { tags: list }); setTagsFor(null); }} />}
+      {renameFor && <RenameDialog chat={renameFor} onClose={() => setRenameFor(null)} onSave={title => { if (title !== renameFor.title) patchChat(renameFor.id, { title }); setRenameFor(null); }} />}
       {moveFor && <MoveDialog chat={moveFor} projects={projects} onClose={() => setMoveFor(null)} onMove={projectId => { patchChat(moveFor.id, { projectId }); setMoveFor(null); }} />}
       {dragging && <div className="drop-overlay"><Paperclip size={28} /> Solte para anexar</div>}
       {toast && <div className="toast-message"><Check size={15} />{toast}</div>}

@@ -3,6 +3,8 @@ import { createPortal } from 'react-dom';
 import { ArrowLeft, Check, ChevronRight, Search } from 'lucide-react';
 
 const PHONE = '(max-width: 700px)';
+/** Celular em pé ou deitado, e tablet: a digitação usa o teclado da tela. */
+export const TOUCH = `${PHONE}, (pointer: coarse)`;
 const subscribe = cb => { const m = window.matchMedia(PHONE); m.addEventListener('change', cb); return () => m.removeEventListener('change', cb); };
 /** Tela de celular: mesmo limite de 700 px usado no styles.css. */
 export const usePhone = () => useSyncExternalStore(subscribe, () => window.matchMedia(PHONE).matches, () => false);

@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { FolderKanban, Tag, X } from 'lucide-react';
+import { FolderKanban, Pencil, Tag, X } from 'lucide-react';
 import { Dialog } from './common.jsx';
 
 /** Etiquetas de uma conversa. */
@@ -22,6 +22,21 @@ export function TagsDialog({ chat, allTags, onSave, onClose }) {
           <div className="chip-row">{allTags.filter(t => !tags.includes(t.name)).slice(0, 20).map(t => <button className="chip suggest" key={t.name} onClick={() => add(t.name)}>+ {t.name}</button>)}</div>
         </div>
       )}
+    </Dialog>
+  );
+}
+
+/** Trocar o nome da conversa (celular e tablet; no computador o nome é editado na própria lista). */
+export function RenameDialog({ chat, onSave, onClose }) {
+  const [title, setTitle] = useState(chat.title);
+  const name = title.trim();
+  return (
+    <Dialog title="Renomear conversa" icon={Pencil} onClose={onClose}
+      footer={<><button type="button" className="secondary-button" onClick={onClose}>Cancelar</button><button type="submit" form="rename-chat" className="primary-button" disabled={!name}>Salvar</button></>}>
+      <form id="rename-chat" onSubmit={e => { e.preventDefault(); if (name) onSave(name); }}>
+        <input autoFocus className="text-input" value={title} maxLength={100} aria-label="Nome da conversa" enterKeyHint="done" autoComplete="off"
+          onFocus={e => e.target.select()} onChange={e => setTitle(e.target.value)} />
+      </form>
     </Dialog>
   );
 }

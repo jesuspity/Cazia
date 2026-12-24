@@ -6,7 +6,7 @@ import {
 } from 'lucide-react';
 import { fileUrl, groupChats, IS_HOSTED, getServer } from './api.js';
 import { Avatar } from './common.jsx';
-import ActionMenu, { usePhone } from './ActionMenu.jsx';
+import ActionMenu, { TOUCH, usePhone } from './ActionMenu.jsx';
 
 const isMac = typeof navigator !== 'undefined' && /Mac/i.test(navigator.platform);
 export const MOD = isMac ? '⌘' : 'Ctrl';
@@ -61,13 +61,17 @@ export default function Sidebar({
   const activeProjectId = chats.find(c => c.id === activeId)?.projectId;
   useEffect(() => { if (activeProjectId) setOpenProjects(prev => (prev.has(activeProjectId) ? prev : new Set(prev).add(activeProjectId))); }, [activeProjectId]);
 
-  function finishRename(id) {
+  function finishRename(chat) {
     const title = renameValue.trim();
     setRenaming(null);
-    if (title) onChatAction('rename', { id }, title);
+    if (title && title !== chat.title) onChatAction('rename', chat, title);
   }
 
-  const startRename = chat => { setRenaming(chat.id); setRenameValue(chat.title); };
+  // No toque, o nome é trocado numa janela: na lista, o teclado cobria o campo e a tela dava zoom.
+  const startRename = chat => {
+    if (window.matchMedia(TOUCH).matches) { onChatAction('rename', chat); return; }
+    setRenaming(chat.id); setRenameValue(chat.title);
+  };
   const chatItems = chat => [
     { id: 'pin', icon: chat.pinned ? PinOff : Pin, label: chat.pinned ? 'Desafixar' : 'Fixar', run: () => onChatAction('pin', chat) },
     { id: 'rename', icon: Pencil, label: 'Renomear', run: () => startRename(chat) },
@@ -88,8 +92,8 @@ export default function Sidebar({
                 return (
                   <div className={`history-item-wrap ${nested ? 'nested' : ''} ${activeId === chat.id ? 'active' : ''}`} key={chat.id}>
                     {renaming === chat.id ? (
-                      <form className="rename-form" onSubmit={e => { e.preventDefault(); finishRename(chat.id); }}>
-                        <input autoFocus value={renameValue} onChange={e => setRenameValue(e.target.value)} onBlur={() => finishRename(chat.id)} onKeyDown={e => e.key === 'Escape' && setRenaming(null)} />
+                      <form className="rename-form" onSubmit={e => { e.preventDefault(); finishRename(chat); }}>
+                        <input autoFocus value={renameValue} onChange={e => setRenameValue(e.target.value)} onBlur={() => finishRename(chat)} onKeyDown={e => e.key === 'Escape' && setRenaming(null)} />
                         <button type="submit" aria-label="Salvar nome"><Check size={14} /></button>
                       </form>
                     ) : (
@@ -180,9 +184,11 @@ export default function Sidebar({
     </div>
   );
 
-  if (collapsed) {
+  // Recolhido só existe na tela larga: em pé, o celular abre o menu inteiro.
+  if (collapsed && !phone) {
     return (
       <aside className="sidebar sidebar-rail" aria-label="Menu recolhido">
+        <div className="sidebar-body">
         <button className="rail-brand" onClick={onToggleCollapse} title={`Abrir o menu (${MOD} B)`} aria-label="Abrir o menu">
           <img src="./favicon.svg" alt="" width="32" height="32" /><PanelLeftOpen size={16} className="rail-expand" />
         </button>
@@ -192,7 +198,7 @@ export default function Sidebar({
         <button className="icon-button" onClick={onOpenArtifacts} title="Artefatos" aria-label="Artefatos"><Shapes size={18} /></button>
         <button className="icon-button" onClick={onOpenSchedules} title="Agendamentos" aria-label="Agendamentos"><CalendarClock size={18} /></button>
         <button className="icon-button" onClick={onOpenLibrary} title="Assistentes e skills" aria-label="Assistentes e skills"><Wand2 size={18} /></button>
-        <div className="rail-spacer" />
+        </div>
         <div className="sidebar-bottom rail-bottom">
           {userMenu && userMenuEl}
           <div className="user-bar">
@@ -208,6 +214,7 @@ export default function Sidebar({
 
   return (
     <aside className={`sidebar ${open ? 'sidebar-open' : ''}`}>
+      <div className="sidebar-body">
       <div className="sidebar-brand">
         <div className="brand-mark"><CaziaMark size={36} /></div>
         <div className="brand-copy"><strong>Cazia</strong><span>A IA da sua casa</span><span>Versão {version || '3'}</span></div>
@@ -286,6 +293,7 @@ export default function Sidebar({
             </>
           )}
         </div>
+      </div>
       </div>
 
       <div className="sidebar-bottom">

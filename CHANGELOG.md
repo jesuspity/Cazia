@@ -1,5 +1,12 @@
 # Histórico de versões
 
+## 6.13.2 — Renomear e menu lateral no celular
+
+- **Renomear conversa no celular e no tablet:** o nome é trocado numa janela com Cancelar e Salvar. Antes, o campo ficava na própria lista, a tela dava zoom e o teclado cobria o campo.
+- **Menu lateral com o celular deitado:** o menu inteiro rola, e a conta fica sempre à vista embaixo. Antes, a lista de conversas ficava sem espaço e não rolava. O menu da conta também rola quando não cabe.
+- **Campos de texto no celular:** nenhum provoca mais o zoom automático do iPhone, em pé ou deitado.
+- **Menu recolhido com o celular deitado:** ao voltar o celular para a posição em pé, o menu lateral abre normalmente.
+
 ## 6.13.1 — Escolha de modelo mais limpa e caixa de mensagem sem texto
 
 - **Escolha de modelo no celular:** os atalhos (Todos, Favoritos, Grátis…) não aparecem mais cortados, as opções do Automático ficam em duas colunas iguais e os botões estão maiores.
