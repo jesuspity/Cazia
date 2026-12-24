@@ -3,7 +3,7 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   AlertCircle, Check, ChevronDown, ChevronRight, Download, Eye, File, FileArchive, FilePlus, FileText, Folder,
   FolderOpen, FolderPlus, Globe, Link2, Loader2, Pencil, RefreshCw, Search, Terminal, Trash2, Upload, X, ArrowRightLeft, Square,
-  ShieldAlert, ShieldCheck, ShieldX, ClipboardList, Hand, Zap, BookOpen, Users, FileImage, FileSpreadsheet, Presentation, FileCode2, Globe2, LayoutGrid, List as ListIcon, Music
+  ShieldAlert, ShieldCheck, ShieldX, ClipboardList, Hand, Zap, BookOpen, Users, Plug, FileImage, FileSpreadsheet, Presentation, FileCode2, Globe2, LayoutGrid, List as ListIcon, Music
 } from 'lucide-react';
 import { api, fileUrl, prettySize } from './api.js';
 import { AgentsMdEditor, FolderPicker } from './AgentExtras.jsx';
@@ -74,6 +74,8 @@ export function AutonomyPicker({ value, onChange, disabled }) {
   );
 }
 
+/** "create_page" → "create page": nome da ação do serviço, legível. */
+export const actionName = name => String(name || '').replace(/[_-]+/g, ' ').trim();
 const APPROVAL_TEXT = {
   run_command: 'executar um comando',
   delete_path: 'apagar',
@@ -84,20 +86,22 @@ const APPROVAL_TEXT = {
 export function ApprovalCard({ approval, onDecide }) {
   const [busy, setBusy] = useState(false);
   const args = approval.args || {};
-  const detail = approval.tool === 'run_command' ? args.command : approval.tool === 'download_url' ? `${args.url} → ${args.path}` : args.path;
+  // Serviço conectado (Notion, GitHub…): mostra a ação e os dados que vão para lá.
+  const action = approval.service ? `usar ${approval.service}: ${actionName(approval.tool)}` : APPROVAL_TEXT[approval.tool] || approval.tool;
+  const detail = approval.service ? Object.entries(args).map(([k, v]) => `${k}: ${typeof v === 'string' ? v : JSON.stringify(v)}`).join('\n') : approval.tool === 'run_command' ? args.command : approval.tool === 'download_url' ? `${args.url} → ${args.path}` : args.path;
   const pending = approval.status === 'pending';
   const decide = async decision => { setBusy(true); try { await onDecide(approval, decision); } finally { setBusy(false); } };
   return (
     <div className={`approval-card ${approval.status}`} role={pending ? 'alertdialog' : undefined} aria-label="Pedido de permissão do agente">
       <div className="approval-head">
         {pending ? <ShieldAlert size={15} /> : approval.status === 'allowed' ? <ShieldCheck size={15} /> : <ShieldX size={15} />}
-        <span>{pending ? `O agente quer ${APPROVAL_TEXT[approval.tool] || approval.tool}` : approval.status === 'allowed' ? `Permitido: ${APPROVAL_TEXT[approval.tool] || approval.tool}` : `Negado: ${APPROVAL_TEXT[approval.tool] || approval.tool}`}</span>
+        <span>{pending ? `${approval.service ? 'A Cazia' : 'O agente'} quer ${action}` : `${approval.status === 'allowed' ? 'Permitido' : 'Negado'}: ${action}`}</span>
       </div>
       {detail && <pre className="approval-detail">{approval.tool === 'run_command' ? `$ ${detail}` : detail}</pre>}
       {pending && (
         <div className="approval-actions">
           <button className="primary-button small" disabled={busy} onClick={() => decide('allow')} autoFocus>Permitir</button>
-          <button className="secondary-button small" disabled={busy} onClick={() => decide('always')} title="Libera este tipo de ação até o fim desta resposta">Permitir sempre nesta resposta</button>
+          <button className="secondary-button small" disabled={busy} onClick={() => decide('always')} title={approval.service ? 'Libera esta mesma ação neste serviço até o fim desta resposta' : 'Libera este tipo de ação até o fim desta resposta'}>Permitir sempre nesta resposta</button>
           <button className="secondary-button small danger" disabled={busy} onClick={() => decide('deny')}>Negar</button>
         </div>
       )}
@@ -119,14 +123,14 @@ export function ToolSteps({ steps: allSteps, live, waiting = false }) {
     <div className={`tool-steps ${open ? 'open' : ''}`}>
       <button className="tool-steps-head" onClick={() => setOpen(o => !o)}>
         {running ? <Loader2 size={13} className="spin" /> : <Terminal size={13} />}
-        <span>{waiting ? 'Aguardando sua permissão…' : running ? (running.summary && running.status !== 'running' ? running.summary : `Executando ${running.name.replace('_', ' ')}…`) : `Ações (${steps.length})`}</span>
+        <span>{waiting ? 'Aguardando sua permissão…' : running ? (running.summary && running.status !== 'running' ? running.summary : running.service ? `Usando ${running.service}…` : `Executando ${running.name.replace('_', ' ')}…`) : `Ações (${steps.length})`}</span>
         {!running && errors > 0 && <span className="tool-steps-badge">{errors} com erro</span>}
         {open ? <ChevronDown size={13} /> : <ChevronRight size={13} />}
       </button>
       {open && (
         <ol className="tool-step-list">
           {steps.map(step => {
-            const Icon = TOOL_ICONS[step.name] || File;
+            const Icon = step.service ? Plug : TOOL_ICONS[step.name] || File;
             const isOpen = expanded[step.id];
             return (
               <li key={step.id} className={`tool-step ${step.status}`}>
@@ -135,7 +139,7 @@ export function ToolSteps({ steps: allSteps, live, waiting = false }) {
                     {step.status === 'running' ? <Loader2 size={12} className="spin" /> : step.status === 'error' ? <X size={12} /> : step.status === 'denied' ? <ShieldX size={12} /> : step.status === 'stopped' ? <Square size={10} /> : <Check size={12} />}
                   </span>
                   <Icon size={13} className="step-icon" />
-                  <span className="step-summary">{step.status === 'running' ? `${step.name.replace('_', ' ')}${step.args?.path ? ` · ${step.args.path}` : step.args?.command ? ` · ${step.args.command}` : ''}` : step.summary || step.name}</span>
+                  <span className="step-summary">{step.service ? step.summary || `${step.service}: ${actionName(step.name)}` : step.status === 'running' ? `${step.name.replace('_', ' ')}${step.args?.path ? ` · ${step.args.path}` : step.args?.command ? ` · ${step.args.command}` : ''}` : step.summary || step.name}</span>
                   {isOpen ? <ChevronDown size={12} /> : <ChevronRight size={12} />}
                 </button>
                 {isOpen && <StepDetails step={step} />}

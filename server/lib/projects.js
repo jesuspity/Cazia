@@ -165,13 +165,13 @@ export function deleteMemory(owner, id) {
 const PROJECT_CHAR_BUDGET = 40_000;
 
 /** Texto do sistema com instruções pessoais, memória e o projeto da conversa (vazio se não houver nada). */
-export function buildUserContext(owner, projectId = '') {
+export function buildUserContext(owner, projectId = '', { memory = true } = {}) {
   const parts = [];
   const prefs = getPrefs(owner);
   const personal = [];
   if (prefs.about.trim()) personal.push(`Sobre o usuário:\n${prefs.about.trim()}`);
   if (prefs.style.trim()) personal.push(`Como o usuário quer que você responda:\n${prefs.style.trim()}`);
-  if (prefs.memoryEnabled) {
+  if (memory && prefs.memoryEnabled) {
     const facts = listMemories(owner).filter(m => m.enabled).reverse();
     if (facts.length) personal.push(`Memória (fatos que o usuário pediu para você lembrar):\n${facts.map(m => `- ${m.text}`).join('\n')}`);
   }

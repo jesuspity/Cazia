@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Bug, Copy, Globe, AlertCircle, Check, ChevronDown, ChevronRight, ExternalLink, Info, KeyRound, LoaderCircle,
-  BarChart3, CalendarClock, Plug, Plus, Save, Settings2, SlidersHorizontal, Trash2, X, LogIn, Users, UserRound, Brain, ArrowLeft, Gauge, Leaf
+  BarChart3, Bell, CalendarClock, Plug, Plus, Save, Settings2, SlidersHorizontal, Trash2, X, LogIn, Users, UserRound, Brain, ArrowLeft, Gauge, Leaf
 } from 'lucide-react';
 import TokenSaverPanel from './TokenSaverPanel.jsx';
 import UpdatesPanel from './UpdatesPanel.jsx';
@@ -14,6 +14,7 @@ import { api } from './api.js';
 import UsersPanel from './UsersPanel.jsx';
 import PersonalizePanel from './PersonalizePanel.jsx';
 import ConnectorsPanel from './ConnectorsPanel.jsx';
+import AlertsPanel from './AlertsPanel.jsx';
 import UsagePanel from './UsagePanel.jsx';
 import SchedulesPanel from './SchedulesPanel.jsx';
 import ErrorLogPanel from './ErrorLogPanel.jsx';
@@ -290,6 +291,7 @@ const SECTIONS = [
   { group: 'Você', items: [
     { id: 'account', label: 'Minha conta', icon: UserRound, hint: 'Dados, contas, foto e senha' },
     { id: 'personalize', label: 'Personalização e memória', icon: Brain, hint: 'O que a Cazia sabe sobre você' },
+    { id: 'alerts', label: 'Som e avisos', icon: Bell, hint: 'Quando a resposta terminar' },
     { id: 'tokens', label: 'Economia de tokens', icon: Leaf, hint: 'Gastar menos em cada mensagem' },
     { id: 'accounts', label: 'Minhas contas', icon: KeyRound, hint: 'Sua conta do ChatGPT ou sua chave de API' }
   ] },
@@ -298,7 +300,7 @@ const SECTIONS = [
     { id: 'general', label: 'Geral', icon: SlidersHorizontal, hint: 'Agente, voz, imagens, acesso e prompt' },
     { id: 'users', label: 'Usuários', icon: Users, hint: 'Contas, permissões e provedores' },
     { id: 'defaults', label: 'Padrões dos usuários', icon: SlidersHorizontal, hint: 'Valores iniciais para todos' },
-    { id: 'connectors', label: 'Conectores', icon: Plug, hint: 'Notion e outros (MCP)' }
+    { id: 'connectors', label: 'Conectores', icon: Plug, hint: 'Notion, GitHub, Todoist e outros' }
   ] },
   { group: 'Modelos', items: [
     { id: 'models', label: 'Automático e inteligência', icon: Gauge, hint: 'Estratégias, sua ordem e o índice dos modelos' }
@@ -449,7 +451,7 @@ export default function SettingsModal({ accounts, onSwitchAccount, onAddAccount,
           <div><h2>{current?.label || 'Configurações'}</h2><small>{current?.hint || ''}</small></div>
         </div>
         <div className="settings-body">
-          {tab === 'account' ? <AccountPanel user={user} notify={notify} onUser={onUser} accounts={accounts} onSwitchAccount={onSwitchAccount} onAddAccount={onAddAccount} onRemoveAccount={onRemoveAccount} onSignOut={onSignOut} /> : tab === 'personalize' ? <PersonalizePanel notify={notify} /> : tab === 'accounts' ? <MyAccountsPanel user={user} notify={notify} onChanged={onSaved} ChatGPTAccount={ChatGPTAccount} /> : tab === 'tokens' ? <TokenSaverPanel notify={notify} onChanged={onSaved} /> : tab === 'models' ? <ModelsPanel user={user} models={models} status={status} notify={notify} onChanged={onSaved} /> : tab === 'defaults' ? <DefaultsPanel models={models} notify={notify} onChanged={onSaved} /> : tab === 'users' ? <UsersPanel me={user} notify={notify} onPendingChange={onPendingChange} /> : tab === 'usage' ? <UsagePanel user={user} notify={notify} /> : tab === 'schedules' ? <SchedulesPanel models={models} notify={notify} onOpenChat={onOpenChat} /> : tab === 'connectors' ? <ConnectorsPanel notify={notify} onChanged={onConnectorsChanged} /> : tab === 'errors' ? <ErrorLogPanel notify={notify} /> : !settings ? <div className="settings-loading"><LoaderCircle size={18} className="spin" /> Carregando…</div> : tab === 'providers' ? (
+          {tab === 'account' ? <AccountPanel user={user} notify={notify} onUser={onUser} accounts={accounts} onSwitchAccount={onSwitchAccount} onAddAccount={onAddAccount} onRemoveAccount={onRemoveAccount} onSignOut={onSignOut} /> : tab === 'personalize' ? <PersonalizePanel notify={notify} /> : tab === 'alerts' ? <AlertsPanel notify={notify} /> : tab === 'accounts' ? <MyAccountsPanel user={user} notify={notify} onChanged={onSaved} ChatGPTAccount={ChatGPTAccount} /> : tab === 'tokens' ? <TokenSaverPanel notify={notify} onChanged={onSaved} /> : tab === 'models' ? <ModelsPanel user={user} models={models} status={status} notify={notify} onChanged={onSaved} /> : tab === 'defaults' ? <DefaultsPanel models={models} notify={notify} onChanged={onSaved} /> : tab === 'users' ? <UsersPanel me={user} notify={notify} onPendingChange={onPendingChange} /> : tab === 'usage' ? <UsagePanel user={user} notify={notify} /> : tab === 'schedules' ? <SchedulesPanel models={models} notify={notify} onOpenChat={onOpenChat} /> : tab === 'connectors' ? <ConnectorsPanel notify={notify} onChanged={onConnectorsChanged} /> : tab === 'errors' ? <ErrorLogPanel notify={notify} /> : !settings ? <div className="settings-loading"><LoaderCircle size={18} className="spin" /> Carregando…</div> : tab === 'providers' ? (
             <>
               {settings.apisFileFound && (
                 <div className="apis-file-banner ok">
@@ -544,7 +546,7 @@ export default function SettingsModal({ accounts, onSwitchAccount, onAddAccount,
             </div>
           )}
         </div>
-        {!['account', 'personalize', 'accounts', 'tokens', 'models', 'users', 'connectors', 'usage', 'schedules', 'errors'].includes(tab) && <div className="settings-footer">
+        {!['account', 'personalize', 'accounts', 'alerts', 'tokens', 'models', 'users', 'connectors', 'usage', 'schedules', 'errors'].includes(tab) && <div className="settings-footer">
           <span className="muted">{dirty ? 'Alterações não salvas' : 'Tudo salvo'}</span>
           <button className="secondary-button" onClick={close}>Fechar</button>
           <button className="primary-button" onClick={save} disabled={saving || !dirty}>{saving ? <LoaderCircle size={14} className="spin" /> : <Save size={14} />} Salvar</button>

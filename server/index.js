@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import crypto from 'node:crypto';
 import os from 'node:os';
 import { cleanRepair, repairMessages } from './lib/blockRepair.js';
-import { ROOT, UPLOADS_DIR, listChats, listTags, getChat, saveChat, createChat, deleteChat, newId, uploadPath, saveUpload } from './lib/storage.js';
+import { ROOT, UPLOADS_DIR, listChats, listTags, getChat, saveChat, createChat, deleteChat, newId, uploadPath, saveUpload, isTemporaryId, temporaryExists, staleTemporaryChats } from './lib/storage.js';
 import { getSettings, saveSettings, publicSettings, resolveKey, PROVIDER_PRESETS } from './lib/settings.js';
 import { listAllModels, listProviderModels, clearModelCache, streamChat, streamChatWithTools, isLocalProvider } from './lib/providers.js';
 import { quotaFor } from './lib/quota.js';
@@ -30,22 +30,24 @@ import { logError, readErrors, summarizeErrors, clearErrors, ERROR_LOG } from '.
 import { synthesize, ttsConfig, voiceCatalog } from './lib/tts.js';
 import { findChrome, htmlToPdf } from './lib/pdf.js';
 import { INTERNAL_SECRET, listSchedules, createSchedule, updateSchedule, deleteSchedule, runNow, startScheduler } from './lib/schedules.js';
-import { listConnectors, createConnector, updateConnector, deleteConnector, testConnector, enabledConnectors, CONNECTOR_PRESETS } from './lib/connectors.js';
+import { listConnectors, createConnector, updateConnector, deleteConnector, testConnector, enabledConnectors, prepareForCodex, startLogin as startConnectorLogin, finishLogin, logoutConnector } from './lib/connectors.js';
+import { catalogForUi, CATEGORIES } from './lib/mcpCatalog.js';
+import { openConnectorTools, mentionedConnectors, isReadOnlyTool } from './lib/connectorTools.js';
 import { listSkills, createSkill, updateSkill, deleteSkill, importSkills, listAssistants, getAssistant, createAssistant, updateAssistant, deleteAssistant, listTemplates, installTemplate, buildSkillContext } from './lib/skills.js';
 import { processUploads, toProviderMessage, extractDocumentText, MAX_FILES, MAX_FILE_SIZE } from './lib/attachments.js';
 import { loginStatus, startLogin, cancelLogin, getLoginState, forgetAccount, codexInstalled } from './lib/chatgpt.js';
 import { extractCodeBlocks, collectProjectFiles } from '../src/codefiles.js';
-import { workspaceDir, removeWorkspace, resolvePath, listTree, zipWorkspace, relativePath } from './lib/workspace.js';
+import { WORKSPACES_DIR, workspaceDir, removeWorkspace, resolvePath, listTree, zipWorkspace, relativePath } from './lib/workspace.js';
 import { sandboxAvailable, sandboxKind, analysisPython } from './lib/sandbox.js';
 import { fetchGithubSkills } from './lib/githubSkills.js';
 import { downloadDriveLink } from './lib/drive.js';
-import { refRoot, refInfo, listRefFiles, readRefFile, findMentions, saveUploadedFolder, setLocalRef, clearRef, removeRefDir, REF_LIMITS } from './lib/refFolder.js';
+import { REFS_DIR, refRoot, refInfo, listRefFiles, readRefFile, findMentions, saveUploadedFolder, setLocalRef, clearRef, removeRefDir, REF_LIMITS } from './lib/refFolder.js';
 import { TOKEN_OPTIONS, getTokenSaver, setTokenSaver, tokenSaverOwn, SHORT_HISTORY, TOOL_OUTPUT_SHORT, CONCISE_PROMPT, SHORT_FORMAT_PROMPT, compactOld, relevantExcerpt } from './lib/tokenSaver.js';
 import { AGENT_PROMPT, PLAN_PROMPT, APPROVAL_NOTE, WORK_PROMPT, CODE_PROMPT, runCodeFile } from './lib/agentTools.js';
 import { createGate, resolveApproval, openChannel, askChannel, callChannel, normalizeAutonomy } from './lib/approvals.js';
 import { makeActions, skillCatalog, catalogPrompt } from './lib/subagent.js';
 import { agentRoot, agentsPrompt, validateFolder, listFolders, getUserAgentsMd, setUserAgentsMd, readFolderAgentsMd, AGENTS_FILE } from './lib/agentContext.js';
-import { createCheckpoint, restoreCheckpoint, listCheckpoints, removeCheckpoints } from './lib/checkpoints.js';
+import { CHECKPOINTS_DIR, createCheckpoint, restoreCheckpoint, listCheckpoints, removeCheckpoints } from './lib/checkpoints.js';
 import { runAgent } from './lib/agent.js';
 import { streamChatGPT } from './lib/chatgpt.js';
 import { htmlFileArtifacts, pptxFileArtifacts } from './lib/fileArtifacts.js';
@@ -128,6 +130,22 @@ app.use((req, res, next) => (req.path === '/api/export/pdf' ? jsonLarge : jsonSm
 
 app.get('/api/ping', (_req, res) => res.json({ app: 'cazia', version: VERSION }));
 
+// Volta da entrada num serviço (OAuth dos conectores). É pública porque quem abre é o navegador, vindo do serviço:
+// só vale com o código secreto e de uso único criado quando um administrador clicou em Entrar.
+const CONNECTOR_CALLBACK = '/api/oauth/mcp/callback';
+const escapeHtml = value => String(value).replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
+app.get(CONNECTOR_CALLBACK, async (req, res) => {
+  let title; let detail; let ok = false;
+  try {
+    const { name } = await finishLogin(req.query);
+    ok = true; title = `${name} está ligado`; detail = 'Pode fechar esta aba e voltar para a Cazia.';
+  } catch (error) { title = 'Não deu para entrar'; detail = error.status ? error.message : 'Algo falhou ao falar com o serviço. Tente de novo.'; }
+  res.setHeader('Content-Security-Policy', "default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'");
+  res.setHeader('Referrer-Policy', 'no-referrer');
+  res.setHeader('Cache-Control', 'no-store');
+  res.status(ok ? 200 : 400).type('html').send(`<!doctype html><html lang="pt-BR"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${escapeHtml(title)}</title><style>body{margin:0;min-height:100vh;display:grid;place-items:center;font:16px/1.5 system-ui,sans-serif;background:#f6f5f1;color:#10233b}main{max-width:26rem;padding:2rem;text-align:center}h1{font-size:1.4rem;margin:0 0 .5rem}a{color:inherit}@media(prefers-color-scheme:dark){body{background:#0d1a2b;color:#e9f1f7}}</style><main><h1>${escapeHtml(title)}</h1><p>${escapeHtml(detail)}</p><p><a href="/">Abrir a Cazia</a></p></main></html>`);
+});
+
 // Portão de aprovações do servidor MCP (ChatGPT no modo Agente). Só aceita pedidos locais com o
 // token da resposta em andamento; segura a resposta até o usuário decidir na interface.
 app.post('/api/agent-gate', async (req, res) => {
@@ -207,7 +225,7 @@ app.use('/api', (req, res, next) => {
   const internal = req.headers['x-casa-internal'];
   if (typeof internal === 'string' && Buffer.byteLength(internal) === Buffer.byteLength(INTERNAL_SECRET) && !req.headers['cf-connecting-ip'] && crypto.timingSafeEqual(Buffer.from(String(internal)), Buffer.from(INTERNAL_SECRET)) && req.socket.remoteAddress?.endsWith('127.0.0.1')) {
     const found = loadUsers().find(u => u.username === req.headers['x-casa-user']);
-    if (found) { req.user = publicUser(found); return next(); }
+    if (found) { req.user = publicUser(found); req.internal = true; return next(); }
   }
   const user = authenticate(tokenFrom(req));
   if (!user) return res.status(401).json({ error: 'Faça login para continuar.', auth: true });
@@ -386,7 +404,17 @@ app.delete('/api/schedules/:id', scheduleRoute(req => { if (!deleteSchedule(req.
 app.post('/api/schedules/:id/run', scheduleRoute(async req => { const r = await runNow(req.user.username, req.params.id, PORT); if (!r) throw Object.assign(new Error('Tarefa não encontrada.'), { status: 404 }); return r; }));
 
 // ---------- Conectores MCP (só administradores) ----------
-app.get('/api/connectors', requireAdmin, userRoute(() => ({ connectors: listConnectors(), presets: CONNECTOR_PRESETS })));
+/** Endereço de retorno da entrada: o mesmo por onde o administrador está usando a Cazia. */
+const connectorCallback = req => `${req.headers['x-forwarded-proto'] === 'https' || req.headers['cf-connecting-ip'] ? 'https' : 'http'}://${req.headers.host}${CONNECTOR_CALLBACK}`;
+app.get('/api/connectors', requireAdmin, userRoute(() => ({ connectors: listConnectors() })));
+app.get('/api/connectors/catalog', requireAdmin, userRoute(req => ({ services: catalogForUi(), categories: CATEGORIES, callback: connectorCallback(req) })));
+app.post('/api/connectors/:id/login', requireAdmin, (req, res) => {
+  const callback = connectorCallback(req);
+  startConnectorLogin(req.params.id, callback).then(r => res.json(r)).catch(e => res.status(e.status || 500).json({
+    error: `${e.message}${e.needsClient && callback.startsWith('http://') ? ' Também pode ser o endereço: alguns serviços só aceitam a Cazia aberta por um endereço https.' : ''}`, needsClient: Boolean(e.needsClient), callback
+  }));
+});
+app.post('/api/connectors/:id/logout', requireAdmin, userRoute(req => ({ connector: logoutConnector(req.params.id) })));
 app.post('/api/connectors', requireAdmin, userRoute(req => ({ connector: createConnector(req.body || {}) })));
 app.put('/api/connectors/:id', requireAdmin, userRoute(req => ({ connector: updateConnector(req.params.id, req.body || {}) })));
 app.delete('/api/connectors/:id', requireAdmin, userRoute(req => ({ ok: deleteConnector(req.params.id) })));
@@ -790,6 +818,23 @@ app.delete('/api/my-providers/:id', (req, res) => {
 
 // ---------- Conversas ----------
 
+/** Apaga a conversa e tudo o que era só dela (anexos, pasta de trabalho, checkpoints e pasta de referência enviada). */
+function dropChat(id) {
+  deleteChat(id);
+  removeWorkspace(id);
+  removeCheckpoints(id);
+  removeRefDir(id);
+}
+/** Conversas temporárias: apaga as paradas e as pastas que sobraram de quando o programa fechou. */
+function sweepTemporary() {
+  for (const id of staleTemporaryChats()) if (!activeAgents.has(id)) dropChat(id);
+  for (const dir of [UPLOADS_DIR, WORKSPACES_DIR, CHECKPOINTS_DIR, REFS_DIR]) {
+    let names = [];
+    try { names = fs.readdirSync(dir); } catch { continue; }
+    for (const name of names) if (isTemporaryId(name) && !temporaryExists(name)) { try { fs.rmSync(path.join(dir, name), { recursive: true, force: true }); } catch { /* fica para a próxima limpeza */ } }
+  }
+}
+
 app.get('/api/chats', (req, res) => {
   const q = String(req.query.q || '').trim().slice(0, 100);
   res.json({
@@ -808,7 +853,9 @@ app.post('/api/chats', (req, res) => {
   if (projectId && !getProject(req.user.username, projectId)) return res.status(400).json({ error: 'Projeto não encontrado.' });
   const assistantId = String(req.body?.assistantId || '');
   if (assistantId && !getAssistant(req.user.username, assistantId)) return res.status(400).json({ error: 'Assistente não encontrado.' });
-  const chat = createChat(String(req.body?.title || 'Nova conversa').slice(0, 100), req.user.username, { ...(projectId ? { projectId } : {}), ...(assistantId ? { assistantId } : {}) });
+  const temporary = req.body?.temporary === true;
+  if (temporary) for (const id of staleTemporaryChats({ owner: req.user.username, keep: 9 })) dropChat(id);
+  const chat = createChat(String(req.body?.title || 'Nova conversa').slice(0, 100), req.user.username, { ...(temporary ? { temporary: true } : {}), ...(projectId ? { projectId } : {}), ...(assistantId ? { assistantId } : {}) });
   res.json({ chat });
 });
 
@@ -869,6 +916,7 @@ app.patch('/api/chats/:id', (req, res) => {
 app.post('/api/chats/:id/branch', wrap(async (req, res) => {
   const chat = ownChat(req);
   if (!chat) return res.status(404).json({ error: 'Conversa não encontrada.' });
+  if (chat.temporary) return res.status(400).json({ error: 'Conversa temporária não pode ser ramificada.' });
   const index = chat.messages.findIndex(m => m.id === req.body?.messageId);
   if (index < 0) return res.status(404).json({ error: 'Mensagem não encontrada.' });
   const title = `${chat.title.replace(/ \(ramificação\)$/, '')} (ramificação)`.slice(0, 100);
@@ -902,10 +950,7 @@ app.post('/api/chats/:id/messages/:messageId/version', (req, res) => {
 
 app.delete('/api/chats/:id', (req, res) => {
   if (!ownChat(req)) return res.status(404).json({ error: 'Conversa não encontrada.' });
-  deleteChat(req.params.id);
-  removeWorkspace(req.params.id);
-  removeCheckpoints(req.params.id);
-  removeRefDir(req.params.id);
+  dropChat(req.params.id);
   res.json({ ok: true });
 });
 
@@ -1575,8 +1620,6 @@ app.post('/api/chats/:id/messages', uploadFiles, wrap(async (req, res) => {
   const web = req.body?.web === '1';
   const research = req.body?.research === '1';
   const codeWanted = req.body?.code === '1';
-  const connectorsWanted = req.body?.connectors === '1' && req.user.admin;
-  const connectors = connectorsWanted ? enabledConnectors() : [];
   const text = String(req.body?.text || '').trim();
   if (req.body?.mode !== undefined) chat.mode = ['agent', 'work'].includes(req.body.mode) ? req.body.mode : 'chat';
   if (chat.mode === 'agent' && !req.user.agent) return res.status(403).json({ error: 'Seu usuário não tem o modo Agente liberado (peça ao administrador em Configurações → Usuários).' });
@@ -1592,6 +1635,14 @@ app.post('/api/chats/:id/messages', uploadFiles, wrap(async (req, res) => {
     return res.status(400).json({ error: 'Escreva uma mensagem ou anexe um arquivo.' });
   }
 
+  // Conectores: os citados com @Nome na mensagem ou, sem citação, todos os ligados quando o botão Conectores está aceso.
+  const askedText = regenerate ? String(chat.messages.at(-1)?.text || '') : text;
+  const readyConnectors = req.user.admin && !(research && chat.mode === 'chat') && !/^\/imagem(\s|$)/i.test(askedText) ? enabledConnectors() : [];
+  const cited = mentionedConnectors(askedText, readyConnectors);
+  const connectors = cited.length ? cited : req.body?.connectors === '1' ? readyConnectors : [];
+  const citedOff = req.user.admin ? mentionedConnectors(askedText, listConnectors().filter(c => !c.enabled || c.missing)).filter(c => !cited.some(x => x.name === c.name)) : [];
+  const unattended = Boolean(req.internal); // tarefa agendada: ninguém para aprovar
+
   // A partir daqui a resposta é um fluxo de eventos (o OCR de arquivos grandes pode demorar).
   res.setHeader('Content-Type', 'text/event-stream; charset=utf-8');
   res.setHeader('Cache-Control', 'no-cache, no-transform');
@@ -1604,7 +1655,6 @@ app.post('/api/chats/:id/messages', uploadFiles, wrap(async (req, res) => {
   const heartbeat = setInterval(() => { if (!res.writableEnded) res.write(': ping\n\n'); }, 15000);
   res.on('close', () => clearInterval(heartbeat));
 
-  if (connectorsWanted && provider.type !== 'chatgpt') send({ type: 'connectors', unsupported: true });
   // Trabalho = Agente sem terminal, com foco em documentos (estilo Cowork).
   const workMode = chat.mode === 'work';
   const agentMode = chat.mode === 'agent' || workMode;
@@ -1633,6 +1683,7 @@ app.post('/api/chats/:id/messages', uploadFiles, wrap(async (req, res) => {
   if (controller.signal.aborted && !regenerate) { saveChat(chat); return res.end(); }
   saveChat(chat);
   send({ type: 'chat', chat: { id: chat.id, title: chat.title, mode: chat.mode, messages: chat.messages } });
+  if (citedOff.length) send({ type: 'connectors', problems: citedOff.map(c => ({ name: c.name, error: c.missing === 'login' ? 'Entre no serviço em Configurações → Conectores.' : c.missing ? 'Complete o cadastro em Configurações → Conectores.' : 'Este conector está desligado em Configurações → Conectores.' })) });
 
   const settings = getSettings();
   const saver = getTokenSaver(req.user.username);
@@ -1672,10 +1723,13 @@ app.post('/api/chats/:id/messages', uploadFiles, wrap(async (req, res) => {
   }
   const historyMessages = compacted;
   const userContext = [
-    buildUserContext(req.user.username, chat.projectId || ''),
+    buildUserContext(req.user.username, chat.projectId || '', { memory: !chat.temporary }),
     buildSkillContext(req.user.username, { assistantId: chat.assistantId || '', lastUserText: history.filter(m => m.role === 'user').at(-1)?.text || '' })
   ].filter(Boolean).join('\n\n');
-  const buildMessages = withWeb => {
+  // Serviços ligados (conectores): ferramentas para os modelos comuns e cadastro pronto para o Codex (ChatGPT).
+  let serviceTools = null;
+  let codexConnectors = [];
+  const buildMessages = (withWeb, withServices = true) => {
     const systemPrompt = [
       settings.systemPrompt?.trim(),
       userContext,
@@ -1690,17 +1744,18 @@ app.post('/api/chats/:id/messages', uploadFiles, wrap(async (req, res) => {
       agentMode ? 'Subagentes: para investigar muita coisa (vários arquivos, várias fontes na internet) sem lotar o seu contexto, use delegate; várias chamadas na mesma rodada rodam em paralelo.' : '',
       withWeb ? WEB_PROMPT() : '',
       codeRun ? CODE_PROMPT : '',
+      withServices && provider.type !== 'chatgpt' ? serviceTools?.prompt : '',
       refNote,
       workspaceNote
     ].filter(Boolean).join('\n\n');
     return [...(systemPrompt ? [{ role: 'system', content: systemPrompt }] : []), ...historyMessages];
   };
-  const messages = buildMessages(webTools);
+  let messages = buildMessages(webTools);
 
   const assistant = { id: newId('m'), role: 'assistant', text: '', reasoning: '', model: modelID, providerID, providerName: provider.name, ...(auto ? { auto: auto.strategy } : {}), ...(effort ? { effort } : {}), ...(web ? { web: true } : {}), ...(codeRun ? { code: true } : {}), ...(agentMode ? { autonomy } : {}), createdAt: Date.now() };
   // Checkpoint: guarda a pasta antes de o agente mexer nela (o botão "Desfazer" volta a este estado).
   if (agentMode && !planMode) {
-    try { assistant.checkpoint = createCheckpoint(chat.id, root, { label: text.slice(0, 80) }) || undefined; } catch { /* sem checkpoint nesta resposta */ }
+    try { assistant.checkpoint = createCheckpoint(chat.id, root, { label: chat.temporary ? 'Conversa temporária' : text.slice(0, 80) }) || undefined; } catch { /* sem checkpoint nesta resposta */ }
     if (!assistant.checkpoint) { delete assistant.checkpoint; assistant.noCheckpoint = true; }
   }
   const started = Date.now();
@@ -1740,14 +1795,37 @@ app.post('/api/chats/:id/messages', uploadFiles, wrap(async (req, res) => {
     onEvent(event);
   };
   const recover = (base, run) => withRecovery({
-    messages: base, context: modelContext, liteSystem, signal: controller.signal,
+    messages: base, context: modelContext, liteSystem: [liteSystem, provider.type !== 'chatgpt' ? serviceTools?.prompt : ''].filter(Boolean).join('\n\n'), signal: controller.signal,
     hasOutput: () => produced,
     canFallback: () => nextInChain() >= 0,
     onStatus: status => { if (/conversa/i.test(status)) assistant.adjusted = status; send({ type: 'status', status }); },
     attempt: async msgs => { const out = await run(msgs); send({ type: 'status', status: '' }); return out; }
   });
   let recoveryLog = [];
+  const preparedFor = new Set();
+  const prepareConnectors = async () => {
+    const kind = provider.type === 'chatgpt' ? 'codex' : 'tools';
+    if (!connectors.length || preparedFor.has(kind)) return;
+    preparedFor.add(kind);
+    send({ type: 'status', status: `Ligando ${connectors.map(c => c.name).join(', ')}…` });
+    let problems;
+    if (kind === 'codex') ({ connectors: codexConnectors, problems } = await prepareForCodex(connectors, { readOnly: planMode || unattended ? isReadOnlyTool : null, signal: controller.signal }));
+    else { serviceTools = await openConnectorTools(connectors, { signal: controller.signal, readOnly: planMode }); problems = serviceTools.problems; }
+    const names = (kind === 'codex' ? codexConnectors : serviceTools.connected).map(c => c.name);
+    if (names.length) assistant.services = names; else delete assistant.services;
+    if (problems.length) { const list = problems.map(({ name, error }) => ({ name, error: String(error).slice(0, 300) })); assistant.serviceProblems = list; send({ type: 'connectors', problems: list }); }
+    send({ type: 'status', status: '' });
+  };
+  /** Modelo sem suporte a ferramentas: responde sem elas e avisa. */
+  const answerWithoutTools = async () => {
+    if (serviceTools?.tools.length) { delete assistant.services; assistant.servicesIgnored = true; onEvent({ type: 'connectors', unsupported: true }); }
+    await recover(buildMessages(false, false), msgs => streamChat({ provider, model: modelID, messages: msgs, signal: controller.signal, onEvent: watched, effort }));
+  };
   const runOnce = async () => {
+    await prepareConnectors();
+    messages = buildMessages(webTools);
+    const withServices = provider.type !== 'chatgpt' && serviceTools?.tools.length ? serviceTools : null;
+    const chatGate = () => createGate({ autonomy: 'ask', chatId: chat.id, username: req.user.username, emit: onEvent, signal: controller.signal, unattended });
     const imageCommand = !regenerate && !agentMode && /^\/imagem(?:\s+([\s\S]*))?$/i.exec(text);
     if (imageCommand) {
       const prompt = (imageCommand[1] || '').trim();
@@ -1771,45 +1849,45 @@ app.post('/api/chats/:id/messages', uploadFiles, wrap(async (req, res) => {
     } else if (research && !agentMode) {
       await recover(messages, msgs => runResearch({ provider, model: modelID, messages: msgs, signal: controller.signal, onEvent: watched, effort }));
     } else if (agentMode) {
-      const gate = createGate({ autonomy, chatId: chat.id, username: req.user.username, emit: onEvent, signal: controller.signal });
+      const gate = createGate({ autonomy, chatId: chat.id, username: req.user.username, emit: onEvent, signal: controller.signal, unattended });
       const network = settings.agentNetwork !== false;
       const actions = makeActions({ owner: req.user.username, provider, model: modelID, root, scratch, network, webAllowed: network && web, signal: controller.signal, onEvent, effort,
         beforeDelegate: () => checkLimit(req.user, provider), afterDelegate: chars => recordUse(req.user, provider, { messages: 0, tokens: Math.ceil(chars / 4) }) });
-      const ctx = { root, scratch, refRoot: refRoot(chat) || undefined, network, allowCommands: !workMode && settings.agentCommands !== false, gate, actions };
+      const ctx = { root, scratch, refRoot: refRoot(chat) || undefined, network, allowCommands: !workMode && settings.agentCommands !== false, gate, actions, ...(withServices ? { connectors: withServices } : {}) };
       if (provider.type === 'chatgpt') {
         const channel = openChannel(gate, actions);
         try {
           const agent = { ...ctx, autonomy, gateUrl: `http://127.0.0.1:${PORT}/api/agent-gate`, gateToken: channel.token };
-          await recover(messages, msgs => streamChatGPT({ account: provider.id, model: modelID, messages: msgs, signal: controller.signal, onEvent: watched, agent, reasoningEffort: effort, web, connectors }));
+          await recover(messages, msgs => streamChatGPT({ account: provider.id, model: modelID, messages: msgs, signal: controller.signal, onEvent: watched, agent, reasoningEffort: effort, web, connectors: codexConnectors }));
         } finally { channel.close(); }
       } else await recover(messages, msgs => runAgent({ provider, model: modelID, messages: msgs, ctx, signal: controller.signal, onEvent: watched, effort, contextTokens: modelContext, toolOutputMax: saver.compactTools ? TOOL_OUTPUT_SHORT : undefined, toolset: { files: true, web: webTools, readOnly: planMode, extras: Object.keys(actions), commands: ctx.allowCommands } }));
     } else if (codeRun && provider.type === 'chatgpt') {
       const agent = { root: codeRoot, scratch: codeRoot, network: false, allowCommands: false, autonomy: 'auto', toolset: 'code' };
-      await recover(messages, msgs => streamChatGPT({ account: provider.id, model: modelID, messages: msgs, signal: controller.signal, onEvent: watched, agent, reasoningEffort: effort, web, connectors }));
+      await recover(messages, msgs => streamChatGPT({ account: provider.id, model: modelID, messages: msgs, signal: controller.signal, onEvent: watched, agent, reasoningEffort: effort, web, connectors: codexConnectors }));
     } else if (codeRun) {
       try {
         await recover(messages, msgs => runAgent({
           provider, model: modelID, messages: msgs, signal: controller.signal, onEvent: watched, effort, contextTokens: modelContext,
-          ctx: { root: codeRoot, scratch: codeRoot, network: true, allowCommands: false }, toolOutputMax: saver.compactTools ? TOOL_OUTPUT_SHORT : undefined, toolset: { files: false, web: webTools, code: true }, maxSteps: 25
+          ctx: { root: codeRoot, scratch: codeRoot, network: true, allowCommands: false, ...(withServices ? { connectors: withServices, gate: chatGate() } : {}) }, toolOutputMax: saver.compactTools ? TOOL_OUTPUT_SHORT : undefined, toolset: { files: false, web: webTools, code: true }, maxSteps: 25
         }));
       } catch (error) {
         if (!error.noTools || controller.signal.aborted) throw error;
         onEvent({ type: 'code', unsupported: true });
-        await recover(buildMessages(false), msgs => streamChat({ provider, model: modelID, messages: msgs, signal: controller.signal, onEvent: watched, effort }));
+        await answerWithoutTools();
       }
-    } else if ((web || connectors.length) && provider.type === 'chatgpt') {
-      await recover(messages, msgs => streamChatGPT({ account: provider.id, model: modelID, messages: msgs, signal: controller.signal, onEvent: watched, reasoningEffort: effort, web, connectors }));
-    } else if (web) {
+    } else if ((web || codexConnectors.length) && provider.type === 'chatgpt') {
+      await recover(messages, msgs => streamChatGPT({ account: provider.id, model: modelID, messages: msgs, signal: controller.signal, onEvent: watched, reasoningEffort: effort, web, connectors: codexConnectors }));
+    } else if (web || withServices) {
       try {
         await recover(messages, msgs => runAgent({
           provider, model: modelID, messages: msgs, signal: controller.signal, onEvent: watched, effort,
-          ctx: { root: null, network: true, allowCommands: false }, toolOutputMax: saver.compactTools ? TOOL_OUTPUT_SHORT : undefined, toolset: { files: false, web: true }, maxSteps: 25
+          ctx: { root: null, network: true, allowCommands: false, ...(withServices ? { connectors: withServices, gate: chatGate() } : {}) }, toolOutputMax: saver.compactTools ? TOOL_OUTPUT_SHORT : undefined, toolset: { files: false, web: webTools }, maxSteps: 25
         }));
       } catch (error) {
         // Modelo sem suporte a ferramentas: responde sem internet e avisa.
         if (!error.noTools || controller.signal.aborted) throw error;
-        onEvent({ type: 'web', unsupported: true });
-        await recover(buildMessages(false), msgs => streamChat({ provider, model: modelID, messages: msgs, signal: controller.signal, onEvent: watched, effort }));
+        if (web) onEvent({ type: 'web', unsupported: true });
+        await answerWithoutTools();
       }
     } else {
       await recover(messages, msgs => streamChat({ provider, model: modelID, messages: msgs, signal: controller.signal, onEvent: watched, effort }));
@@ -1864,20 +1942,21 @@ app.post('/api/chats/:id/messages', uploadFiles, wrap(async (req, res) => {
       if (suggestion && suggestion !== `${providerID}::${modelID}`) assistant.suggest = suggestion;
     } catch { /* sem sugestão */ }
     logError({
-      kind: 'modelo', user: req.user.username, message: assistant.error, hint: assistant.errorHint, category: failureKind(assistant.error),
+      // Conversa temporária: o registro diz que houve falha, sem o texto (o erro pode citar a mensagem).
+      kind: 'modelo', user: req.user.username, message: chat.temporary ? 'Falha numa conversa temporária (sem detalhes).' : assistant.error, hint: assistant.errorHint, category: failureKind(assistant.error),
       provider: provider.name, model: modelID, mode: research ? 'pesquisa' : workMode ? 'trabalho' : agentMode ? 'agente' : web ? 'internet' : chat.mode || 'chat',
-      chatId: chat.id, adjust: assistant.adjusted, attempts: recoveryLog, promptChars: JSON.stringify(messages).length
+      chatId: chat.id, adjust: assistant.adjusted, attempts: chat.temporary ? undefined : recoveryLog, promptChars: JSON.stringify(messages).length
     });
   }
   // Ferramentas que falharam (arquivo não encontrado, comando com erro…) também vão para o registro de falhas.
   for (const step of (assistant.steps || []).filter(st => st.status === 'error').slice(0, 10)) {
-    logError({ kind: 'ferramenta', user: req.user.username, message: `${step.name}: ${step.error || step.summary || 'falhou'}`, provider: provider.name, model: modelID, mode: workMode ? 'trabalho' : agentMode ? 'agente' : codeRun ? 'código' : web ? 'internet' : chat.mode || 'chat', chatId: chat.id });
+    logError({ kind: 'ferramenta', user: req.user.username, message: chat.temporary ? `${step.name}: falhou numa conversa temporária` : `${step.name}: ${step.error || step.summary || 'falhou'}`, provider: provider.name, model: modelID, mode: workMode ? 'trabalho' : agentMode ? 'agente' : codeRun ? 'código' : web ? 'internet' : chat.mode || 'chat', chatId: chat.id });
   }
-  if (!assistant.stopped && !/^\/imagem/i.test(text)) { try { recordHealth(`${providerID}::${modelID}`, assistant.error || ''); } catch { /* registro é só informativo */ } }
+  if (!assistant.stopped && !/^\/imagem/i.test(text)) { try { recordHealth(`${providerID}::${modelID}`, assistant.error || '', { detail: !chat.temporary }); } catch { /* registro é só informativo */ } }
   assistant.steps?.forEach(step => { if (step.status === 'running') step.status = 'stopped'; });
   assistant.approvals?.forEach(a => { if (a.status === 'pending') a.status = 'denied'; });
   // Sem alterações na pasta, o checkpoint não serve para nada.
-  const changedFiles = assistant.steps?.some(st => st.status === 'done' && !['list_files', 'read_file', 'search_files', 'web_search', 'read_url', 'update_todos'].includes(st.name));
+  const changedFiles = assistant.steps?.some(st => st.status === 'done' && !st.service && !['list_files', 'read_file', 'search_files', 'web_search', 'read_url', 'update_todos'].includes(st.name));
   if (assistant.checkpoint && !changedFiles) delete assistant.checkpoint;
   if (!changedFiles) delete assistant.noCheckpoint;
   if (linked) assistant.folderName = path.basename(root);
@@ -2238,6 +2317,8 @@ if (fs.existsSync(DIST)) {
   app.get('/', (_req, res) => res.type('text').send('Interface não compilada. Rode "npm run build" ou use "npm run dev".'));
 }
 
+sweepTemporary();
+setInterval(sweepTemporary, 30 * 60000).unref();
 try { recoverStuckOutputs(); } catch (error) { console.error(`Notebook: ${error.message}`); }
 app.listen(PORT, HOST, () => {
   startScheduler(PORT);

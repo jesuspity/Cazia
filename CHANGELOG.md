@@ -1,5 +1,15 @@
 # Histórico de versões
 
+## 6.12.0 — Serviços conectados em todos os modelos, conversa temporária, busca e avisos
+
+- **Catálogo com 136 serviços** em Configurações → Conectores (Notion, GitHub, Todoist, Airtable, Google Drive e outros), adaptado do nanobot. Uns entram pelo navegador, outros pedem uma chave e alguns rodam no computador da Cazia (npx, uvx ou Docker). Também dá para ligar qualquer servidor MCP pelo endereço ou por um comando.
+- **@serviço na mensagem:** escreva `@Notion` para usar só aquele serviço. O menu do @ mostra os serviços ligados junto com os documentos.
+- **Conectores em outros modelos:** antes só a conta do ChatGPT usava os conectores. Agora qualquer modelo que aceita ferramentas usa. Antes de criar, alterar ou apagar algo, aparece um cartão para permitir ou negar.
+- **Conversa temporária** (balão tracejado no topo): não entra na lista, não usa a memória e é apagada ao sair dela ou fechar a página.
+- **Procurar na conversa aberta** (⌘F ou Ctrl+F): marca as ocorrências e anda entre elas, sem ligar para acentos.
+- **Som e aviso quando a resposta termina** ou quando a Cazia precisa da sua permissão, em Configurações → Som e avisos.
+- **Refazer** a resposta agora também leva os conectores ligados.
+
 ## 6.11.1 — Logo novo: telhado mínimo
 
 - **Logo novo:** só o telhado e um ponto, num quadrado de cantos arredondados. No tema claro, fundo azul-tinta, telhado branco e a janela (o ponto) em laranja-escuro; no escuro, fundo azul-piscina, telhado azul-tinta e a mesma janela laranja-escuro. Aparece no menu, na tela inicial, no login e na tela de conexão.

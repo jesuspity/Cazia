@@ -1,11 +1,13 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { AudioLines, AlertCircle, ArrowUp, Bot, Briefcase, Check, MoreHorizontal, SquareTerminal, FolderSearch, Cloud, HelpCircle, Globe, MessageSquare, Paperclip, Plug, Square, Telescope, Volume2, X } from 'lucide-react';
+import { AudioLines, AlertCircle, ArrowUp, Search, Bot, Briefcase, Check, MoreHorizontal, SquareTerminal, FolderSearch, Cloud, HelpCircle, Globe, MessageSquare, Paperclip, Plug, Square, Telescope, Volume2, X } from 'lucide-react';
 import ModelPicker from './ModelPicker.jsx';
 import VoiceButton, { joinDictation } from './VoiceButton.jsx';
 import { speechSupported } from './speech.js';
 import { fileIcon } from './common.jsx';
 import { prettySize } from './api.js';
 import { AutonomyPicker } from './AgentUI.jsx';
+
+const GROUP_ORDER = ['Serviços', 'Pasta de referência', 'Pasta do Agente', 'Anexos da conversa'];
 
 export const MAX_FILE_BYTES = 50 * 1024 * 1024;
 export const MAX_FILES = 20;
@@ -38,7 +40,7 @@ export function ModeSwitch({ mode, onChange, allowAgent, allowWork = allowAgent,
 export default function Composer({
   draft, setDraft, attachments, setAttachments, addFiles, dragging, mode, onMode, user, sending, status,
   selectedModel, onSelectModel, favorites, onToggleFavorite, onRefresh, onOpenSettings, currentModel, currentEffort, onEffort,
-  autonomy, onAutonomy, webOn, onToggleWeb, researchOn, onToggleResearch, codeOn, onToggleCode, tokenEstimate = 0, refData = null, onDrivePick, onDriveLink, onRefUpload, onRefLocal, onRefClear, isAdmin = false, connectorsAvailable, canTestModels, connectorsOn, onToggleConnectors, skills = [], onHelp, dictationInterim, setDictationInterim, voiceRef, voiceChat, onVoiceSend, speakOn, onToggleSpeak, speaking, onToggleVoiceChat, notify, onSend, onStop, textareaRef
+  autonomy, onAutonomy, webOn, onToggleWeb, researchOn, onToggleResearch, codeOn, onToggleCode, tokenEstimate = 0, refData = null, onDrivePick, onDriveLink, onRefUpload, onRefLocal, onRefClear, isAdmin = false, onFind = null, services = [], connectorsAvailable, canTestModels, connectorsOn, onToggleConnectors, skills = [], onHelp, dictationInterim, setDictationInterim, voiceRef, voiceChat, onVoiceSend, speakOn, onToggleSpeak, speaking, onToggleVoiceChat, notify, onSend, onStop, textareaRef
 }) {
   const fileInputRef = useRef(null);
   // Menu de skills: aparece quando a mensagem é só "/" ou "/pedaço-do-nome".
@@ -55,8 +57,9 @@ export default function Composer({
   const [atIndex, setAtIndex] = useState(0);
   const refFiles = refData?.files || [];
   const refModes = true; // a pasta de referência vale para todos os modos, inclusive o Chat
-  // Tudo o que pode ser citado com @: pasta de referência, pasta do Agente e anexos da conversa.
+  // Tudo o que pode ser citado com @: serviços ligados, pasta de referência, pasta do Agente e anexos da conversa.
   const mentionable = [
+    ...services.map(s => ({ path: s.name, service: true, size: 0, group: 'Serviços' })),
     ...(refModes ? refFiles.map(f => ({ ...f, group: 'Pasta de referência' })) : []),
     ...((mode === 'agent' || mode === 'work') ? (refData?.workspace || []).map(f => ({ ...f, group: 'Pasta do Agente' })) : []),
     ...[...new Set([...(refData?.attached || []), ...attachments.map(f => f.name)])].map(name => ({ path: name, size: 0, group: 'Anexos da conversa' }))
@@ -64,7 +67,7 @@ export default function Composer({
   const at = /(^|\s)@("?)([^\s"@]*)$/.exec(draft.slice(0, caret));
   const atQuery = at ? at[3].toLowerCase() : '';
   const rank = f => (f.path.split('/').pop().toLowerCase().startsWith(atQuery) ? 0 : 1);
-  const atMatches = at ? mentionable.filter(f => f.path.toLowerCase().includes(atQuery)).sort((a, b) => rank(a) - rank(b)).slice(0, 12) : [];
+  const atMatches = at ? mentionable.filter(f => f.path.toLowerCase().includes(atQuery)).sort((a, b) => GROUP_ORDER.indexOf(a.group) - GROUP_ORDER.indexOf(b.group) || rank(a) - rank(b)).slice(0, 16) : [];
   const atOpen = Boolean(at) && !sending && !slashOpen;
   useEffect(() => { setAtIndex(0); }, [atQuery]);
   const pickRef = file => {
@@ -97,7 +100,7 @@ export default function Composer({
     chatLike && status?.codeAvailable && { id: 'code', label: 'Executar código', icon: SquareTerminal, on: codeOn, toggle: onToggleCode, hint: 'Python ou JavaScript para contas, planilhas e gráficos', title: 'O modelo roda Python ou JavaScript num ambiente isolado, sem internet.' },
     speechSupported && { id: 'voicechat', label: 'Conversa por voz', icon: AudioLines, on: voiceChat, toggle: onToggleVoiceChat, hint: 'Você fala, ele responde em voz alta e volta a ouvir', title: 'Conversa por voz: fale, faça uma pausa para enviar; a resposta é lida e o microfone volta sozinho.' },
     speechSupported && { id: 'speak', label: 'Falar as respostas', icon: Volume2, on: speakOn, toggle: onToggleSpeak, hint: 'Lê cada resposta em voz alta', title: 'Falar: ler as respostas em voz alta.' },
-    connectorsAvailable && { id: 'connectors', label: 'Conectores', icon: Plug, on: connectorsOn, toggle: onToggleConnectors, hint: 'Notion e outros (só ChatGPT)', title: 'O ChatGPT pode usar os serviços conectados.' }
+    connectorsAvailable && { id: 'connectors', label: 'Conectores', icon: Plug, on: connectorsOn, toggle: onToggleConnectors, hint: services.slice(0, 3).map(s => s.name).join(', ') + (services.length > 3 ? ' e outros' : ''), title: 'Deixa todos os seus serviços à disposição do modelo. Para usar um só, escreva @ e o nome dele.' }
   ].filter(Boolean);
 
   // Ajusta a altura do campo de texto ao conteúdo.
@@ -136,18 +139,18 @@ export default function Composer({
           </div>
         )}
         {atOpen && (
-          <div className="slash-menu mention-menu" role="listbox" aria-label="Documentos que podem ser citados">
-            <div className="mention-head">Citar um documento{atQuery ? <> · “{atQuery}”</> : null}</div>
+          <div className="slash-menu mention-menu" role="listbox" aria-label="Serviços e documentos que podem ser citados">
+            <div className="mention-head">{services.length ? 'Usar um serviço ou citar um documento' : 'Citar um documento'}{atQuery ? <> · “{atQuery}”</> : null}</div>
             {atMatches.map((file, i) => (
               <React.Fragment key={`${file.group}-${file.path}`}>
                 {(i === 0 || atMatches[i - 1].group !== file.group) && <div className="mention-group">{file.group}</div>}
                 <button role="option" aria-selected={i === atIndex} className={i === atIndex ? 'on' : ''}
                   onMouseDown={e => { e.preventDefault(); pickRef(file); }} onMouseEnter={() => setAtIndex(i)}>
-                  <b>@{file.path.split('/').pop()}</b><small>{file.path.includes('/') ? file.path : file.size ? prettySize(file.size) : ''}</small>
+                  <b>@{file.path.split('/').pop()}</b><small>{file.service ? 'usar nesta mensagem' : file.path.includes('/') ? file.path : file.size ? prettySize(file.size) : ''}</small>
                 </button>
               </React.Fragment>
             ))}
-            {!atMatches.length && <div className="mention-empty">{mentionable.length ? 'Nenhum documento com esse nome.' : 'Ainda não há documentos para citar nesta conversa.'}</div>}
+            {!atMatches.length && <div className="mention-empty">{mentionable.length ? 'Nada com esse nome.' : 'Ainda não há documentos para citar nesta conversa.'}</div>}
             <div className="mention-actions">
               {refModes && <button onMouseDown={e => { e.preventDefault(); isAdmin ? setDriveMenu(true) : refInput.current?.click(); }}><FolderSearch size={13} /> {refData?.folder ? 'Trocar a pasta de referência' : 'Adicionar uma pasta de referência'}</button>}
               <button onMouseDown={e => { e.preventDefault(); fileInputRef.current?.click(); }}><Paperclip size={13} /> Anexar arquivo</button>
@@ -199,6 +202,11 @@ export default function Composer({
                       <span className="more-icon"><o.icon size={15} /></span><span className="more-text">{o.label}<small>{o.hint}</small></span>{o.on && <Check size={15} className="more-check" />}
                     </button>
                   ))}
+                  {onFind && (
+                    <button role="menuitem" className="phone-only" onClick={() => { setMoreMenu(false); onFind(); }}>
+                      <span className="more-icon"><Search size={15} /></span><span className="more-text">Procurar nesta conversa<small>Acha uma palavra e anda entre as ocorrências</small></span>
+                    </button>
+                  )}
                 </div>
               )}
             </div>

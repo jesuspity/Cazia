@@ -2313,3 +2313,70 @@ input, textarea { caret-color: var(--accent); }
 .side-nav-item.primary svg { color: var(--text); }
 .side-nav-item.primary kbd { opacity: 1; }
 .side-nav-item.active svg { color: var(--text); }
+
+/* ---------- 6.12: serviços, conversa temporária, busca na conversa e avisos ---------- */
+.connectors-panel { display: flex; flex-direction: column; gap: 8px; max-width: 860px; container-type: inline-size; }
+.connector-item { flex-wrap: wrap; }
+.connector-item .lib-text { flex: 1 1 220px; }
+.connector-item .lib-text a, .service-intro a { color: var(--accent); }
+.connector-item .err-text, .connector-item .ok-text { display: block; -webkit-line-clamp: none; overflow: visible; }
+.connector-item .err-text svg, .connector-item .ok-text svg { vertical-align: -2px; }
+.connector-item .login-wait { display: block; }
+.login-wait a, .login-wait button { margin-left: 6px; }
+.connector-actions { display: flex; align-items: center; gap: 6px; margin-left: auto; }
+.connector-actions .icon-button.small { width: 32px; height: 32px; }
+.connector-actions .switch { margin-left: 4px; }
+.switch input:focus-visible + span { outline: 2px solid var(--focus); outline-offset: 2px; }
+.catalog-head { margin-top: 20px; }
+.catalog-filter { display: flex; gap: 8px; }
+.catalog-filter .text-input { width: auto; flex: 0 1 240px; }
+.search-field { flex: 1 1 200px; min-width: 0; display: flex; align-items: center; gap: 8px; padding: 0 11px; border: 1px solid var(--border-strong); border-radius: 9px; background: var(--panel-2); color: var(--muted); }
+.search-field input { flex: 1; min-width: 0; padding: 9px 0; border: 0; outline: 0; background: transparent; color: var(--text); font: inherit; font-size: 13px; }
+.search-field:focus-within { outline: 2px solid var(--focus); outline-offset: 1px; }
+.service-grid { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 380px), 1fr)); gap: 0 20px; }
+.service-grid li { min-width: 0; border-top: 1px solid var(--border); }
+.service-grid button { width: 100%; height: 100%; display: flex; align-items: flex-start; gap: 11px; padding: 11px 8px; border: 0; border-radius: var(--r-inner); background: transparent; color: var(--text); text-align: left; font: inherit; }
+.service-grid button:hover { background: var(--panel-2); }
+.service-grid button:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
+.service-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.service-text strong { font-size: 13.5px; }
+.service-text small { font-size: 12.5px; line-height: 1.45; color: var(--muted); }
+.service-access { display: inline-flex; align-items: center; gap: 5px; font-size: 12px; color: var(--muted-2); }
+.service-add { flex: none; padding-top: 2px; font-size: 12.5px; font-weight: 600; color: var(--accent); }
+.service-intro { font-size: 13px; line-height: 1.5; }
+.service-intro strong { font-size: 15px; }
+.service-intro p, .service-advanced p { margin: 4px 0; color: var(--muted); max-width: 68ch; }
+.service-advanced { font-size: 13px; }
+.service-advanced summary { cursor: pointer; font-weight: 600; }
+.service-advanced .field { margin-top: 10px; }
+.copy-line { display: flex; align-items: center; gap: 6px; }
+.copy-line code { min-width: 0; padding: 7px 10px; border-radius: 8px; background: var(--panel-2); font-size: 12.5px; overflow-wrap: anywhere; }
+
+.temporary-strip { flex: none; display: flex; align-items: center; justify-content: center; gap: 7px; padding: 6px 14px; border-bottom: 1px solid var(--border); background: var(--accent-soft); color: var(--text); font-size: 12.5px; text-align: center; }
+.temporary-strip svg { flex: none; }
+
+.find-bar { position: absolute; z-index: 20; top: 72px; right: 20px; width: min(420px, calc(100% - 24px)); display: flex; align-items: center; gap: 4px; padding: 5px 6px 5px 13px; border: 1px solid var(--border-strong); border-radius: var(--r-inner); background: var(--panel); color: var(--muted); box-shadow: var(--shadow); }
+.find-bar input { flex: 1; min-width: 0; margin-left: 4px; padding: 6px 0; border: 0; outline: 0; background: transparent; color: var(--text); font: inherit; font-size: 14px; }
+.find-bar:focus-within { outline: 2px solid var(--focus); outline-offset: 1px; }
+.find-count { flex: none; font-size: 12.5px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.find-count.none { color: var(--danger); }
+::highlight(cazia-find) { background-color: var(--c-amber-soft); color: var(--doc-ink); }
+::highlight(cazia-find-current) { background-color: var(--c-amber); color: var(--doc-ink); text-decoration: underline 2px; }
+
+.more-menu .phone-only { display: none; }
+
+@container (max-width: 560px) {
+  .connector-actions { width: 100%; justify-content: flex-end; }
+  .catalog-filter { flex-direction: column; }
+  .catalog-filter .text-input { width: 100%; flex: none; }
+  .search-field { flex: none; }
+}
+@media (max-width: 700px) {
+  /* No celular a barra de cima não tem espaço: a busca fica no menu “…” e a faixa já diz que a conversa é temporária. */
+  .topbar-right > .icon-button.find-toggle, .topbar-right > .icon-button.temporary-toggle.in-chat { display: none; }
+  .find-bar { top: 66px; right: 12px; }
+  .find-bar input { font-size: 16px; }
+  .more-menu .phone-only { display: flex; }
+  .find-bar .icon-button { width: 40px; height: 40px; }
+  .connector-actions .icon-button.small { width: 40px; height: 40px; }
+}

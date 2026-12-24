@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { AlertCircle, ClipboardCheck, FolderDown, Undo2, Brain, ChevronLeft, ChevronRight, Clipboard, Columns2, GitBranch, Pencil, RotateCcw, Sparkles, ChevronDown, Search, Presentation, PanelRightOpen } from 'lucide-react';
-import { ToolSteps } from './AgentUI.jsx';
+import { ToolSteps, actionName } from './AgentUI.jsx';
 import { TodoList } from './AgentExtras.jsx';
 import { namedFiles } from './ApplyDialog.jsx';
 import MarkdownMessage, { ArtifactCard } from './MarkdownMessage.jsx';
@@ -133,10 +133,12 @@ export default function MessageItem({
             {shown.steps?.length > 0 && <ToolSteps steps={shown.steps} />}
             {shown.folderName && <div className="message-note">Trabalhou na sua pasta “{shown.folderName}”.</div>}
             {shown.compacted > 0 && <div className="message-note" title="Como no Claude Code: as etapas antigas viraram um resumo para a tarefa continuar sem estourar o limite do modelo.">Contexto resumido automaticamente durante a tarefa{shown.compacted > 1 ? ` (${shown.compacted} vezes)` : ''}.</div>}
+            {shown.servicesIgnored && <div className="message-note">Este modelo não aceita ferramentas: respondeu sem os seus serviços.</div>}
+            {shown.serviceProblems?.length > 0 && <div className="message-note">{shown.serviceProblems.map(p => `${p.name}: ${p.error}`).join(' ')}</div>}
             {shown.noCheckpoint && <div className="message-note">Sem “Desfazer” nesta resposta: a pasta passa de 200 MB.</div>}
             {shown.approvals?.length > 0 && (
               <div className="approval-log">{shown.approvals.map(a => (
-                <span key={a.id} className={a.status}>{a.status === 'allowed' ? 'Permitido' : 'Negado'}: {a.tool === 'run_command' ? a.args?.command : a.args?.path || a.args?.url}</span>
+                <span key={a.id} className={a.status}>{a.status === 'allowed' ? 'Permitido' : 'Negado'}: {a.service ? `${a.service}, ${actionName(a.tool)}` : a.tool === 'run_command' ? a.args?.command : a.args?.path || a.args?.url}</span>
               ))}</div>
             )}
             {editing ? (
@@ -201,7 +203,7 @@ export default function MessageItem({
               <button onClick={() => onUndo?.(shown)} title="Voltar a pasta de trabalho ao estado de antes desta resposta"><Undo2 size={13} /> Desfazer alterações</button>
             )}
             {all.length > 1 && <button onClick={() => setCompare(c => !c)} className={compare ? 'on' : ''}><Columns2 size={13} /> {compare ? 'Fechar comparação' : 'Comparar versões'}</button>}
-            {!provisional && !sending && activeId && <button onClick={() => onBranch(message.id)} title="Abrir uma nova conversa a partir daqui, sem mexer nesta"><GitBranch size={13} /> Ramificar</button>}
+            {!provisional && !sending && activeId && onBranch && <button onClick={() => onBranch(message.id)} title="Abrir uma nova conversa a partir daqui, sem mexer nesta"><GitBranch size={13} /> Ramificar</button>}
             {message.role === 'assistant' && (shown.durationMs || shown.usage) && (
               <span className="message-stats">{shown.durationMs ? `${(shown.durationMs / 1000).toFixed(1)} s` : ''}{shown.usage?.total_tokens ? ` · ${shown.usage.total_tokens} tokens` : ''}</span>
             )}

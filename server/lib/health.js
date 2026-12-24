@@ -28,10 +28,11 @@ export function healthMap() {
   const data = load();
   return Object.fromEntries(Object.entries(data).filter(([, v]) => now - v.at < TTL_MS));
 }
-export function recordHealth(key, error) {
+/** detail: false guarda só o tipo da falha (o texto do erro pode citar a mensagem de uma conversa temporária). */
+export function recordHealth(key, error, { detail = true } = {}) {
   const data = load();
   const status = error ? classify(error) : 'ok';
-  data[key] = { status, reason: error ? String(error).replace(/\s+/g, ' ').slice(0, 200) : '', at: Date.now() };
+  data[key] = { status, reason: error && detail ? String(error).replace(/\s+/g, ' ').slice(0, 200) : '', at: Date.now() };
   writeJSON(FILE, data);
   return data[key];
 }

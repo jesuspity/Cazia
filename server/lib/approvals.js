@@ -22,17 +22,21 @@ const newId = () => `ap_${crypto.randomBytes(9).toString('hex')}`;
  * Cria o "portão" de uma resposta do agente. gate(name, args) resolve com
  * { allow: true } ou { allow: false, reason } e emite eventos { type: 'approval' } para a tela.
  */
-export function createGate({ autonomy, chatId, username, emit, signal }) {
+export function createGate({ autonomy, chatId, username, emit, signal, unattended = false }) {
   const level = normalizeAutonomy(autonomy);
   const always = new Set(); // ferramentas liberadas pelo usuário até o fim desta resposta
-  const gate = async (name, args = {}) => {
-    if (level === 'plan' && !READ_ONLY_TOOLS.has(name)) {
+  // service: { name, action, readOnly } quando a ferramenta é de um conector (Notion, GitHub…).
+  const gate = async (tool, args = {}, service = null) => {
+    const name = service ? `${service.name}: ${service.action}` : tool;
+    if (level === 'plan' && !(service ? service.readOnly : READ_ONLY_TOOLS.has(name))) {
       return { allow: false, reason: 'Modo Plano: só ferramentas de leitura. Descreva esta ação no plano; ela será executada depois que o usuário aprovar.' };
     }
-    if (level !== 'ask' || !RISKY_TOOLS.has(name) || always.has(name)) return { allow: true };
+    // Tarefa agendada: não há ninguém para aprovar, então os serviços só são lidos.
+    if (service && !service.readOnly && unattended) return { allow: false, reason: 'Tarefa agendada: não há ninguém para aprovar. Em serviços, só a leitura é permitida. Entregue o conteúdo pronto na resposta para o usuário usar.' };
+    if (level !== 'ask' || !(service ? !service.readOnly : RISKY_TOOLS.has(name)) || always.has(name)) return { allow: true };
     if (signal?.aborted) return { allow: false, reason: 'Interrompido.' };
     const id = newId();
-    const approval = { id, tool: name, args: summarize(args), createdAt: Date.now() };
+    const approval = { id, tool: service ? service.action : name, ...(service ? { service: service.name } : {}), args: service ? serviceArgs(args) : summarize(args), createdAt: Date.now() };
     emit?.({ type: 'approval', approval: { ...approval, status: 'pending' } });
     const decision = await new Promise(resolve => {
       pending.set(id, { chatId, username, resolve });
@@ -90,4 +94,10 @@ function summarize(args) {
     else out[key] = typeof value === 'string' && value.length > 400 ? `${value.slice(0, 400)}…` : value;
   }
   return out;
+}
+/** O que vai para um serviço aparece inteiro no cartão: todos os campos, os curtos primeiro; só textos longos são cortados, e o corte é dito. */
+function serviceArgs(args) {
+  const fields = Object.entries(args || {}).map(([key, value]) => [key, typeof value === 'string' ? value : JSON.stringify(value) ?? '']);
+  const limit = Math.max(300, Math.floor(12_000 / Math.max(fields.length, 1)));
+  return Object.fromEntries(fields.sort((a, b) => a[1].length - b[1].length).map(([key, value]) => [key, value.length > limit ? `${value.slice(0, limit)}… (mais ${value.length - limit} caracteres)` : value]));
 }

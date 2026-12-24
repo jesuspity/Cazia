@@ -110,18 +110,20 @@ export function displayArgs(name, args = {}) {
     if (['content', 'markdown', 'new_text', 'old_text'].includes(key)) out[key] = `${String(value).length} caracteres`;
     else out[key] = typeof value === 'string' && value.length > 300 ? `${value.slice(0, 300)}…` : value;
   }
-  return out;
+  const size = JSON.stringify(out).length;
+  return size > 4000 ? { resumo: `${JSON.stringify(out).slice(0, 2000)}…` } : out;
 }
 
 /**
  * Executa o agente. onEvent recebe os eventos normais (text, reasoning, usage, model)
  * e também { type: 'tool', step } e { type: 'files' }.
+ * ctx.connectors (openConnectorTools) acrescenta as ferramentas dos serviços ligados (Notion, GitHub…).
  */
 export async function runAgent({ provider, model, messages, ctx, signal, onEvent: emit, effort = '', toolset = { files: true, web: false }, maxSteps = MAX_STEPS, contextTokens = 0, toolOutputMax = MAX_TOOL_OUTPUT }) {
   // Se o provedor recusar o esforço escolhido, as próximas etapas já vão no padrão do modelo.
   const onEvent = event => { if (event.type === 'effort') effort = ''; emit(event); };
   const conversation = [...messages];
-  const tools = openAITools(toolset);
+  const tools = [...openAITools(toolset), ...(ctx.connectors?.tools || [])];
   const steps = [];
   let budget = null; // reduzido quando o provedor recusa pedidos grandes
   let wroteText = false;
@@ -156,16 +158,18 @@ export async function runAgent({ provider, model, messages, ctx, signal, onEvent
 
     const execute = async call => {
       const args = parseArgs(call.arguments);
-      const step = { id: call.id, name: call.name, args: displayArgs(call.name, args || {}), status: 'running', startedAt: Date.now() };
+      const service = ctx.connectors?.describe(call.name, args || {}) || null;
+      const shown = service ? service.args : args || {};
+      const step = { id: call.id, name: service ? service.action : call.name, ...(service ? { service: service.name, summary: `${service.name}: ${service.action}` } : {}), args: displayArgs(call.name, shown), status: 'running', startedAt: Date.now() };
       onEvent({ type: 'tool', step });
       let output;
       try {
         if (!args) throw new Error('Argumentos inválidos (JSON malformado). Envie de novo com JSON válido.');
         if (ctx.gate) {
-          const verdict = await ctx.gate(call.name, args);
+          const verdict = await ctx.gate(call.name, service ? service.args : args, service);
           if (!verdict.allow) throw Object.assign(new Error(verdict.reason || 'Ação não permitida.'), { denied: true });
         }
-        const res = await runTool(call.name, args, { ...ctx, signal });
+        const res = service ? await ctx.connectors.run(call.name, args, { signal }) : await runTool(call.name, args, { ...ctx, signal });
         output = res.output;
         Object.assign(step, { status: 'done', summary: res.summary, exitCode: res.exitCode, stdout: res.stdout, stderr: res.stderr, preview: res.preview ?? (res.command ? undefined : String(res.output).slice(0, 1500)) });
         if (res.changed?.length) onEvent({ type: 'files' });
@@ -173,8 +177,8 @@ export async function runAgent({ provider, model, messages, ctx, signal, onEvent
       } catch (error) {
         output = `ERRO: ${error.message}`;
         Object.assign(step, error.denied
-          ? { status: 'denied', summary: `${call.name}: não permitido`, error: error.message }
-          : { status: 'error', summary: `${call.name}: ${error.message}`, error: error.message });
+          ? { status: 'denied', summary: `${service ? `${service.name}: ${service.action}` : call.name}: não permitido`, error: error.message }
+          : { status: 'error', summary: `${service ? `${service.name}: ${service.action}` : call.name}: ${error.message}`, error: error.message });
       }
       step.ms = Date.now() - step.startedAt;
       onEvent({ type: 'tool', step });

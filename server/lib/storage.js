@@ -83,8 +83,25 @@ export function listTags(user) {
   return [...counts].map(([name, count]) => ({ name, count })).sort((a, b) => a.name.localeCompare(b.name, 'pt-BR'));
 }
 
+// ---------- Conversas temporárias ----------
+// Ficam só na memória do programa: nunca vão para o banco, para as listas, para a busca nem para os backups.
+const TEMP_PREFIX = 'tmp_';
+const temporaryChats = new Map(); // id -> { doc, owner, seen }
+export const isTemporaryId = id => String(id || '').startsWith(TEMP_PREFIX);
+/** Existe na memória? (sem contar como uso, ao contrário de getChat) */
+export const temporaryExists = id => temporaryChats.has(id);
+/** Temporárias paradas há mais de maxIdle ms, ou as mais antigas de quem tem mais de `keep`. */
+export function staleTemporaryChats({ maxIdle = 12 * 3600 * 1000, owner = '', keep = Infinity } = {}) {
+  const now = Date.now();
+  const stale = new Set([...temporaryChats].filter(([, t]) => now - t.seen > maxIdle).map(([id]) => id));
+  if (owner) for (const [id] of [...temporaryChats].filter(([, t]) => t.owner === owner).sort((a, b) => b[1].seen - a[1].seen).slice(keep)) stale.add(id);
+  return [...stale];
+}
+
 export function getChat(id) {
   if (!safeId(id)) return null;
+  const temp = temporaryChats.get(id);
+  if (temp) { temp.seen = Date.now(); return JSON.parse(temp.doc); }
   const row = db.prepare('SELECT doc FROM chats WHERE id = ?').get(id);
   if (!row) return null;
   try { return JSON.parse(row.doc); } catch { return null; }
@@ -93,17 +110,26 @@ export function getChat(id) {
 /** Salva a conversa. touch:false mantém a data de atualização (fixar, arquivar, etiquetar não reordenam a lista). */
 export function saveChat(chat, { touch = true } = {}) {
   if (touch) chat.updatedAt = Date.now();
+  if (chat.temporary) {
+    // Se já foi descartada (a pessoa saiu durante a resposta), não volta.
+    const temp = temporaryChats.get(chat.id);
+    if (temp) Object.assign(temp, { doc: JSON.stringify(chat), seen: Date.now() });
+    return chat;
+  }
   writeChatRow(chat);
   return chat;
 }
 
 export function createChat(title = 'Nova conversa', owner = '', extra = {}) {
   const now = Date.now();
-  return saveChat({ id: newId('c'), owner, title, createdAt: now, updatedAt: now, model: '', pinned: false, messages: [], ...extra });
+  const id = newId(extra.temporary ? TEMP_PREFIX : 'c');
+  if (extra.temporary) temporaryChats.set(id, { doc: '{}', owner, seen: now });
+  return saveChat({ id, owner, title, createdAt: now, updatedAt: now, model: '', pinned: false, messages: [], ...extra });
 }
 
 export function deleteChat(id) {
   if (!safeId(id)) return false;
+  temporaryChats.delete(id);
   db.prepare('DELETE FROM chats WHERE id = ?').run(id);
   fs.rmSync(path.join(UPLOADS_DIR, id), { recursive: true, force: true });
   return true;

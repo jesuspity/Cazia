@@ -369,9 +369,9 @@ export async function streamChatGPT({ model, messages, signal, onEvent, reasonin
       const structured = item.result?.structured_content || item.result?.structuredContent || {};
       const failed = event.type === 'item.completed' && (item.status === 'failed' || item.error || item.result?.is_error || /^ERRO:/.test(text));
       const step = {
-        id: item.id, name: item.tool, args: displayArgs(item.tool, item.arguments || {}),
+        id: item.id, name: item.tool, ...(serverNames[item.server] ? { service: serverNames[item.server] } : {}), args: displayArgs(item.tool, item.arguments || {}),
         status: event.type === 'item.started' ? 'running' : failed ? (/NEGOU|Modo Plano|Aprovação indisponível/.test(text) ? 'denied' : 'error') : 'done',
-        summary: structured.summary || (failed ? `${item.tool}: ${(item.error?.message || text).replace(/^ERRO:\s*/, '').slice(0, 200)}` : (serverNames[item.server] ? `${serverNames[item.server]}: ${item.tool}` : item.tool)),
+        summary: (!serverNames[item.server] && structured.summary) || (failed ? `${serverNames[item.server] ? `${serverNames[item.server]}: ` : ''}${item.tool}: ${(item.error?.message || text).replace(/^ERRO:\s*/, '').slice(0, 200)}` : (serverNames[item.server] ? `${serverNames[item.server]}: ${item.tool}` : item.tool)),
         ...(item.tool === 'run_command' && event.type === 'item.completed' ? { stdout: text.slice(-4000) } : {}),
         ...(failed ? { error: item.error?.message || text.replace(/^ERRO:\s*/, '') } : {})
       };

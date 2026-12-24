@@ -379,8 +379,34 @@ Em **⌘K → Assistentes e skills** (ou no atalho da barra lateral) você cria 
 ## Pesquisa profunda, conectores e imagens (v4.2)
 
 - **Pesquisa profunda**: botão na caixa de mensagem. Pesquisa e lê várias fontes e entrega um relatório com citações. Leva alguns minutos.
-- **Conectores (MCP)**: Configurações → Conectores (só administradores; só com o ChatGPT). Cadastre Notion ou outro servidor MCP e ligue o botão "Conectores" na mensagem. Dê ao serviço só as permissões necessárias.
+- **Conectores (MCP)**: veja [Serviços conectados](#serviços-conectados-e-conversa-temporária-v612).
 - **Imagens**: `/imagem descrição`. Escolha o provedor (com chave de API) e o modelo em Configurações → Geral.
+
+## Serviços conectados e conversa temporária (v6.12)
+
+**Serviços.** Em **Configurações → Conectores** (só administradores) há um catálogo com 136 serviços MCP, adaptado do [nanobot](https://github.com/HKUDS/nanobot) (licença MIT, em `LICENCAS-DE-TERCEIROS.md`). Há quatro jeitos de ligar:
+
+| Tipo | O que fazer |
+| --- | --- |
+| Entrada pelo navegador | Clique em **Adicionar** e autorize no site do serviço. A Cazia guarda só o acesso, nunca a senha |
+| Precisa de chave | Cole a chave gerada no site do serviço |
+| Usa `npx`, `uvx` ou Docker | O programa roda no computador da Cazia e precisa do Node.js, do uv ou do Docker instalado |
+| Fora do catálogo | **Ligar pelo endereço** ou **Ligar por um comando** |
+
+Google Drive e Google Docs exigem um aplicativo seu no Google Cloud; a tela mostra o endereço de retorno para copiar.
+
+Na mensagem, escreva `@Notion` (ou `@"Nome com espaço"`) para usar só aquele serviço, ou ligue **Conectores** no botão **…** para deixar todos à disposição. Funciona com o ChatGPT e com qualquer modelo que aceite ferramentas; se o modelo não aceitar, a resposta vem sem os serviços e avisa.
+
+- Ler e procurar não pede permissão. Criar, alterar e apagar mostra um cartão para permitir ou negar.
+- No Agente em **Automático**, a Cazia age nos serviços sem perguntar. Em **Planejar** e nos agendamentos, só lê.
+- Com a conta do ChatGPT não há cartão: o modelo é instruído a pedir confirmação na conversa.
+- Dê ao serviço só as permissões necessárias.
+
+**Conversa temporária.** O balão tracejado no topo. Não entra na lista, não usa a memória e é apagada ao sair, ao fechar a página ou depois de 12 horas parada. As mensagens nunca vão para o banco de dados; os anexos e arquivos gerados ficam em pastas próprias, apagadas junto com ela. O provedor do modelo recebe as mensagens normalmente.
+
+**Procurar nesta conversa.** `⌘F` / `Ctrl+F`, a lupa no topo ou, no celular, o botão **…**.
+
+**Som e avisos.** Configurações → Som e avisos: som e aviso do sistema quando a resposta termina ou quando a Cazia precisa da sua permissão. Vale para cada navegador.
 
 ## Vozes (v5.2)
 
@@ -499,6 +525,9 @@ Cazia/
 │   │   ├── projects.js    # projetos, arquivos de referência, memória e contexto enviado ao modelo
 │   │   ├── passwords.js   # senhas em hash (scrypt)
 │   │   └── auth.js        # login, sessões e gerenciamento de usuários
+│   ├── lib/connectors.js, connectorTools.js # serviços conectados: cadastro, sessões e ferramentas
+│   ├── lib/mcpClient.js, mcpOAuth.js, mcpCatalog.js(on) # cliente MCP, entrada pelo navegador e catálogo
+│   ├── mcp-bridge.js      # ponte entre o ChatGPT e serviços com chave no endereço
 │   └── mcp-server.js      # ferramentas do Agente para o ChatGPT (protocolo MCP)
 ├── src/                   # interface React
 │   ├── App.jsx            # estado geral e ligação das partes

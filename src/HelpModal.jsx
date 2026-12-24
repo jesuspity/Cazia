@@ -64,6 +64,11 @@ const TOPICS = [
     id: 'extras', icon: Paperclip, title: 'Outros recursos',
     items: [
       { title: 'Anexos', text: 'Até 20 arquivos de 50 MB: PDF (inclusive digitalizado, por OCR), Word, Excel, PowerPoint, LibreOffice, imagens, texto, código e .zip. Arraste para a janela ou cole.' },
+      { title: 'Conectores e @serviço', text: 'Administradores ligam serviços (Notion, GitHub, Todoist e mais de 130 outros) em Configurações → Conectores: uns entram pelo navegador, outros pedem uma chave. Na mensagem, escreva @ e o nome (“crie uma página no @Notion”) para usar só aquele, ou ligue Conectores no botão “…” para deixar todos à disposição. Funciona com o ChatGPT e com os modelos que aceitam ferramentas.', when: 'Consultar ou atualizar suas notas, tarefas, e-mails e projetos sem sair da conversa.' },
+      { title: 'O que os serviços podem fazer', text: 'Ler e procurar não pede permissão. Antes de criar, alterar ou apagar, a Cazia mostra um cartão com os dados e você permite ou nega. No Agente em “Automático” ela age sem perguntar, também nos serviços; em “Planejar” e nos agendamentos, só lê. Com a sua conta do ChatGPT não há cartão: o modelo é instruído a pedir sua confirmação na conversa.' },
+      { title: 'Conversa temporária', text: 'O balão tracejado no topo abre uma conversa que não entra na lista, não usa a sua memória e é apagada quando você sai dela ou fecha a página. O provedor do modelo recebe as mensagens normalmente, e o que um serviço conectado gravar continua gravado lá.' },
+      { title: 'Procurar nesta conversa', text: `A lupa no topo (ou ${MOD} F; no celular, no botão “…”) acha uma palavra na conversa aberta, sem ligar para acentos nem maiúsculas. Enter vai para a próxima e Shift + Enter volta.` },
+      { title: 'Som e avisos', text: 'Quando uma resposta termina, ou quando a Cazia precisa da sua permissão, toca um som se você estiver em outra conversa, aba ou programa. Em Configurações → Som e avisos você desliga o som, faz tocar sempre ou liga o aviso do sistema. Vale para cada navegador.' },
       { title: 'Artefatos', text: 'Gráficos, tabelas, mapas mentais, infográficos e páginas HTML aparecem no painel lateral, onde dá para editar, baixar e exportar.' },
       { title: 'Minhas contas (ChatGPT ou API próprios)', text: 'Em Configurações → Minhas contas, conecte a sua conta do ChatGPT ou a sua chave de API. Os modelos dela aparecem só para você na lista de modelos (e para os administradores, que podem ver e gerenciar todas as contas). Você pode renomear, desativar, trocar a chave ou remover quando quiser. O uso dessas contas não conta nos seus limites.' },
       { title: 'Convidar pessoas e pedidos de acesso', text: 'Administradores: em Configurações → Usuários, “Criar convite” gera um link (validade de 1 a 30 dias e número de usos) com as permissões escolhidas. Mande o link: a pessoa informa usuário, nome, e-mail e senha e já entra. O link só aparece na hora de criar; dá para revogar. Com “Permitir pedidos de acesso” ligado, a tela de login mostra o botão “Criar conta” (usuário, nome, e-mail e senha) e os pedidos aparecem em Usuários para aprovar ou recusar (um número vermelho no ícone de Configurações avisa). O “Perfil padrão de novos usuários” define provedores, modos, contas próprias e limites.' },
@@ -92,6 +97,7 @@ const TOPICS = [
     items: [
       { title: `${MOD} K`, text: 'Paleta de comandos: procurar conversas, projetos, modelos e ações.' },
       { title: `${MOD} ⇧ O`, text: 'Nova conversa.' },
+      { title: `${MOD} F`, text: 'Procurar na conversa aberta. Aperte de novo para usar a busca do navegador.' },
       { title: `${MOD} ,`, text: 'Configurações.' },
       { title: `${MOD} B`, text: 'Recolher ou abrir o menu lateral (no computador).' },
       { title: 'No celular', text: 'Arraste da borda esquerda para abrir o menu e para a esquerda para fechar. A lista de modelos abre de baixo para cima.' },

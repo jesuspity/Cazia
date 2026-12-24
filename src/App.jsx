@@ -4,7 +4,7 @@ import WaterLight from './WaterLight.jsx';
 import { setCanRunCode } from './codeRun.js';
 import {
   Check, Download, FileText, FolderOpen, Menu, Paperclip, Pencil, Plus, Settings2, Sparkles, Zap, Code2, Bot, Command, PanelRight, Wand2,
-  HelpCircle, Briefcase
+  HelpCircle, Briefcase, MessageCircleDashed, Search
 } from 'lucide-react';
 import { ToolSteps, WorkspacePanel, ApprovalCard } from './AgentUI.jsx';
 import { TodoList, FolderPicker } from './AgentExtras.jsx';
@@ -28,6 +28,8 @@ import LibraryModal from './LibraryModal.jsx';
 import ArtifactPanel from './ArtifactPanel.jsx';
 import Notebooks from './Notebook.jsx';
 import FileViewer from './FileViewer.jsx';
+import FindBar from './FindBar.jsx';
+import { announce, unlockSound } from './doneNotice.js';
 import { ArtifactContext } from './ArtifactContext.js';
 import { extractArtifacts, scanArtifacts } from './artifacts.js';
 import { TagsDialog, MoveDialog } from './ChatPropsModal.jsx';
@@ -36,6 +38,8 @@ import { api, apiUrl, getServer, getToken, setToken, getAccounts, rememberAccoun
 import { openFile } from './openFile.js';
 
 const EMPTY_VIEW = { mode: 'all', projectId: '', tag: '' };
+
+const isTemporaryId = id => String(id || '').startsWith('tmp_');
 
 const MAX_PARALLEL = 4; // limite de respostas ao mesmo tempo (o navegador só mantém ~6 conexões abertas por endereço)
 
@@ -49,6 +53,10 @@ export default function App() {
   const [activeId, setActiveId] = useState(null);
   const [activeMeta, setActiveMeta] = useState(null); // { title, projectId }
   const [messages, setMessages] = useState([]);
+  // Conversa temporária: não vai para a lista, não usa a memória e é apagada quando a pessoa sai dela.
+  const [temporaryNext, setTemporaryNext] = useState(false);
+  const temporary = activeId ? isTemporaryId(activeId) : temporaryNext;
+  const [findOpen, setFindOpen] = useState(0); // 0 = fechada; muda a cada pedido para focar o campo
   const [draft, setDraft] = useState('');
   const [dictationInterim, setDictationInterim] = useState('');
   const voiceRef = useRef(null);
@@ -113,10 +121,19 @@ export default function App() {
   const voiceChatRef = useRef(false);
   const speakOnRef = useRef(speakOn);
   const sendRef = useRef(null);
+  const openChatRef = useRef(null);
+  const openingRef = useRef(''); // conversa que está carregando
+  // Toque no aviso do celular: abre a conversa que terminou.
+  useEffect(() => {
+    const onMessage = event => { const id = event.data?.type === 'cazia-open-chat' && event.data.chatId; if (id && id !== activeIdRef.current) openChatRef.current?.(id); };
+    navigator.serviceWorker?.addEventListener('message', onMessage);
+    return () => navigator.serviceWorker?.removeEventListener('message', onMessage);
+  }, []);
   voiceChatRef.current = voiceChat;
   speakOnRef.current = speakOn;
   const [connectorsOn, setConnectorsOn] = useState(() => storage('casa-gpt-connectors', '0') === '1');
-  const [connectorCount, setConnectorCount] = useState(0);
+  const [connectors, setConnectors] = useState([]); // serviços ligados e prontos para usar (só administradores)
+  const connectorCount = connectors.length;
   const [libraryOpen, setLibraryOpen] = useState(null); // aba inicial ou null
   const [library, setLibrary] = useState({ skills: [], assistants: [] });
   const [projectModal, setProjectModal] = useState(null);
@@ -240,7 +257,7 @@ export default function App() {
 
   const refreshLibrary = useCallback(async () => {
     try { const data = await api('/library'); setLibrary({ skills: data.skills || [], assistants: data.assistants || [] }); } catch { /* ignora */ }
-    try { const data = await api('/connectors'); setConnectorCount(data.connectors.filter(c => c.enabled).length); } catch { setConnectorCount(0); }
+    try { const data = await api('/connectors'); setConnectors(data.connectors.filter(c => c.enabled && !c.missing)); } catch { setConnectors([]); }
   }, []);
   const refreshProjects = useCallback(async () => {
     try { setProjects((await api('/projects')).projects || []); } catch { /* ignora */ }
@@ -270,7 +287,34 @@ export default function App() {
   }, [refreshStatus, refreshProjects, refreshLibrary]);
   useEffect(() => { connect(); }, [connect]);
 
+  // Apaga a conversa temporária no servidor (com as mensagens e os arquivos dela).
+  async function dropTemporary() {
+    const id = activeIdRef.current;
+    if (!isTemporaryId(id)) return;
+    runsRef.current[id]?.abort();
+    activeIdRef.current = null;
+    setActiveId(null); setActiveMeta(null); setMessages([]);
+    try { await api(`/chats/${id}`, { method: 'DELETE' }); } catch { /* o servidor limpa as esquecidas */ }
+  }
+  const confirmLeave = () => !isTemporaryId(activeIdRef.current) || !messages.length || window.confirm('Sair apaga esta conversa temporária. Continuar?');
+  /** Sair da conversa aberta. Devolve false se a pessoa preferir ficar na temporária. */
+  function leaveChat() {
+    if (!confirmLeave()) return false;
+    dropTemporary();
+    return true;
+  }
+  useEffect(() => {
+    const onHide = event => {
+      const id = activeIdRef.current;
+      if (event.persisted || !isTemporaryId(id)) return;
+      fetch(apiUrl(`/chats/${id}`), { method: 'DELETE', keepalive: true, headers: { Authorization: `Bearer ${getToken()}` } }).catch(() => {});
+    };
+    window.addEventListener('pagehide', onHide);
+    return () => window.removeEventListener('pagehide', onHide);
+  }, []);
+
   function resetView() {
+    setTemporaryNext(false); setFindOpen(0); setConnectors([]); openingRef.current = '';
     Object.values(runsRef.current).forEach(c => c.abort());
     setRuns({}); setUnseen(new Set());
     setChats([]); setProjects([]); setTags([]); setView(EMPTY_VIEW); setQuery('');
@@ -302,11 +346,12 @@ export default function App() {
   }
   async function switchAccount(username) {
     const target = getAccounts().find(a => a.username === username);
-    if (!target || target.username === user?.username || !confirmInterrupt()) return;
+    if (!target || target.username === user?.username || !confirmInterrupt() || !leaveChat()) return;
     await enterAccount(target);
   }
   function addAccount() {
-    if (!confirmInterrupt()) return;
+    if (!confirmInterrupt() || !leaveChat()) return;
+    if (temporary) newChat();
     setSettingsOpen(false);
     setAddingAccount(true);
     setNeedLogin(true);
@@ -319,7 +364,8 @@ export default function App() {
   }
   // Sair da conta atual: se houver outra conta neste aparelho, passa para ela; senão volta ao login.
   async function signOut() {
-    if (!confirmInterrupt()) return;
+    if (!confirmInterrupt() || !confirmLeave()) return;
+    await dropTemporary(); // antes de sair, enquanto a sessão ainda vale
     const current = user?.username;
     try { await api('/auth/logout', { method: 'POST' }); } catch { /* ignore */ }
     const rest = current ? forgetAccount(current) : getAccounts();
@@ -369,6 +415,11 @@ export default function App() {
       const key = event.key.toLowerCase();
       if (key === 'k' && !event.shiftKey) { event.preventDefault(); setPaletteOpen(o => !o); }
       else if (key === 'o' && event.shiftKey) { event.preventDefault(); newChat(); }
+      else if (key === 'f' && !event.shiftKey && !event.altKey && canFind) {
+        // Com o campo já em uso, um segundo ⌘/Ctrl+F abre a busca do próprio navegador.
+        if (document.activeElement?.closest?.('.find-bar') || document.querySelector('.modal-backdrop, .dialog-backdrop, .palette')) return;
+        event.preventDefault(); setFindOpen(n => n + 1);
+      }
       else if (event.key === ',') { event.preventDefault(); openSettings(); }
       else if ((event.key === 'b' || event.key === 'B') && !event.shiftKey && window.innerWidth > 700) { event.preventDefault(); toggleSidebar(); }
       else if (event.key === '/') { event.preventDefault(); setHelpOpen(o => !o); }
@@ -451,10 +502,11 @@ export default function App() {
   }, [activeId, sending]);
   async function ensureChatId() {
     if (activeId) return activeId;
-    const { chat } = await api('/chats', { method: 'POST', json: { title: 'Nova conversa', projectId: activeMeta?.projectId || '', assistantId: activeMeta?.assistantId || '' } });
+    const { chat } = await api('/chats', { method: 'POST', json: { title: temporaryNext ? 'Conversa temporária' : 'Nova conversa', temporary: temporaryNext, projectId: activeMeta?.projectId || '', assistantId: activeMeta?.assistantId || '' } });
+    activeIdRef.current = chat.id; openingRef.current = ''; // escreveu aqui: outra conversa que ainda carregava não toma o lugar
     setActiveMeta({ title: chat.title, projectId: chat.projectId || '', assistantId: chat.assistantId || '' });
     setActiveId(chat.id);
-    refreshChats?.();
+    refreshChats();
     return chat.id;
   }
   async function uploadRefFolder(list) {
@@ -517,17 +569,22 @@ export default function App() {
     setResearchOn(on => { if (!on) notify('Pesquisa profunda ligada para a próxima mensagem (leva alguns minutos).'); return !on; });
   }
   function toggleConnectors() {
-    setConnectorsOn(on => { store('casa-gpt-connectors', on ? '0' : '1'); notify(on ? 'Conectores desligados.' : 'Conectores ligados (funcionam com o ChatGPT).'); return !on; });
+    setConnectorsOn(on => { store('casa-gpt-connectors', on ? '0' : '1'); notify(on ? 'Conectores desligados. Para usar um só, escreva @ e o nome dele.' : 'Conectores ligados: o modelo pode usar todos os seus serviços.'); return !on; });
   }
 
   function startAssistantChat(assistant) {
-    if (newChat() === false) return;
+    // Na tela inicial, a escolha de conversa temporária continua valendo.
+    if (newChat('', { temporary: !activeId && temporaryNext }) === false) return;
     setActiveMeta(m => ({ ...(m || { title: '', projectId: '' }), assistantId: assistant.id }));
     if (assistant.model && modelInfo(assistant.model)) setSelectedModel(assistant.model);
     notify(`Assistente: ${assistant.name}`);
   }
 
-  function newChat(forProject) {
+  function newChat(forProject, { temporary: next = false } = {}) {
+    if (!leaveChat()) return false;
+    openingRef.current = '';
+    setTemporaryNext(next);
+    setFindOpen(0);
     setNotebookOpen(false);
     activeIdRef.current = null;
     setActiveId(null);
@@ -542,6 +599,14 @@ export default function App() {
     setArtifactEdits({});
     setSidebarOpen(false);
     setTimeout(() => textareaRef.current?.focus(), 0);
+    return true;
+  }
+  // Na tela inicial só liga ou desliga (o que já foi escrito fica); com uma conversa aberta, começa outra.
+  function toggleTemporary() {
+    if (activeId || messages.length) return newChat(activeMeta?.projectId, { temporary: !temporary });
+    setTemporaryNext(!temporaryNext);
+    textareaRef.current?.focus();
+    return true;
   }
 
   // Administrador: há atualização no GitHub? (ponto no ícone de Configurações) e aviso depois de atualizar.
@@ -576,12 +641,20 @@ export default function App() {
   }
 
   async function openChat(id, { artifact } = {}) {
+    const leaving = id !== activeIdRef.current;
+    // Já respondeu a pergunta e a outra conversa ainda está carregando: não pergunta de novo.
+    if (leaving && !openingRef.current && !confirmLeave()) return;
+    openingRef.current = id;
     setNotebookOpen(false);
     setSidebarOpen(false);
     setEditing(null);
     setUnseen(prev => { if (!prev.has(id)) return prev; const next = new Set(prev); next.delete(id); return next; });
     try {
       const { chat } = await api(`/chats/${id}`);
+      if (openingRef.current !== id) return; // a pessoa foi para outro lugar enquanto carregava
+      // A temporária só é apagada depois que a outra conversa abriu.
+      if (leaving) { dropTemporary(); setFindOpen(0); }
+      setTemporaryNext(false);
       activeIdRef.current = id;
       setActiveId(id);
       setActiveMeta({ title: chat.title, projectId: chat.projectId || '', assistantId: chat.assistantId || '' });
@@ -598,6 +671,8 @@ export default function App() {
       if (chat.model && modelInfo(chat.model)) setSelectedModel(chat.model);
     } catch (error) {
       notify(error.message);
+    } finally {
+      if (openingRef.current === id) openingRef.current = '';
     }
   }
 
@@ -621,7 +696,8 @@ export default function App() {
     setRuns(r => ({ ...r, [chatId]: { text: '', reasoning: '', steps: [], approvals: [] } }));
     const upRun = fn => setRuns(r => (r[chatId] ? { ...r, [chatId]: fn(r[chatId]) } : r));
     const here = () => activeIdRef.current === chatId;
-    const titleOf = () => chatsRef.current.find(c => c.id === chatId)?.title || 'outra conversa';
+    const titleOf = () => (isTemporaryId(chatId) ? 'Conversa temporária' : chatsRef.current.find(c => c.id === chatId)?.title || 'outra conversa');
+    const alertUser = (kind, body, extra = {}) => announce(kind, body, { chatId, watching: here(), onOpen: () => { if (!here()) openChatRef.current?.(chatId); }, ...extra });
     stickToBottom.current = true;
     let finalMessage = null;
     try {
@@ -657,16 +733,18 @@ export default function App() {
               return { ...s, approvals };
             });
             if (event.approval.status === 'pending') {
-              const ask = here() ? 'O Agente está pedindo sua permissão.' : `O Agente está pedindo sua permissão em “${titleOf()}”.`;
+              const ask = here() ? 'A Cazia está pedindo sua permissão.' : `A Cazia está pedindo sua permissão em “${titleOf()}”.`;
               notify(ask);
-              if (document.hidden && 'Notification' in window && Notification.permission === 'granted') { try { new Notification('Cazia', { body: ask }); } catch { /* sem notificação */ } }
+              alertUser('ask', `A Cazia está pedindo sua permissão em “${titleOf()}”.`);
             }
           } else if (event.type === 'files') {
             if (here()) { setFilesVersion(v => v + 1); if (window.innerWidth > 1100) setWorkspaceOpen(true); }
           } else if (event.type === 'model') {
             upRun(s => ({ ...s, servedBy: event.model }));
           } else if (event.type === 'connectors' && event.unsupported) {
-            notify('Os conectores só funcionam com o ChatGPT (pela conta). Respondi sem eles.');
+            notify('Este modelo não aceita ferramentas, então respondeu sem os seus serviços. Escolha outro modelo para usá-los.');
+          } else if (event.type === 'connectors' && event.problems?.length) {
+            notify(event.problems.map(p => `${p.name}: ${p.error}`).join(' '));
           } else if (event.type === 'web' && event.unsupported) {
             notify('Este modelo não aceita ferramentas, então respondeu sem internet. Para pesquisar, use o ChatGPT, Groq · GPT OSS ou Gemini.');
           } else if (event.type === 'effort') {
@@ -683,6 +761,7 @@ export default function App() {
       }
     }
     const visible = here();
+    const stopped = controller.signal.aborted;
     delete runsRef.current[chatId];
     delete liveMessagesRef.current[chatId];
     if (controller.signal.aborted && !finalMessage) {
@@ -696,13 +775,15 @@ export default function App() {
       const lastMade = made[made.length - 1];
       if (lastMade?.type === 'pptx') openFile({ chatId, src: 'out', path: lastMade.path, name: lastMade.path.split('/').pop() });
       else if (lastMade) setArtifactId(lastMade.id);
-    } else if (finalMessage) {
+    } else if (finalMessage && !(isTemporaryId(chatId) && stopped)) {
       // Terminou com outra conversa aberta: o servidor já guardou a resposta; só avisa.
       setUnseen(prev => new Set(prev).add(chatId));
       notify(finalMessage.error ? `Falha em “${titleOf()}”: ${finalMessage.error}` : `Resposta pronta em “${titleOf()}”.`);
     }
     setRuns(r => { const { [chatId]: _done, ...rest } = r; return rest; });
     const speakNow = here();
+    const reading = speakNow && (speakOnRef.current || voiceChatRef.current) && finalMessage?.text;
+    if (finalMessage && !stopped && !finalMessage.stopped) alertUser(finalMessage.error ? 'error' : 'done', finalMessage.error ? `Não consegui responder em “${titleOf()}”.` : `Resposta pronta em “${titleOf()}”.`, { silent: Boolean(reading) });
     if (speakNow && (speakOnRef.current || voiceChatRef.current) && finalMessage?.text && !finalMessage.error) {
       speak(finalMessage.text, { onFallback: m => notify(`Voz neural indisponível (${m}); usei a voz do navegador.`), onEnd: () => { if (voiceChatRef.current) voiceRef.current?.start?.(); } });
     } else if (speakNow && voiceChatRef.current) voiceRef.current?.start?.();
@@ -712,6 +793,7 @@ export default function App() {
   }
 
   sendRef.current = (...a) => sendMessage(...a);
+  openChatRef.current = openChat;
 
   async function sendMessage(textOverride, { includeComposer = true, autonomyOverride = '' } = {}) {
     if (sendingRef.current || (activeIdRef.current && runsRef.current[activeIdRef.current])) return;
@@ -724,18 +806,10 @@ export default function App() {
     const relisten = () => { if (voiceChatRef.current) voiceRef.current?.start?.(); };
     if (!text && !files.length) { relisten(); return; }
     if (!selectedModel) { openSettings(); notify('Selecione um modelo ou ative um provedor.'); relisten(); return; }
+    unlockSound();
     sendingRef.current = true;
-    let chatId = activeId;
-    if (!chatId) {
-      try {
-        const { chat } = await api('/chats', { method: 'POST', json: { title: 'Nova conversa', projectId: activeMeta?.projectId || '', assistantId: activeMeta?.assistantId || '' } });
-        chatId = chat.id;
-        activeIdRef.current = chatId;
-        setActiveId(chatId);
-        setActiveMeta({ title: chat.title, projectId: chat.projectId || '', assistantId: chat.assistantId || '' });
-        refreshChats();
-      } catch (error) { notify(error.message); sendingRef.current = false; relisten(); return; }
-    }
+    let chatId;
+    try { chatId = await ensureChatId(); } catch (error) { notify(error.message); sendingRef.current = false; relisten(); return; }
     const form = new FormData();
     form.append('text', text);
     form.append('model', selectedModel);
@@ -756,6 +830,7 @@ export default function App() {
   // Refaz a última resposta (com o modelo escolhido, se informado); a anterior fica guardada como outra versão.
   async function regenerate(modelKey) {
     if (sendingRef.current || !activeId || runsRef.current[activeId]) return;
+    unlockSound();
     sendingRef.current = true;
     const key = typeof modelKey === 'string' ? modelKey : selectedModel;
     if (key !== selectedModel) setSelectedModel(key);
@@ -772,6 +847,7 @@ export default function App() {
     if (effort) form.append('effort', effort);
     if (webOn) form.append('web', '1');
     if (codeOn && mode !== 'agent' && mode !== 'work') form.append('code', '1');
+    if (connectorsOn && connectorCount) form.append('connectors', '1');
     form.append('regenerate', '1');
     await runStream(activeId, form);
   }
@@ -882,6 +958,7 @@ export default function App() {
   }
 
   const isEmpty = !activeId && messages.length === 0;
+  const canFind = Boolean(user) && !notebookOpen && messages.length > 0;
   const lastAssistantIndex = messages.map(m => m.role).lastIndexOf('assistant');
   const enabledProviders = status.providers.filter(p => p.ok);
   const activeAssistant = activeMeta?.assistantId ? library.assistants.find(a => a.id === activeMeta.assistantId) : null;
@@ -896,8 +973,11 @@ export default function App() {
 
   const paletteActions = [
     { label: 'Nova conversa', shortcut: `${MOD} ⇧ O`, keywords: 'novo chat', run: newChat },
+    { label: 'Nova conversa temporária', keywords: 'novo chat anonimo privado sem salvar', run: () => newChat('', { temporary: true }) },
+    ...(canFind ? [{ label: 'Procurar nesta conversa', shortcut: `${MOD} F`, keywords: 'buscar localizar texto', run: () => setFindOpen(n => n + 1) }] : []),
     { label: 'Ajuda: modos e ferramentas', shortcut: `${MOD} /`, keywords: 'ajuda manual agente plano desfazer', run: () => setHelpOpen(true) },
     { label: 'Novo projeto', keywords: 'criar projeto pasta', run: newProject },
+    { label: 'Som e avisos', keywords: 'notificacao barulho resposta pronta', run: () => openSettings('alerts') },
     { label: 'Procurar nas conversas', keywords: 'buscar pesquisar conversa', run: () => setSearchOpen(true) },
     { label: 'Artefatos', keywords: 'artefato página documento gráfico planilha', run: () => setArtifactsOpen(true) },
     { label: 'Agendamentos', keywords: 'agendar tarefa automática', run: () => openSettings('schedules') },
@@ -944,13 +1024,15 @@ export default function App() {
             <div className="topbar-title">
               {activeAssistant && <button className="project-chip assistant-chip" onClick={() => setLibraryOpen('assistants')} title="Assistente desta conversa"><Wand2 size={12} />{activeAssistant.name}</button>}
               {activeProject && <button className="project-chip" onClick={() => setProjectModal(activeProject)} title="Instruções e arquivos do projeto"><span className={`project-dot ${activeProject.color || ''}`} />{activeProject.name}</button>}
-              <span className="topbar-title-text">{activeMeta?.title || (activeId ? 'Conversa' : '')}</span>
+              <span className="topbar-title-text">{temporary ? '' : activeMeta?.title || (activeId ? 'Conversa' : '')}</span>
             </div>
           </div>
           <div className="topbar-mode"><ModeSwitch mode={mode} onChange={changeMode} allowAgent={user.agent} allowWork={user.work} disabled={sending} /></div>
           <div className="topbar-right">
             <button className="icon-button desktop-only" onClick={() => setHelpOpen(true)} title={`Ajuda: modos e ferramentas (${MOD} /)`} aria-label="Ajuda"><HelpCircle size={17} /></button>
             <button className="icon-button desktop-only" onClick={() => setPaletteOpen(true)} title={`Paleta de comandos (${MOD} K)`}><Command size={16} /></button>
+            {canFind && <button className={`icon-button find-toggle ${findOpen ? 'active' : ''}`} onClick={() => setFindOpen(n => (n ? 0 : 1))} title={`Procurar nesta conversa (${MOD} F)`} aria-label="Procurar nesta conversa"><Search size={17} /></button>}
+            {(isEmpty || temporary) && <button className={`icon-button temporary-toggle ${activeId ? 'in-chat' : ''} ${temporary ? 'active' : ''}`} aria-pressed={temporary} onClick={toggleTemporary} title={temporary ? 'Sair da conversa temporária' : 'Conversa temporária: não fica salva'} aria-label="Conversa temporária"><MessageCircleDashed size={18} /></button>}
             {artifacts.length > 0 && (
               <button className={`icon-button ${artifactId ? 'active' : ''}`} onClick={() => setArtifactId(id => (id ? null : artifacts[artifacts.length - 1].id))} title="Artefatos desta conversa"><PanelRight size={17} /></button>
             )}
@@ -962,14 +1044,18 @@ export default function App() {
           </div>
         </header>
 
+        {temporary && activeId && <div className="temporary-strip"><MessageCircleDashed size={14} aria-hidden="true" />Conversa temporária. É apagada quando você sair dela.</div>}
+        {findOpen > 0 && canFind && <FindBar scrollRef={scrollRef} focusKey={findOpen} version={`${activeId}|${messages.length}|${messages.at(-1)?.id}|${streaming?.text?.length || 0}|${editing || ''}`} onJump={() => { stickToBottom.current = false; }} onClose={() => { setFindOpen(0); textareaRef.current?.focus({ preventScroll: true }); }} />}
         <section className={`conversation-area ${isEmpty ? 'conversation-empty' : ''}`} ref={scrollRef} onScroll={onScroll}>
           {isEmpty && <WaterLight />}
           {isEmpty ? (
             <div className="welcome-content">
               <div className="welcome-orb"><CaziaMark size={64} /></div>
-              <h1>O que vamos explorar hoje?</h1>
+              <h1>{temporary ? 'Conversa temporária' : 'O que vamos explorar hoje?'}</h1>
               {(activeAssistant || activeProject) && <div className="welcome-context">{activeAssistant ? `Assistente ${activeAssistant.name}` : `Projeto ${activeProject.name}`}</div>}
-              <p>{activeProject
+              <p>{temporary
+                ? 'Não entra na lista, não usa a sua memória e é apagada quando você sai dela ou fecha a página. O provedor do modelo recebe as mensagens normalmente.'
+                : activeProject
                 ? (activeProject.description || 'Esta conversa segue as instruções e usa os arquivos de referência do projeto.')
                 : 'Converse com modelos do FreeLLM API, OpenRouter, Groq, Google AI Studio, Ollama e outros. Envie documentos e mantenha tudo salvo no seu computador.'}</p>
               {library.assistants.length > 0 && !activeMeta?.assistantId && (
@@ -995,7 +1081,7 @@ export default function App() {
                   user={user} activeId={activeId} modelInfo={modelInfo} currentModel={currentModel} models={status.models} favorites={favorites} sending={sending}
                   editing={editing === message.id} editValue={editValue}
                   onEditStart={m => { setEditing(m.id); setEditValue(m.text); }} onEditChange={setEditValue} onEditCancel={() => setEditing(null)} onEditSubmit={submitEdit}
-                  onCopy={copy} onApply={m => setApplyFor(m)} onRunPlan={runPlan} onUndo={undoChanges} agentAllowed={Boolean(user.agent || user.work)} onRegenerate={regenerate} onBranch={branchFrom} onRemember={rememberText} onUseVersion={useVersion} />
+                  onCopy={copy} onApply={m => setApplyFor(m)} onRunPlan={runPlan} onUndo={undoChanges} agentAllowed={Boolean(user.agent || user.work)} onRegenerate={regenerate} onBranch={temporary ? null : branchFrom} onRemember={rememberText} onUseVersion={useVersion} />
               ))}
               {sending && (
                 <article className="message-row assistant streaming-row">
@@ -1022,7 +1108,7 @@ export default function App() {
           user={user} sending={sending} status={status} selectedModel={selectedModel} onSelectModel={setSelectedModel} favorites={favorites}
           onToggleFavorite={toggleFavorite} onRefresh={() => refreshStatus(true)} onOpenSettings={openSettings}
           currentModel={currentModel} currentEffort={currentEffort} onEffort={chooseEffort} webOn={webOn} onToggleWeb={toggleWeb} speakOn={speakOn} onToggleSpeak={toggleSpeak} voiceChat={voiceChat} onToggleVoiceChat={toggleVoiceChat} onVoiceSend={() => sendRef.current?.()} researchOn={researchOn} onToggleResearch={toggleResearch} codeOn={codeOn} onToggleCode={toggleCode} tokenEstimate={tokenEstimate} refData={refData} onDrivePick={attachFromDrive} onDriveLink={attachDriveLink} onRefUpload={uploadRefFolder} onRefLocal={pickRefLocal} onRefClear={clearRefFolder} isAdmin={Boolean(user?.admin)}
-          connectorsAvailable={user.admin && connectorCount > 0} canTestModels={user.admin} connectorsOn={connectorsOn} onToggleConnectors={toggleConnectors}
+          onFind={canFind ? () => setFindOpen(n => n + 1) : null} services={connectors} connectorsAvailable={user.admin && connectorCount > 0} canTestModels={user.admin} connectorsOn={connectorsOn} onToggleConnectors={toggleConnectors}
           skills={[{ id: 'builtin-imagem', name: 'imagem', description: 'Gera uma imagem (configure o provedor em Configurações → Geral)' }, ...library.skills]}
           dictationInterim={dictationInterim} setDictationInterim={setDictationInterim} voiceRef={voiceRef} notify={notify}
           onSend={sendMessage} onStop={stop} textareaRef={textareaRef} />
