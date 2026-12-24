@@ -20,15 +20,6 @@ const MODES = [
   { id: 'agent', label: 'Agente', icon: Bot, title: 'Agente: cria, executa e testa programas na pasta da conversa, dentro do sandbox (pode perguntar antes de agir).', agentOnly: true }
 ];
 
-const PLACEHOLDERS = {
-  chat: 'Envie uma mensagem…',
-  agent: 'Peça uma tarefa: criar e testar um programa, organizar planilhas, gerar documentos…',
-  work: 'Peça um trabalho: resumir estes PDFs, montar uma planilha, criar uma apresentação, organizar a pasta…',
-  plan: 'Descreva a tarefa: o Agente vai investigar e propor um plano antes de mexer em algo…'
-};
-// No celular a frase precisa caber em uma linha.
-const PHONE_PLACEHOLDERS = { chat: 'Envie uma mensagem…', agent: 'Peça uma tarefa…', work: 'Peça um trabalho…', plan: 'Descreva a tarefa…' };
-
 const MODE_HINTS = { chat: 'Conversa normal', work: 'Lê seus documentos e entrega arquivos prontos', agent: 'Cria, executa e testa programas' };
 const allowedModes = (allowAgent, allowWork) => MODES.filter(m => (!m.agentOnly || allowAgent) && (!m.workOnly || allowWork));
 
@@ -208,7 +199,7 @@ export default function Composer({
             if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); onSend(); }
           }}
           onPaste={e => { const files = Array.from(e.clipboardData?.files || []); if (files.length) { e.preventDefault(); addFiles(files); } }}
-          placeholder={dragging ? 'Solte os arquivos aqui…' : (phone ? PHONE_PLACEHOLDERS : PLACEHOLDERS)[(mode === 'agent' || mode === 'work') && autonomy === 'plan' ? 'plan' : mode]}
+          placeholder={dragging ? 'Solte os arquivos aqui…' : ''} aria-label="Mensagem"
           rows={1}
         />
         <div className="composer-toolbar">

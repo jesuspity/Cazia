@@ -378,7 +378,7 @@ a.icon-button { text-decoration: none; }
 .model-menu .fav-button { flex: 0 0 auto; width: auto; border: 0; background: transparent; color: var(--muted-2); padding: 6px 9px; opacity: 0; }
 .model-option:hover .fav-button, .fav-button.on { opacity: 1; }
 .fav-button.on { color: var(--c-amber); }
-.model-menu-errors { padding: 8px 12px; border-top: 1px solid var(--border); color: var(--c-amber); font-size: 11.5px; line-height: 1.5; max-height: 90px; overflow-y: auto; }
+.model-menu-errors { margin-top: 6px; padding: 10px 6px 6px; border-top: 1px solid var(--border); color: var(--c-amber); font-size: 11.5px; line-height: 1.5; }
 .model-menu-errors div { display: flex; gap: 5px; align-items: flex-start; }
 .model-menu-errors svg { flex: 0 0 auto; margin-top: 2px; }
 .model-menu-footer { border: 0 !important; border-top: 1px solid var(--border) !important; border-radius: 0 !important; padding: 11px 13px !important; color: var(--accent) !important; font-size: 12px; font-weight: 600; justify-content: flex-start !important; }
@@ -2214,6 +2214,45 @@ button:focus-visible, [role='radio']:focus-visible, [role='menuitem']:focus-visi
 @media (prefers-reduced-motion: reduce) {
   .model-menu, .composer-box .ref-menu { animation: none !important; }
   * { scroll-behavior: auto !important; }
+}
+
+/* Escolha de modelo: só a lista rola; as outras faixas nunca encolhem. */
+.model-search, .model-chips, .model-toolbar, .effort-section, .model-menu-links { flex: none; }
+.model-search .icon-button.small svg { width: 16px; height: 16px; flex: none; }
+/* Esforço: uma faixa só, com todos os níveis à vista. */
+.effort-head { flex-direction: row; align-items: baseline; justify-content: space-between; gap: 10px; }
+.effort-head strong { flex: none; }
+.effort-head small { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.effort-seg { flex-wrap: nowrap; gap: 0; padding: 3px; border-radius: 12px; background: var(--panel-2); }
+.model-menu .effort-seg button { min-width: 0; min-height: 32px; padding: 2px 4px; border: 1px solid transparent; border-radius: 9px; line-height: 1.15; text-align: center; }
+.model-menu .effort-seg button.on { color: var(--text); border-color: color-mix(in srgb, var(--accent) 55%, transparent); background: color-mix(in srgb, var(--accent) 22%, var(--panel)); }
+@media (max-width: 700px) {
+  .model-menu, .model-menu.model-menu-up { border-width: 0; }
+  .model-menu .model-search { padding: 2px 8px 2px 16px; border-bottom: 0; }
+  .model-menu .model-search input { font-size: 16px; min-height: 44px; }
+  .model-search .icon-button.small svg { width: 18px; height: 18px; }
+  .model-menu .model-chips { gap: 8px; padding: 2px 16px 10px; }
+  .model-menu .model-chips button { min-height: 38px; padding: 0 14px; font-size: 13.5px; }
+  .model-menu .model-menu-scroll { padding: 8px 10px; }
+  .model-menu .model-menu-title { top: -8px; padding: 10px 6px 6px; font-size: 13px; }
+  /* Automático: título em cima e as quatro opções em duas colunas iguais. */
+  .auto-row { display: block; padding: 2px 6px 8px; }
+  .auto-label { margin-bottom: 8px; font-size: 13px; }
+  .auto-pills { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  .model-menu .auto-pills button { min-height: 42px; border-radius: 10px; font-size: 13.5px; }
+  .model-menu .model-option-main { min-height: 54px; padding: 8px 6px; }
+  .model-menu .model-option-main strong { font-size: 14.5px; }
+  .model-menu .model-option-main small { font-size: 12.5px; }
+  .model-menu .fav-button { min-width: 44px; min-height: 44px; justify-content: center; }
+  .model-menu .fav-button svg { width: 17px; height: 17px; }
+  .model-menu .fav-button.on { color: var(--accent); }
+  .model-menu-errors { font-size: 12.5px; }
+  .effort-section { padding: 10px 14px; }
+  .effort-head strong { font-size: 13px; }
+  .effort-head small { font-size: 12px; }
+  .model-menu .effort-seg button { min-height: 40px; }
+  .model-menu-links { flex-wrap: nowrap; justify-content: space-between; gap: 4px 10px; padding: 2px 16px; }
+  .model-menu .model-menu-links button { min-height: 42px; font-size: 12.5px; text-align: left; }
 }
 
 /* v6.9.1: Infográfico em imagem */

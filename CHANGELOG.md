@@ -1,5 +1,14 @@
 # Histórico de versões
 
+## 6.13.1 — Escolha de modelo mais limpa e caixa de mensagem sem texto
+
+- **Escolha de modelo no celular:** os atalhos (Todos, Favoritos, Grátis…) não aparecem mais cortados, as opções do Automático ficam em duas colunas iguais e os botões estão maiores.
+- **Cada modelo aparece uma vez só:** o favorito fica em Favoritos e sai do grupo do provedor. Em “Mais inteligentes” e “Rápidos”, a lista é uma só, na ordem, sem o bloco de favoritos em cima.
+- **Esforço de raciocínio numa linha só**, com todos os níveis à vista, no celular e no computador.
+- **Aviso de provedor fora do ar** no fim da lista, com o texto inteiro.
+- **O teclado do celular não abre sozinho** junto com a lista de modelos.
+- **Caixa de mensagem vazia:** saiu o texto de instrução em todos os modos.
+
 ## 6.13.0 — Tarefas longas que não se perdem, apostilas em Word e ícones reorganizados
 
 **Tarefas longas**

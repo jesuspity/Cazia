@@ -64,7 +64,8 @@ export default function ModelPicker({ status, selected, onSelect, favorites, onT
   useEffect(() => {
     if (!open) return;
     setQuery('');
-    inputRef.current?.focus();
+    // No toque, abrir já com o teclado esconderia a lista.
+    if (!window.matchMedia?.('(pointer: coarse)').matches) inputRef.current?.focus();
     const close = event => { if (!wrapRef.current?.contains(event.target)) setOpen(false); };
     const esc = event => { if (event.key === 'Escape') setOpen(false); };
     document.addEventListener('mousedown', close);
@@ -90,14 +91,18 @@ export default function ModelPicker({ status, selected, onSelect, favorites, onT
     }
     const sort = makeSorter(sortId, { quota: status.quotaHint || {}, opts: status.rankingOpts || {} });
     const result = [];
-    if (favs.length && chip !== 'fav') result.push({ id: '__fav', name: '★ Favoritos', items: [...favs].sort(sort) });
     if (sortId !== 'name' || chip === 'fav') {
       // Ordenado por nota, custo, velocidade ou cota: uma lista só, misturando os provedores.
       const all = [...byProvider.values()].flatMap(g => g.items).sort(sort);
       if (all.length) result.push({ id: '__all', name: chip === 'fav' ? 'Favoritos' : `Todos · ${(SORTS.find(x => x[0] === sortId) || SORTS[0])[1].toLowerCase()}`, items: all });
       return result;
     }
-    for (const [id, group] of byProvider) result.push({ id, ...group });
+    // Cada modelo aparece uma vez só: o favorito fica no topo e sai do grupo do provedor.
+    if (favs.length) result.push({ id: '__fav', name: '★ Favoritos', items: [...favs].sort(sort) });
+    for (const [id, group] of byProvider) {
+      const items = group.items.filter(m => !favorites.includes(m.key));
+      if (items.length) result.push({ id, name: group.name, items });
+    }
     return result;
   }, [models, favorites, query, filters, chip, sortId, selected, status.quotaHint, status.rankingOpts]);
   const brokenCount = models.filter(m => m.health?.status === 'broken' && m.key !== selected).length;
@@ -114,7 +119,7 @@ export default function ModelPicker({ status, selected, onSelect, favorites, onT
   const activeFilters = (filters.where !== 'all') + (filters.tier !== 'all') + (filters.provider !== 'all');
   const filtered = activeFilters > 0;
   const sortLabel = (SORTS.find(x => x[0] === sortId) || SORTS[SORTS.length - 1])[1];
-  const shown = groups.reduce((n, g) => n + (g.id === '__fav' ? 0 : g.items.length), 0);
+  const shown = groups.reduce((n, g) => n + g.items.length, 0);
 
   const failing = (status.providers || []).filter(p => !p.ok);
   // Esforço de raciocínio dentro do mesmo menu (só quando o modelo aceita o ajuste).
@@ -243,6 +248,11 @@ export default function ModelPicker({ status, selected, onSelect, favorites, onT
               </div>
             ))}
             {!groups.length && <div className="model-menu-empty">{models.length ? 'Nenhum modelo com esses filtros.' : 'Nenhum modelo disponível. Ative um provedor nas configurações.'}</div>}
+            {failing.length > 0 && (
+              <div className="model-menu-errors">
+                {failing.map(p => <div key={p.id}><AlertCircle size={12} /> <span><strong>{p.name}:</strong> {p.error}</span></div>)}
+              </div>
+            )}
           </div>
           {effortLevels && (
             <div className="effort-section">
@@ -253,11 +263,6 @@ export default function ModelPicker({ status, selected, onSelect, favorites, onT
                     disabled={effort.disabled} onClick={() => effort.onChange(level)}>{level ? effortLabel(level) : 'Padrão'}</button>
                 ))}
               </div>
-            </div>
-          )}
-          {failing.length > 0 && (
-            <div className="model-menu-errors">
-              {failing.map(p => <div key={p.id}><AlertCircle size={12} /> <strong>{p.name}:</strong> {p.error}</div>)}
             </div>
           )}
           <div className="model-menu-links">
