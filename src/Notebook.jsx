@@ -5,7 +5,7 @@ import {
   Link2, ListChecks, LoaderCircle, Menu, MessageSquare, MoreHorizontal, Pause, Play, Plus, Presentation, RefreshCw, Sparkles, Square, StickyNote,
   Trash2, Type, Upload, Wand2, X, Download, Pencil, NotebookPen, Image as ImageIcon
 } from 'lucide-react';
-import { api, fileUrl, streamPost } from './api.js';
+import { api, fileUrl, streamPost, streamGet, untilBack, OfflineError } from './api.js';
 import MarkdownMessage from './MarkdownMessage.jsx';
 import ModelPicker from './ModelPicker.jsx';
 import ArtifactPanel from './ArtifactPanel.jsx';
@@ -303,29 +303,65 @@ function ChatPanel({ nb, model, setNb, notify, onAdd, onSaveNote, onGenerate }) 
     return () => { window.removeEventListener('pointerdown', close); window.removeEventListener('wheel', close); };
   }, [cite]);
 
-  async function ask(question) {
+  // A resposta é montada no servidor: a tela só acompanha, e se liga de novo quando volta.
+  useEffect(() => {
+    setLive(null);
+    follow(null);
+    return () => controllerRef.current?.abort();
+  }, [nb.id]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  async function follow(question) {
+    const controller = new AbortController();
+    controllerRef.current = controller;
+    const { signal } = controller;
+    let state = { question: question || '', text: '', citations: {} };
+    let pending = question ? JSON.stringify({ text: question, model }) : null;
+    let arrived = false; // o servidor chegou a responder
+    let over = false;
+    const show = patch => { state = { ...state, ...patch }; if (!signal.aborted) setLive(state); };
+    const onEvent = ev => {
+      arrived = true;
+      if (ev.type === 'snapshot') show({ question: ev.question || state.question, text: ev.text || '', citations: ev.citations || {}, lost: false });
+      if (ev.type === 'citations') show({ citations: ev.citations });
+      if (ev.type === 'text') show({ text: state.text + ev.delta });
+      if (ev.type === 'error') { over = true; notify(ev.error); }
+      if (ev.type === 'done') over = true;
+    };
+    if (question) show({});
+    for (let tries = 0; !over && !signal.aborted; tries += 1) {
+      const before = Date.now();
+      try {
+        if (pending) await streamPost(`/notebooks/${nb.id}/chat`, pending, { signal, onEvent, pulse: true, headers: { 'Content-Type': 'application/json' } });
+        else if (!(await streamGet(`/notebooks/${nb.id}/chat/run`, { signal, onEvent, pulse: true }))) break;
+      } catch (e) {
+        if (signal.aborted) return;
+        if (!e.lost && !(e instanceof OfflineError)) { if (question) { notify(e.message); if (!arrived) setDraft(question); arrived = true; } break; }
+        if (!question && !arrived) return; // só conferia se havia resposta em andamento
+      }
+      pending = null;
+      if (over || signal.aborted) break;
+      show({ lost: true });
+      if (Date.now() - before > 20_000) tries = 0;
+      await untilBack(Math.min(15_000, 800 * 2 ** tries), signal);
+    }
+    if (signal.aborted) return;
+    if (question || arrived) {
+      try {
+        const { notebook } = await api(`/notebooks/${nb.id}`);
+        if (question && !arrived && !notebook.chat.some(m => m.role === 'user' && m.text === question && !nb.chat.some(old => old.id === m.id))) { setDraft(question); notify('A pergunta não chegou à Cazia porque a conexão caiu. Ela voltou para a caixa de texto: envie de novo.'); }
+        if (!signal.aborted) setNb(notebook);
+      } catch { /* ignore */ }
+    }
+    if (!signal.aborted) setLive(null);
+  }
+  function ask(question) {
     const q = String(question || draft).trim();
     if (!q || live) return;
     setDraft('');
-    const controller = new AbortController();
-    controllerRef.current = controller;
-    let state = { question: q, text: '', citations: {} };
-    setLive(state);
-    try {
-      await streamPost(`/notebooks/${nb.id}/chat`, JSON.stringify({ text: q, model }), {
-        signal: controller.signal,
-        headers: { 'Content-Type': 'application/json' },
-        onEvent: ev => {
-          if (ev.type === 'citations') state = { ...state, citations: ev.citations };
-          if (ev.type === 'text') state = { ...state, text: state.text + ev.delta };
-          if (ev.type === 'error') notify(ev.error);
-          setLive(state);
-        }
-      });
-    } catch (e) { if (!controller.signal.aborted) notify(e.message); }
-    try { const { notebook } = await api(`/notebooks/${nb.id}`); setNb(notebook); } catch { /* ignore */ }
-    setLive(null);
+    controllerRef.current?.abort();
+    follow(q);
   }
+  async function stop() { try { await api(`/notebooks/${nb.id}/chat/stop`, { method: 'POST' }); } catch (e) { notify(e.message); } }
   async function clear() {
     if (!window.confirm('Limpar a conversa deste notebook? As fontes e os materiais continuam.')) return;
     try { await api(`/notebooks/${nb.id}/chat`, { method: 'DELETE' }); setNb({ ...nb, chat: [] }); } catch (e) { notify(e.message); }
@@ -393,7 +429,8 @@ function ChatPanel({ nb, model, setNb, notify, onAdd, onSaveNote, onGenerate }) 
           <>
             <div className="nb-msg user"><div className="nb-bubble">{live.question}</div></div>
             <div className="nb-msg assistant" {...citeHandlers(live.citations)}>
-              {live.text ? <MarkdownMessage content={withCiteLinks(live.text)} streaming /> : <p className="muted"><LoaderCircle size={13} className="spin" /> Procurando nas fontes…</p>}
+              {live.text ? <MarkdownMessage content={withCiteLinks(live.text)} streaming /> : !live.lost && <p className="muted"><LoaderCircle size={13} className="spin" /> Procurando nas fontes…</p>}
+              {live.lost && <p className="muted"><LoaderCircle size={13} className="spin" /> Sem conexão. Reconectando…</p>}
             </div>
           </>
         )}
@@ -408,7 +445,7 @@ function ChatPanel({ nb, model, setNb, notify, onAdd, onSaveNote, onGenerate }) 
           placeholder={hasSources ? 'Pergunte sobre as suas fontes…' : 'Adicione uma fonte para começar'}
           onKeyDown={e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); ask(); } }} />
         {live
-          ? <button type="button" className="send-button stop" onClick={() => controllerRef.current?.abort()} aria-label="Parar"><Square size={14} /></button>
+          ? <button type="button" className="send-button stop" onClick={stop} aria-label="Parar"><Square size={14} /></button>
           : <button type="submit" className="send-button" disabled={!draft.trim() || !hasSources} aria-label="Enviar"><ArrowUp size={17} /></button>}
       </form>
       {cite && (

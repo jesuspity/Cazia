@@ -3,8 +3,8 @@ import CaziaMark from './CaziaMark.jsx';
 import WaterLight from './WaterLight.jsx';
 import { setCanRunCode } from './codeRun.js';
 import {
-  Check, Download, FileText, FolderOpen, Menu, Paperclip, Pencil, Plus, Settings2, Sparkles, Zap, Code2, Bot, Command, PanelRight, Wand2,
-  HelpCircle, Briefcase, MessageCircleDashed, Search
+  Check, Download, FileText, FolderOpen, Menu, Paperclip, Pencil, Plus, Sparkles, Zap, Code2, Bot, Command, PanelRight, Wand2,
+  HelpCircle, Briefcase, FolderKanban, MessageCircleDashed, MoreHorizontal, Search
 } from 'lucide-react';
 import { ToolSteps, WorkspacePanel, ApprovalCard } from './AgentUI.jsx';
 import { TodoList, FolderPicker } from './AgentExtras.jsx';
@@ -18,7 +18,7 @@ import ConnectScreen from './ConnectScreen.jsx';
 import LoginScreen from './LoginScreen.jsx';
 import Sidebar, { MOD } from './Sidebar.jsx';
 import MessageItem from './MessageItem.jsx';
-import Composer, { MAX_FILES, MAX_FILE_BYTES, ModeSwitch } from './Composer.jsx';
+import Composer, { ConversationTitle, MAX_FILES, MAX_FILE_BYTES, ModeSwitch } from './Composer.jsx';
 import Palette from './Palette.jsx';
 import { SearchModal, ArtifactsModal } from './SideModals.jsx';
 import ProjectModal from './ProjectModal.jsx';
@@ -33,8 +33,9 @@ import { announce, unlockSound } from './doneNotice.js';
 import { ArtifactContext } from './ArtifactContext.js';
 import { extractArtifacts, scanArtifacts } from './artifacts.js';
 import { TagsDialog, MoveDialog } from './ChatPropsModal.jsx';
-import { DownloadMenu, Reasoning, storage, store } from './common.jsx';
-import { api, apiUrl, getServer, getToken, setToken, getAccounts, rememberAccount, forgetAccount, IS_HOSTED, OfflineError, AuthError, streamPost } from './api.js';
+import { DownloadMenu, downloadItems, Reasoning, storage, store } from './common.jsx';
+import ActionMenu, { usePhone } from './ActionMenu.jsx';
+import { api, apiUrl, getServer, getToken, setToken, getAccounts, rememberAccount, forgetAccount, IS_HOSTED, OfflineError, AuthError, streamPost, streamGet, untilBack } from './api.js';
 import { openFile } from './openFile.js';
 
 const EMPTY_VIEW = { mode: 'all', projectId: '', tag: '' };
@@ -53,6 +54,8 @@ export default function App() {
   const [activeId, setActiveId] = useState(null);
   const [activeMeta, setActiveMeta] = useState(null); // { title, projectId }
   const [messages, setMessages] = useState([]);
+  const messagesRef = useRef(messages);
+  messagesRef.current = messages;
   // Conversa temporária: não vai para a lista, não usa a memória e é apagada quando a pessoa sai dela.
   const [temporaryNext, setTemporaryNext] = useState(false);
   const temporary = activeId ? isTemporaryId(activeId) : temporaryNext;
@@ -103,6 +106,7 @@ export default function App() {
   useEffect(() => { try { sessionStorage.setItem('casa-notebook-mode', notebookOpen ? '1' : ''); } catch { /* ignore */ } }, [notebookOpen]);
   // Largura da coluna da conversa (muda com o painel de artefatos/pasta): o topo se compacta para nada se sobrepor.
   const [mainWidth, setMainWidth] = useState(0);
+  const phone = usePhone();
   const observerRef = useRef(null);
   const mainRef = useCallback(el => {
     observerRef.current?.disconnect();
@@ -190,14 +194,14 @@ export default function App() {
   activeIdRef.current = activeId;
   chatsRef.current = chats;
   const runStates = React.useMemo(() => Object.fromEntries(Object.entries(runs).map(([id, run]) => [id, run.approvals?.some(a => a.status === 'pending') ? 'waiting' : 'running'])), [runs]);
-  const runCount = Object.keys(runs).length;
-  // Fechar ou recarregar a página interrompe as respostas em andamento: avisa antes.
+  // Fechar a página não interrompe as respostas (elas seguem no servidor), a não ser na conversa temporária, que é apagada.
+  const temporaryBusy = Object.keys(runs).some(isTemporaryId);
   useEffect(() => {
-    if (!runCount) return undefined;
+    if (!temporaryBusy) return undefined;
     const warn = e => { e.preventDefault(); e.returnValue = ''; };
     window.addEventListener('beforeunload', warn);
     return () => window.removeEventListener('beforeunload', warn);
-  }, [runCount]);
+  }, [temporaryBusy]);
 
   useEffect(() => {
     document.documentElement.dataset.theme = theme;
@@ -334,7 +338,6 @@ export default function App() {
   userRef.current = user;
   useEffect(() => { if (user) setAccounts(rememberAccount(user, getToken())); }, [user?.username, user?.name, user?.admin, user?.avatar]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const confirmInterrupt = () => !runCount || window.confirm('Há respostas em andamento. Trocar de conta vai interrompê-las. Continuar?');
   async function enterAccount(account) {
     resetView();
     setSettingsOpen(false);
@@ -346,11 +349,11 @@ export default function App() {
   }
   async function switchAccount(username) {
     const target = getAccounts().find(a => a.username === username);
-    if (!target || target.username === user?.username || !confirmInterrupt() || !leaveChat()) return;
+    if (!target || target.username === user?.username || !leaveChat()) return;
     await enterAccount(target);
   }
   function addAccount() {
-    if (!confirmInterrupt() || !leaveChat()) return;
+    if (!leaveChat()) return;
     if (temporary) newChat();
     setSettingsOpen(false);
     setAddingAccount(true);
@@ -364,7 +367,7 @@ export default function App() {
   }
   // Sair da conta atual: se houver outra conta neste aparelho, passa para ela; senão volta ao login.
   async function signOut() {
-    if (!confirmInterrupt() || !confirmLeave()) return;
+    if (!confirmLeave()) return;
     await dropTemporary(); // antes de sair, enquanto a sessão ainda vale
     const current = user?.username;
     try { await api('/auth/logout', { method: 'POST' }); } catch { /* ignore */ }
@@ -650,7 +653,7 @@ export default function App() {
     setEditing(null);
     setUnseen(prev => { if (!prev.has(id)) return prev; const next = new Set(prev); next.delete(id); return next; });
     try {
-      const { chat } = await api(`/chats/${id}`);
+      const { chat, running } = await api(`/chats/${id}`);
       if (openingRef.current !== id) return; // a pessoa foi para outro lugar enquanto carregava
       // A temporária só é apagada depois que a outra conversa abriu.
       if (leaving) { dropTemporary(); setFindOpen(0); }
@@ -669,6 +672,7 @@ export default function App() {
       setFilesVersion(v => v + 1);
       stickToBottom.current = true;
       if (chat.model && modelInfo(chat.model)) setSelectedModel(chat.model);
+      if (running && !runsRef.current[id]) runStream(id, null);
     } catch (error) {
       notify(error.message);
     } finally {
@@ -688,23 +692,43 @@ export default function App() {
     });
   }
 
-  async function runStream(chatId, form) {
+  /**
+   * Envia a mensagem e acompanha a resposta. Sem `form`, só se liga a uma resposta que já está em andamento
+   * no servidor (página recarregada, outro aparelho). A resposta não depende desta tela: se a conexão cair,
+   * ela continua lá e a tela se liga de novo.
+   */
+  async function runStream(chatId, form, { restore } = {}) {
     const controller = new AbortController();
     runsRef.current[chatId] = controller;
     liveMessagesRef.current[chatId] = null;
-    sendingRef.current = false;
+    if (form) sendingRef.current = false;
+    const known = new Set(form && activeIdRef.current === chatId ? messagesRef.current.map(m => m.id) : []);
     setRuns(r => ({ ...r, [chatId]: { text: '', reasoning: '', steps: [], approvals: [] } }));
     const upRun = fn => setRuns(r => (r[chatId] ? { ...r, [chatId]: fn(r[chatId]) } : r));
     const here = () => activeIdRef.current === chatId;
     const titleOf = () => (isTemporaryId(chatId) ? 'Conversa temporária' : chatsRef.current.find(c => c.id === chatId)?.title || 'outra conversa');
     const alertUser = (kind, body, extra = {}) => announce(kind, body, { chatId, watching: here(), onOpen: () => { if (!here()) openChatRef.current?.(chatId); }, ...extra });
-    stickToBottom.current = true;
+    if (form) stickToBottom.current = true;
     let finalMessage = null;
-    try {
-      await streamPost(`/chats/${chatId}/messages`, form, {
+    let arrived = !form; // a mensagem chegou ao servidor?
+    const askPermission = () => {
+      notify(here() ? 'A Cazia está pedindo sua permissão.' : `A Cazia está pedindo sua permissão em “${titleOf()}”.`);
+      alertUser('ask', `A Cazia está pedindo sua permissão em “${titleOf()}”.`);
+    };
+    const listener = {
         signal: controller.signal,
+        pulse: true,
         onEvent: event => {
-          if (event.type === 'chat') {
+          arrived = true;
+          if (event.type === 'snapshot') {
+            // Ligou no meio: recebe tudo o que a resposta já tem.
+            const { type: _type, startedAt: _startedAt, ...state } = event;
+            upRun(s => {
+              if (state.approvals.some(a => a.status === 'pending' && !(s.approvals || []).some(x => x.id === a.id))) setTimeout(askPermission);
+              return { ...s, ...state };
+            });
+            setFilesVersion(v => v + 1);
+          } else if (event.type === 'chat') {
             liveMessagesRef.current[chatId] = event.chat.messages;
             if (here()) { setMessages(event.chat.messages); setActiveMeta(meta => ({ ...(meta || { projectId: '' }), title: event.chat.title })); }
             setChats(prev => prev.map(c => c.id === chatId ? { ...c, title: event.chat.title, updatedAt: Date.now() } : c));
@@ -732,11 +756,7 @@ export default function App() {
               if (index >= 0) approvals[index] = event.approval; else approvals.push(event.approval);
               return { ...s, approvals };
             });
-            if (event.approval.status === 'pending') {
-              const ask = here() ? 'A Cazia está pedindo sua permissão.' : `A Cazia está pedindo sua permissão em “${titleOf()}”.`;
-              notify(ask);
-              alertUser('ask', `A Cazia está pedindo sua permissão em “${titleOf()}”.`);
-            }
+            if (event.approval.status === 'pending') askPermission();
           } else if (event.type === 'files') {
             if (here()) { setFilesVersion(v => v + 1); if (window.innerWidth > 1100) setWorkspaceOpen(true); }
           } else if (event.type === 'model') {
@@ -754,7 +774,42 @@ export default function App() {
             finalMessage = event.message;
           }
         }
-      });
+    };
+    /** A resposta já não está em andamento: busca como a conversa ficou. */
+    const settle = async () => {
+      const { chat, running } = await api(`/chats/${chatId}`);
+      if (running) return false;
+      const list = chat.messages || [];
+      const last = list.at(-1);
+      const fresh = list.some(m => !known.has(m.id));
+      if (!arrived && !fresh) {
+        if (here()) { setMessages(list); restore?.(); }
+        throw new Error(restore ? 'A mensagem não chegou à Cazia porque a conexão caiu. Ela voltou para a caixa de texto: envie de novo.' : 'O pedido não chegou à Cazia porque a conexão caiu. Tente de novo.');
+      }
+      if (last?.role === 'assistant') { if (here()) setMessages(list.slice(0, -1)); finalMessage = last; return true; }
+      if (here()) setMessages(list);
+      throw new Error('A Cazia reiniciou no meio desta resposta. Toque em refazer, ou envie “Continue”.');
+    };
+    try {
+      let pending = form;
+      for (let tries = 0; !finalMessage; tries += 1) {
+        const before = Date.now();
+        try {
+          if (pending) await streamPost(`/chats/${chatId}/messages`, pending, listener);
+          else {
+            const live = await streamGet(`/chats/${chatId}/run`, listener).catch(error => { if (error.status === 404) return false; throw error; });
+            if (!live && await settle()) break;
+          }
+        } catch (error) {
+          if (pending && error.data?.running) { restore?.(); notify(error.message); arrived = true; pending = null; continue; }
+          if (!error.lost && !(error instanceof OfflineError)) throw error;
+        }
+        pending = null;
+        if (finalMessage || controller.signal.aborted) break;
+        if (Date.now() - before > 20_000) tries = 0;
+        upRun(s => ({ ...s, status: arrived ? 'Sem conexão. A tarefa continua no servidor; reconectando…' : 'Sem conexão. Reconectando…' }));
+        await untilBack(Math.min(15_000, 800 * 2 ** tries), controller.signal);
+      }
     } catch (error) {
       if (error.name !== 'AbortError') {
         finalMessage = { id: `err-${Date.now()}`, role: 'assistant', text: '', error: error.message, createdAt: Date.now() };
@@ -765,8 +820,7 @@ export default function App() {
     delete runsRef.current[chatId];
     delete liveMessagesRef.current[chatId];
     if (controller.signal.aborted && !finalMessage) {
-      // O servidor salva a resposta parcial; recarrega a conversa para exibi-la.
-      await new Promise(r => setTimeout(r, 300));
+      // Esta tela se desligou da resposta: mostra como a conversa está no servidor.
       if (here()) { try { const { chat } = await api(`/chats/${chatId}`); setMessages(chat.messages); } catch { /* ignore */ } }
     } else if (finalMessage && visible && here()) {
       setMessages(prev => [...prev, finalMessage]);
@@ -775,13 +829,13 @@ export default function App() {
       const lastMade = made[made.length - 1];
       if (lastMade?.type === 'pptx') openFile({ chatId, src: 'out', path: lastMade.path, name: lastMade.path.split('/').pop() });
       else if (lastMade) setArtifactId(lastMade.id);
-    } else if (finalMessage && !(isTemporaryId(chatId) && stopped)) {
+    } else if (finalMessage && !finalMessage.stopped && !(isTemporaryId(chatId) && stopped)) {
       // Terminou com outra conversa aberta: o servidor já guardou a resposta; só avisa.
       setUnseen(prev => new Set(prev).add(chatId));
       notify(finalMessage.error ? `Falha em “${titleOf()}”: ${finalMessage.error}` : `Resposta pronta em “${titleOf()}”.`);
     }
     setRuns(r => { const { [chatId]: _done, ...rest } = r; return rest; });
-    const speakNow = here();
+    const speakNow = here() && !finalMessage?.stopped;
     const reading = speakNow && (speakOnRef.current || voiceChatRef.current) && finalMessage?.text;
     if (finalMessage && !stopped && !finalMessage.stopped) alertUser(finalMessage.error ? 'error' : 'done', finalMessage.error ? `Não consegui responder em “${titleOf()}”.` : `Resposta pronta em “${titleOf()}”.`, { silent: Boolean(reading) });
     if (speakNow && (speakOnRef.current || voiceChatRef.current) && finalMessage?.text && !finalMessage.error) {
@@ -794,6 +848,27 @@ export default function App() {
 
   sendRef.current = (...a) => sendMessage(...a);
   openChatRef.current = openChat;
+
+  // Respostas que continuaram no servidor (página recarregada, celular que dormiu, outro aparelho): a tela se liga a elas.
+  const syncRuns = async () => {
+    if (!userRef.current || !getToken()) return;
+    try {
+      const { runs: live } = await api('/runs');
+      for (const { chatId } of live) {
+        if (runsRef.current[chatId] || isTemporaryId(chatId) || Object.keys(runsRef.current).length >= MAX_PARALLEL) continue;
+        runStream(chatId, null);
+      }
+    } catch { /* tenta de novo quando a tela voltar */ }
+  };
+  const syncRunsRef = useRef(null);
+  syncRunsRef.current = syncRuns;
+  useEffect(() => {
+    const back = () => { if (document.visibilityState === 'visible') syncRunsRef.current?.(); };
+    if (user) back();
+    document.addEventListener('visibilitychange', back);
+    window.addEventListener('online', back);
+    return () => { document.removeEventListener('visibilitychange', back); window.removeEventListener('online', back); };
+  }, [user?.username]); // eslint-disable-line react-hooks/exhaustive-deps
 
   async function sendMessage(textOverride, { includeComposer = true, autonomyOverride = '' } = {}) {
     if (sendingRef.current || (activeIdRef.current && runsRef.current[activeIdRef.current])) return;
@@ -824,7 +899,7 @@ export default function App() {
     files.forEach(file => form.append('files', file));
     setMessages(prev => [...prev, { id: `local-${Date.now()}`, role: 'user', text, files: files.map(f => ({ name: f.name, mime: f.type, size: f.size })), createdAt: Date.now() }]);
     if (includeComposer) { setDraft(''); setAttachments([]); }
-    await runStream(chatId, form);
+    await runStream(chatId, form, { restore: () => { setDraft(d => d || text); if (includeComposer) setAttachments(prev => (prev.length ? prev : files)); } });
   }
 
   // Refaz a última resposta (com o modelo escolhido, se informado); a anterior fica guardada como outra versão.
@@ -865,7 +940,20 @@ export default function App() {
     }
   }
 
-  function stop() { runsRef.current[activeIdRef.current]?.abort(); }
+  /** Parar: quem interrompe é o servidor, que guarda o que já foi feito e devolve a resposta parcial. */
+  async function stop() {
+    const chatId = activeIdRef.current;
+    const mine = runsRef.current[chatId];
+    if (!mine) return;
+    setRuns(r => (r[chatId] ? { ...r, [chatId]: { ...r[chatId], status: 'Parando…' } } : r));
+    try {
+      await api(`/chats/${chatId}/stop`, { method: 'POST' });
+      setTimeout(() => { if (runsRef.current[chatId] === mine) mine.abort(); }, 8000);
+    } catch (error) {
+      if (error.status === 404) return mine.abort();
+      notify('Sem conexão com a Cazia: não consegui parar a tarefa. Tente de novo quando a conexão voltar.');
+    }
+  }
 
   async function decideApproval(approval, decision) {
     try { await api(`/chats/${activeId}/approvals/${approval.id}`, { method: 'POST', json: { decision } }); } catch (error) { notify(error.message); }
@@ -959,6 +1047,8 @@ export default function App() {
 
   const isEmpty = !activeId && messages.length === 0;
   const canFind = Boolean(user) && !notebookOpen && messages.length > 0;
+  // Topo enxuto: no celular e quando a coluna da conversa fica estreita (tablet, painel aberto ao lado).
+  const compactTop = phone || (mainWidth > 0 && mainWidth < 720);
   const lastAssistantIndex = messages.map(m => m.role).lastIndexOf('assistant');
   const enabledProviders = status.providers.filter(p => p.ok);
   const activeAssistant = activeMeta?.assistantId ? library.assistants.find(a => a.id === activeMeta.assistantId) : null;
@@ -970,6 +1060,16 @@ export default function App() {
     return <LoginScreen message={loginMessage} adding={addingAccount} onCancel={addingAccount ? () => { setAddingAccount(false); setNeedLogin(false); } : undefined}
       onLogin={me => { setLoginMessage(''); if (addingAccount) { resetView(); setAddingAccount(false); } setUser(me); setNeedLogin(false); connect(); }} />;
   }
+
+  const conversationItems = () => [
+    canFind && { id: 'find', icon: Search, label: 'Procurar nesta conversa', run: () => setFindOpen(n => n + 1) },
+    activeId && { id: 'files', icon: FolderOpen, label: 'Arquivos', hint: 'Pasta de referência e arquivos gerados', run: () => setWorkspaceOpen(true) },
+    artifacts.length > 0 && { id: 'artifacts', icon: PanelRight, label: 'Artefatos', count: artifacts.length, run: () => setArtifactId(artifacts[artifacts.length - 1].id) },
+    activeId && messages.length > 0 && { id: 'download', icon: Download, label: 'Baixar a conversa', heading: 'Baixar a conversa como', items: downloadItems({ chatId: activeId, texts: messages.filter(m => m.role === 'assistant').map(m => m.text || '') }) },
+    activeProject && { id: 'project', icon: FolderKanban, label: activeProject.name, hint: 'Instruções e arquivos do projeto', run: () => setProjectModal(activeProject) },
+    activeAssistant && { id: 'assistant', icon: Wand2, label: activeAssistant.name, hint: 'Assistente desta conversa', run: () => setLibraryOpen('assistants') },
+    temporary && { id: 'temporary', icon: MessageCircleDashed, label: 'Sair da conversa temporária', run: toggleTemporary }
+  ];
 
   const paletteActions = [
     { label: 'Nova conversa', shortcut: `${MOD} ⇧ O`, keywords: 'novo chat', run: newChat },
@@ -1005,7 +1105,7 @@ export default function App() {
         chats={chats} runStates={runStates} unseenIds={unseen} tags={tags} projects={projects} view={view} onView={setView} query={query} onQuery={setQuery} activeId={activeId}
         onNewChat={newChat} onNewProjectChat={id => { newChat(id); setSidebarOpen?.(false); }} onOpenChat={openChat} onChatAction={chatAction} onNewProject={newProject} onEditProject={setProjectModal} onProjectAction={projectAction}
         onOpenSearch={() => { setSearchOpen(true); setSidebarOpen(false); }} onOpenArtifacts={() => { setArtifactsOpen(true); setSidebarOpen(false); }} onOpenSchedules={() => openSettings('schedules')} updateAvailable={Boolean(updateInfo?.available)} pendingRequests={pendingRequests}
-        onOpenSettings={openSettings} onOpenPersonalize={() => { openSettings('personalize'); setSidebarOpen(false); }} onOpenAccount={() => openSettings('account')} onSignOut={signOut} accounts={accounts} onSwitchAccount={switchAccount} onAddAccount={addAccount} collapsed={sidebarCollapsed} onToggleCollapse={toggleSidebar} onOpenHelp={() => { setHelpOpen(true); setSidebarOpen(false); }} onOpenLibrary={() => setLibraryOpen('assistants')} library={library}
+        onOpenSettings={openSettings} onOpenPersonalize={() => { openSettings('personalize'); setSidebarOpen(false); }} onOpenAccount={() => openSettings('account')} onSignOut={signOut} accounts={accounts} onSwitchAccount={switchAccount} onAddAccount={addAccount} collapsed={sidebarCollapsed} onToggleCollapse={toggleSidebar} onOpenHelp={() => { setHelpOpen(true); setSidebarOpen(false); }} onOpenLibrary={() => { setLibraryOpen('assistants'); setSidebarOpen(false); }} library={library}
         onOpenNotebook={() => { setNotebookOpen(true); setArtifactId(null); setSidebarOpen(false); }} notebookActive={notebookOpen} />
 
       {searchOpen && <SearchModal chats={chats} projects={projects} onOpenChat={openChat} onClose={() => setSearchOpen(false)} />}
@@ -1017,10 +1117,24 @@ export default function App() {
           onOpenSettings={tab => openSettings(tab)} user={user} notify={notify} onOpenMenu={() => setSidebarOpen(true)} />
       ) : (
       <main className="main-panel" ref={mainRef}>
-        <header className={`topbar ${mainWidth && mainWidth < 980 ? 'narrow' : ''} ${mainWidth && mainWidth < 760 ? 'tight' : ''}`}>
+        {compactTop ? (
+        <header className="topbar compact">
+          {phone ? <button className="icon-button" onClick={() => setSidebarOpen(true)} aria-label="Abrir menu"><Menu size={20} /></button> : isEmpty && <span className="topbar-gap" aria-hidden="true" />}
+          {isEmpty
+            ? <ModeSwitch mode={mode} onChange={changeMode} allowAgent={user.agent} allowWork={user.work} disabled={sending} />
+            : <ConversationTitle title={temporary ? 'Conversa temporária' : activeMeta?.title || 'Conversa'} mode={mode} onChange={changeMode} allowAgent={user.agent} allowWork={user.work} disabled={sending} />}
+          {isEmpty
+            ? <button className={`icon-button ${temporary ? 'active' : ''}`} aria-pressed={temporary} onClick={toggleTemporary} title={temporary ? 'Sair da conversa temporária' : 'Conversa temporária: não fica salva'} aria-label="Conversa temporária"><MessageCircleDashed size={20} /></button>
+            : (
+              <>
+                <ActionMenu label="Opções da conversa" items={conversationItems}><MoreHorizontal size={20} /></ActionMenu>
+                <button className="icon-button" onClick={() => newChat()} title="Nova conversa" aria-label="Nova conversa"><Plus size={20} /></button>
+              </>
+            )}
+        </header>
+        ) : (
+        <header className={`topbar ${mainWidth && mainWidth < 980 ? 'narrow' : ''}`}>
           <div className="topbar-left">
-            <button className="icon-button mobile-menu" onClick={() => setSidebarOpen(true)} aria-label="Abrir menu"><Menu size={19} /></button>
-            <div className="mobile-brand"><span className="brand-mark small-mark"><CaziaMark size={26} /></span></div>
             <div className="topbar-title">
               {activeAssistant && <button className="project-chip assistant-chip" onClick={() => setLibraryOpen('assistants')} title="Assistente desta conversa"><Wand2 size={12} />{activeAssistant.name}</button>}
               {activeProject && <button className="project-chip" onClick={() => setProjectModal(activeProject)} title="Instruções e arquivos do projeto"><span className={`project-dot ${activeProject.color || ''}`} />{activeProject.name}</button>}
@@ -1029,20 +1143,21 @@ export default function App() {
           </div>
           <div className="topbar-mode"><ModeSwitch mode={mode} onChange={changeMode} allowAgent={user.agent} allowWork={user.work} disabled={sending} /></div>
           <div className="topbar-right">
-            <button className="icon-button desktop-only" onClick={() => setHelpOpen(true)} title={`Ajuda: modos e ferramentas (${MOD} /)`} aria-label="Ajuda"><HelpCircle size={17} /></button>
-            <button className="icon-button desktop-only" onClick={() => setPaletteOpen(true)} title={`Paleta de comandos (${MOD} K)`}><Command size={16} /></button>
             {canFind && <button className={`icon-button find-toggle ${findOpen ? 'active' : ''}`} onClick={() => setFindOpen(n => (n ? 0 : 1))} title={`Procurar nesta conversa (${MOD} F)`} aria-label="Procurar nesta conversa"><Search size={17} /></button>}
             {(isEmpty || temporary) && <button className={`icon-button temporary-toggle ${activeId ? 'in-chat' : ''} ${temporary ? 'active' : ''}`} aria-pressed={temporary} onClick={toggleTemporary} title={temporary ? 'Sair da conversa temporária' : 'Conversa temporária: não fica salva'} aria-label="Conversa temporária"><MessageCircleDashed size={18} /></button>}
             {artifacts.length > 0 && (
-              <button className={`icon-button ${artifactId ? 'active' : ''}`} onClick={() => setArtifactId(id => (id ? null : artifacts[artifacts.length - 1].id))} title="Artefatos desta conversa"><PanelRight size={17} /></button>
+              <button className={`icon-button ${artifactId ? 'active' : ''}`} onClick={() => setArtifactId(id => (id ? null : artifacts[artifacts.length - 1].id))} title="Artefatos desta conversa" aria-label="Artefatos desta conversa"><PanelRight size={17} /></button>
             )}
             {activeId && (
-              <button className={`icon-button ws-toggle ${workspaceOpen ? 'active' : ''}`} onClick={() => setWorkspaceOpen(o => !o)} title="Arquivos: pasta de referência e arquivos gerados"><FolderOpen size={17} /></button>
+              <button className={`icon-button ws-toggle ${workspaceOpen ? 'active' : ''}`} onClick={() => setWorkspaceOpen(o => !o)} title="Arquivos: pasta de referência e arquivos gerados" aria-label="Arquivos da conversa"><FolderOpen size={17} /></button>
             )}
             {activeId && <DownloadMenu compact chatId={activeId} texts={messages.filter(m => m.role === 'assistant').map(m => m.text || '')} />}
-            <button className="icon-button new-chat-top" onClick={newChat} title={`Nova conversa (${MOD} ⇧ O)`} aria-label="Nova conversa"><Plus size={18} /></button>
+            <span className="topbar-divider" aria-hidden="true" />
+            <button className="icon-button" onClick={() => setHelpOpen(true)} title={`Ajuda: modos e ferramentas (${MOD} /)`} aria-label="Ajuda"><HelpCircle size={17} /></button>
+            <button className="icon-button" onClick={() => setPaletteOpen(true)} title={`Paleta de comandos (${MOD} K)`} aria-label="Paleta de comandos"><Command size={16} /></button>
           </div>
         </header>
+        )}
 
         {temporary && activeId && <div className="temporary-strip"><MessageCircleDashed size={14} aria-hidden="true" />Conversa temporária. É apagada quando você sair dela.</div>}
         {findOpen > 0 && canFind && <FindBar scrollRef={scrollRef} focusKey={findOpen} version={`${activeId}|${messages.length}|${messages.at(-1)?.id}|${streaming?.text?.length || 0}|${editing || ''}`} onJump={() => { stickToBottom.current = false; }} onClose={() => { setFindOpen(0); textareaRef.current?.focus({ preventScroll: true }); }} />}
@@ -1108,7 +1223,7 @@ export default function App() {
           user={user} sending={sending} status={status} selectedModel={selectedModel} onSelectModel={setSelectedModel} favorites={favorites}
           onToggleFavorite={toggleFavorite} onRefresh={() => refreshStatus(true)} onOpenSettings={openSettings}
           currentModel={currentModel} currentEffort={currentEffort} onEffort={chooseEffort} webOn={webOn} onToggleWeb={toggleWeb} speakOn={speakOn} onToggleSpeak={toggleSpeak} voiceChat={voiceChat} onToggleVoiceChat={toggleVoiceChat} onVoiceSend={() => sendRef.current?.()} researchOn={researchOn} onToggleResearch={toggleResearch} codeOn={codeOn} onToggleCode={toggleCode} tokenEstimate={tokenEstimate} refData={refData} onDrivePick={attachFromDrive} onDriveLink={attachDriveLink} onRefUpload={uploadRefFolder} onRefLocal={pickRefLocal} onRefClear={clearRefFolder} isAdmin={Boolean(user?.admin)}
-          onFind={canFind ? () => setFindOpen(n => n + 1) : null} services={connectors} connectorsAvailable={user.admin && connectorCount > 0} canTestModels={user.admin} connectorsOn={connectorsOn} onToggleConnectors={toggleConnectors}
+          services={connectors} connectorsAvailable={user.admin && connectorCount > 0} canTestModels={user.admin} connectorsOn={connectorsOn} onToggleConnectors={toggleConnectors}
           skills={[{ id: 'builtin-imagem', name: 'imagem', description: 'Gera uma imagem (configure o provedor em Configurações → Geral)' }, ...library.skills]}
           dictationInterim={dictationInterim} setDictationInterim={setDictationInterim} voiceRef={voiceRef} notify={notify}
           onSend={sendMessage} onStop={stop} textareaRef={textareaRef} />

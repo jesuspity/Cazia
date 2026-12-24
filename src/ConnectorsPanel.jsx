@@ -178,7 +178,7 @@ export default function ConnectorsPanel({ notify, onChanged }) {
   return (
     <div className="connectors-panel">
       <div className="agent-settings-head"><strong>Seus serviços</strong>
-        <small>Escreva <b>@Nome</b> na mensagem para usar um serviço, ou ligue <b>Conectores</b> no menu “…” para deixar todos à disposição. Funciona com o ChatGPT e com os modelos que aceitam ferramentas. Antes de criar, alterar ou apagar algo, a Cazia pede sua permissão; com a sua conta do ChatGPT, ele pergunta na conversa. Só administradores veem os conectores.</small></div>
+        <small>Escreva <b>@Nome</b> na mensagem para usar um serviço, ou ligue <b>Conectores</b> no botão Ferramentas para deixar todos à disposição. Funciona com o ChatGPT e com os modelos que aceitam ferramentas. Antes de criar, alterar ou apagar algo, a Cazia pede sua permissão; com a sua conta do ChatGPT, ele pergunta na conversa. Só administradores veem os conectores.</small></div>
       {connectors.map(c => {
         const t = tests[c.id];
         const waiting = login?.id === c.id;

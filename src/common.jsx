@@ -35,13 +35,20 @@ const DOWNLOADS = [
   { format: 'zip', label: 'Códigos (.zip)', icon: FileArchive, needs: 'code' }
 ];
 
+/** Formatos de download que fazem sentido para estes textos, com o endereço de cada um. */
+export function downloadItems({ chatId, messageId, texts }) {
+  const hasCode = texts.some(t => extractCodeBlocks(t).some(b => b.code.trim()));
+  const hasTable = texts.some(t => /^\s*\|.*\|\s*$/m.test(t) && /^\s*\|?\s*:?-{3,}/m.test(t));
+  return DOWNLOADS.filter(d => !d.needs || (d.needs === 'code' ? hasCode : hasTable)).map(({ format, label, icon }) => ({
+    id: format, icon, label: format === 'zip' && !messageId ? 'Projeto com todos os códigos (.zip)' : label,
+    href: fileUrl(`/chats/${chatId}/download?format=${format}${messageId ? `&message=${encodeURIComponent(messageId)}` : ''}`)
+  }));
+}
+
 /** Menu "Baixar" de uma resposta (messageId) ou da conversa inteira. */
 export function DownloadMenu({ chatId, messageId, text, texts, compact }) {
   const [open, setOpen] = useState(false);
   const ref = useRef(null);
-  const all = texts || [text || ''];
-  const hasCode = all.some(t => extractCodeBlocks(t).some(b => b.code.trim()));
-  const hasTable = all.some(t => /^\s*\|.*\|\s*$/m.test(t) && /^\s*\|?\s*:?-{3,}/m.test(t));
   useEffect(() => {
     if (!open) return;
     const close = e => { if (!ref.current?.contains(e.target)) setOpen(false); };
@@ -49,7 +56,7 @@ export function DownloadMenu({ chatId, messageId, text, texts, compact }) {
     return () => window.removeEventListener('mousedown', close);
   }, [open]);
   if (!chatId) return null;
-  const items = DOWNLOADS.filter(d => !d.needs || (d.needs === 'code' ? hasCode : hasTable));
+  const items = open ? downloadItems({ chatId, messageId, texts: texts || [text || ''] }) : [];
   return (
     <span className={`download-menu ${compact ? 'compact' : ''}`} ref={ref}>
       {compact
@@ -58,11 +65,7 @@ export function DownloadMenu({ chatId, messageId, text, texts, compact }) {
       {open && (
         <div className="download-dropdown">
           <div className="download-title">{messageId ? 'Baixar esta resposta como' : 'Baixar a conversa como'}</div>
-          {items.map(({ format, label, icon: Icon }) => (
-            <a key={format} href={fileUrl(`/chats/${chatId}/download?format=${format}${messageId ? `&message=${encodeURIComponent(messageId)}` : ''}`)} onClick={() => setOpen(false)}>
-              <Icon size={14} /> {format === 'zip' && !messageId ? 'Projeto com todos os códigos (.zip)' : label}
-            </a>
-          ))}
+          {items.map(({ id, label, icon: Icon, href }) => <a key={id} href={href} onClick={() => setOpen(false)}><Icon size={14} /> {label}</a>)}
         </div>
       )}
     </span>

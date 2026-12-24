@@ -41,7 +41,7 @@ function textOf(node) {
 }
 
 /** Baixa um arquivo da pasta de trabalho da conversa (com a sessão, sem abrir outra aba). */
-async function downloadWorkspaceFile(chatId, rel) {
+export async function downloadWorkspaceFile(chatId, rel) {
   const response = await fetch(fileUrl(`/chats/${chatId}/workspace/file?path=${encodeURIComponent(rel)}&download=1`));
   if (!response.ok) throw new Error(`Erro HTTP ${response.status}`);
   const blob = await response.blob();

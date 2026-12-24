@@ -66,7 +66,7 @@ function Body({ data, file }) {
       </>
     );
   }
-  if (data.kind === 'document') return <div className="artifact-doc fv-doc"><MarkdownMessage content={data.text} />{data.truncated && <div className="fv-note">Texto cortado.</div>}</div>;
+  if (data.kind === 'document') return <div className="artifact-doc fv-doc"><div className="fv-note">Aqui aparece só o texto. Baixe o arquivo para ver as figuras, as cores e as páginas.</div><MarkdownMessage content={data.text} />{data.truncated && <div className="fv-note">Texto cortado.</div>}</div>;
   if (data.kind === 'code') return <div className="artifact-doc"><MarkdownMessage content={`${fence(data.text)}${data.ext || ''}\n${data.text}\n${fence(data.text)}`} />{data.truncated && <div className="fv-note">Arquivo cortado.</div>}</div>;
   return (
     <div className="fv-center fv-other">

@@ -6,12 +6,17 @@ import { resolvePath, relativePath, listTree } from './workspace.js';
 import { runSandboxed, sandboxAvailable, analysisPython } from './sandbox.js';
 import { extractDocumentText, decodeText } from './attachments.js';
 import { READ_ONLY_TOOLS } from './approvals.js';
-import { WEB_TOOL_DEFINITIONS, assertPublicUrl, webSearch, readUrl } from './web.js';
+import { WEB_TOOL_DEFINITIONS, assertPublicUrl, webSearch, readUrl, USER_AGENT, hostOf, isSilent, markSilent, siteSilent, silentReason } from './web.js';
+import { LAW_TYPES, getLaw, pickArticles } from './laws.js';
 import { listRefFiles, readRefFile } from './refFolder.js';
+import { BOXES, buildDocx, flattenDocument, reportText } from './richDocx.js';
+import { FIGURE_TYPES, drawFigures } from './figures.js';
 
 const MAX_READ_CHARS = 100_000;
+const MAX_LAW_CHARS = 60_000;
 const MAX_WRITE_BYTES = 5 * 1024 * 1024;
 const MAX_DOWNLOAD_BYTES = 200 * 1024 * 1024;
+const LINUX = process.platform === 'linux';
 const DOC_EXT = /\.(pdf|docx?|dotx?|xlsx|xlsm|xlsb|xls|ods|pptx|ppsx|odt|ott|odp|odg|rtf|epub|zip|png|jpe?g|gif|webp|bmp|tiff?)$/i;
 
 const prop = (type, description, extra = {}) => ({ type, description, ...extra });
@@ -59,13 +64,22 @@ export const TOOL_DEFINITIONS = [
   },
   {
     name: 'run_command',
-    description: 'Executa um comando de terminal (zsh) na pasta de trabalho, dentro de um sandbox: só escreve nessa pasta, não lê outras pastas do computador e não acessa serviços locais. Disponíveis: python3, node, npm, npx, git, deno, curl e utilitários do macOS. Para pacotes Python use um ambiente: python3 -m venv .venv && .venv/bin/pip install pacote. Não use comandos interativos.',
+    description: LINUX
+      ? 'Executa um comando de terminal (bash, Linux) na pasta de trabalho, dentro de um sandbox SEM INTERNET: só escreve nessa pasta. pip install, npm install, curl e wget NÃO funcionam; não tente instalar pacotes nem baixar arquivos .whl. Já tem python3 (numpy, pandas, matplotlib, openpyxl, python-docx, lxml, beautifulsoup4, pypdf), node e utilitários do Linux. Para trazer algo da internet use download_url, web_search ou read_url. Não há LibreOffice, pandoc nem pdftoppm. Não use comandos interativos.'
+      : 'Executa um comando de terminal (zsh) na pasta de trabalho, dentro de um sandbox: só escreve nessa pasta, não lê outras pastas do computador e não acessa serviços locais. Disponíveis: python3 (com numpy, pandas, matplotlib, openpyxl, python-docx, lxml, beautifulsoup4 e pypdf), node, npm, npx, git, deno, curl e utilitários do macOS. Para outros pacotes Python use um ambiente: python3 -m venv .venv && .venv/bin/pip install pacote. Não use comandos interativos.',
     parameters: { type: 'object', required: ['command'], properties: { command: prop('string', 'Comando a executar.'), timeout_seconds: prop('integer', 'Tempo máximo (padrão 120, máximo 900).') } }
   },
   {
     name: 'create_document',
-    description: 'Cria um documento a partir de Markdown: Word (.docx), LibreOffice Writer (.odt), PDF, Excel (.xlsx, tabelas viram planilhas), LibreOffice Calc (.ods), PowerPoint (.pptx, cada título vira um slide) ou LibreOffice Impress (.odp).',
-    parameters: { type: 'object', required: ['path', 'markdown'], properties: { path: prop('string', 'Caminho do arquivo com a extensão do formato (ex.: relatorio.docx).'), markdown: prop('string', 'Conteúdo em Markdown (títulos, listas, tabelas, negrito…).') } }
+    description: `Cria um documento a partir de Markdown: Word (.docx), LibreOffice Writer (.odt), PDF, Excel (.xlsx, tabelas viram planilhas), LibreOffice Calc (.ods), PowerPoint (.pptx, cada título vira um slide) ou LibreOffice Impress (.odp). Documento longo: grave cada capítulo num arquivo .md e passe a lista em from_files, sem reenviar o texto.
+O Word sai com acabamento profissional (A4, cabeçalho, "Página X de Y", títulos, tabelas numeradas, quadros coloridos, figuras) e a ferramenta devolve uma conferência. Marcações do .docx:
+- "# " título do documento, "## " capítulo (em documento longo, começa em página nova), "### " e "#### " seções. ==realce amarelo==, !!alerta vermelho!!, $fórmula$ e $$fórmula$$ em LaTeX.
+- Quadro: linha ":::tipo Título opcional", o texto e uma linha ":::". Tipos: ${Object.keys(BOXES).join(', ')}, revisao (faixa de revisão rápida). Em :::lei, um dispositivo por linha.
+- Tabela: a linha "Tabela: título" logo antes dela vira a legenda. Até 6 colunas.
+- Imagem da pasta: ![legenda](figuras/nome.png).
+- Esquema desenhado pela Cazia: bloco \`\`\`figura com "tipo:" (${FIGURE_TYPES}), "titulo:", "centro:" quando houver e itens "- rótulo: detalhe {cor}" (cor opcional: azul, verde, amarelo, vermelho, roxo, cinza; recuo de 2 espaços = item filho). Textos curtos. matriz: "colunas: A | B" e itens "- linha: célula | célula"; sem itens e com "linhas:" vira matriz de riscos.
+- [[sumario]] e [[quebra]] só se o usuário quiser sumário ou quebra de página.`,
+    parameters: { type: 'object', required: ['path'], properties: { path: prop('string', 'Caminho do arquivo com a extensão do formato (ex.: relatorio.docx).'), markdown: prop('string', 'Conteúdo em Markdown (títulos, listas, tabelas, negrito…). Dispensável com from_files.'), from_files: prop('array', 'Arquivos .md da pasta, na ordem em que entram no documento.', { items: { type: 'string' } }), header: prop('string', 'Texto do cabeçalho do Word (padrão: o título).'), title: prop('string', 'Título do documento Word, quando o texto não começa com "# ".') } }
   },
   {
     name: 'update_todos',
@@ -80,11 +94,57 @@ export const TOOL_DEFINITIONS = [
     }
   },
   {
+    name: 'get_law',
+    description: `Busca o texto oficial e integral de uma norma federal brasileira no portal do Congresso Nacional (normas.leg.br), já com as alterações quando há versão compilada, e grava em leis/. Use sempre que precisar citar ou transcrever lei; não transcreva de memória. Tipos: ${LAW_TYPES}. Não tem normas regulamentadoras (NR), resoluções nem portarias: para essas, use a internet.`,
+    parameters: { type: 'object', required: ['type'], properties: { type: prop('string', 'Tipo da norma (ex.: lei, decreto, lei complementar, constituição).'), number: prop('string', 'Número (ex.: 9784). Dispensável na Constituição.'), year: prop('string', 'Ano com quatro algarismos (ex.: 1999). Dispensável na Constituição.'), articles: prop('string', 'Artigos que devem voltar por inteiro (ex.: "37", "1-10, 48-54, 49-A"). Sem isso, volta só o começo; o texto completo fica no arquivo.') } }
+  },
+  {
     name: 'download_url',
-    description: 'Baixa um arquivo da internet (http/https) para a pasta de trabalho.',
+    description: 'Baixa um arquivo da internet (http/https) para a pasta de trabalho. Para só ler uma página, prefira read_url.',
     parameters: { type: 'object', required: ['url', 'path'], properties: { url: prop('string', 'Endereço do arquivo.'), path: prop('string', 'Onde salvar (caminho relativo).') } }
   }
 ];
+
+/** Baixa um endereço público: tenta duas vezes, desiste de quem não responde e explica o motivo da falha. */
+async function download(raw, signal) {
+  if (isSilent(raw)) throw new Error(silentReason(raw));
+  for (let attempt = 1; ; attempt += 1) {
+    const idle = new AbortController();
+    let timer;
+    const wait = ms => { clearTimeout(timer); timer = setTimeout(() => idle.abort(), ms); };
+    try {
+      let url = await assertPublicUrl(raw);
+      let response;
+      for (let hop = 0; ; hop += 1) {
+        wait(25_000);
+        response = await fetch(url, { redirect: 'manual', signal: signal ? AbortSignal.any([signal, idle.signal]) : idle.signal, headers: { 'User-Agent': USER_AGENT, 'Accept-Language': 'pt-BR,pt;q=0.9,en;q=0.7' } });
+        const location = response.headers.get('location');
+        if (response.status < 300 || response.status >= 400 || !location) break;
+        if (hop >= 5) throw new Error('Redirecionamentos demais.');
+        url = await assertPublicUrl(new URL(location, url).toString());
+      }
+      if (!response.ok) throw new Error(`${hostOf(raw)} respondeu HTTP ${response.status}.`);
+      if (Number(response.headers.get('content-length') || 0) > MAX_DOWNLOAD_BYTES) throw new Error('Arquivo maior que 200 MB.');
+      const chunks = [];
+      let total = 0;
+      for await (const chunk of response.body) {
+        wait(30_000);
+        total += chunk.length;
+        if (total > MAX_DOWNLOAD_BYTES) throw new Error('Arquivo maior que 200 MB.');
+        chunks.push(chunk);
+      }
+      return { url, data: Buffer.concat(chunks) };
+    } catch (error) {
+      if (signal?.aborted) throw error;
+      if (String(error.cause?.code || error.code) === 'ENOTFOUND') throw new Error(`O endereço ${hostOf(raw)} não existe.`);
+      if (!idle.signal.aborted && !siteSilent(error)) throw error;
+      // Ligação cortada: mais uma tentativa. Sem resposta nenhuma: não adianta.
+      if (attempt < 2 && !idle.signal.aborted && !/TIMEOUT/.test(String(error.cause?.code || ''))) { await new Promise(resolve => setTimeout(resolve, 1500)); continue; }
+      markSilent(raw);
+      throw new Error(silentReason(raw));
+    } finally { clearTimeout(timer); }
+  }
+}
 
 /** Ferramentas que dependem do servidor da Cazia (skills do usuário e subagentes). */
 // "Executar código" no Chat: Python ou JavaScript (Node) numa pasta da conversa, isolados e sem internet.
@@ -329,42 +389,64 @@ export async function runTool(name, args = {}, ctx) {
       const file = resolvePath(root, args.path);
       const format = path.extname(file).slice(1).toLowerCase();
       if (!['docx', 'odt', 'pdf', 'xlsx', 'ods', 'pptx', 'odp', 'md', 'html'].includes(format)) throw new Error('Use a extensão .docx, .odt, .pdf, .xlsx, .ods, .pptx ou .odp.');
-      const markdown = String(args.markdown || '');
+      const sources = (Array.isArray(args.from_files) ? args.from_files : args.from_files ? [args.from_files] : []).map(String);
+      const chapters = sources.map(source => {
+        const full = resolvePath(root, source);
+        if (!fs.existsSync(full) || !fs.statSync(full).isFile()) throw new Error(`Capítulo não encontrado: ${source}. Confira os nomes com list_files.`);
+        if (!/\.(md|markdown|txt)$/i.test(full)) throw new Error(`${source}: em from_files use arquivos de texto .md.`);
+        return fs.readFileSync(full, 'utf8').replace(/^\uFEFF/, '');
+      });
+      const markdown = [String(args.markdown || ''), ...chapters].filter(x => x.trim()).join('\n\n');
+      if (!markdown.trim()) throw new Error('Documento vazio: envie markdown ou from_files.');
       fs.mkdirSync(path.dirname(file), { recursive: true });
+      let note = '';
       if (format === 'md') fs.writeFileSync(file, markdown);
-      else {
+      else if (format === 'docx') {
+        const folders = [...new Set(['.', ...sources.map(source => path.dirname(source))])];
+        const { buffer, report } = await buildDocx(markdown, {
+          header: String(args.header || ''),
+          title: String(args.title || '').replace(/^#+\s*/, '').trim(),
+          drawFigures: specs => drawFigures(specs, { signal: ctx.signal }),
+          readImage: href => {
+            if (/^[a-z]+:/i.test(href)) throw new Error('baixe a imagem para a pasta antes');
+            const found = folders.map(folder => resolvePath(root, path.join(folder, href))).find(full => fs.existsSync(full));
+            if (!found) throw new Error('o arquivo não existe na pasta');
+            return fs.readFileSync(found);
+          }
+        });
+        fs.writeFileSync(file, buffer);
+        note = `\n${reportText(report)}`;
+      } else {
         const { OfficeParser } = await import('officeparser');
-        const ast = await OfficeParser.parseOffice(Buffer.from(markdown || ' ', 'utf8'), { fileType: 'md' });
+        const ast = await OfficeParser.parseOffice(Buffer.from(flattenDocument(markdown), 'utf8'), { fileType: 'md' });
         const { value } = await ast.to(format, format === 'pdf' ? { pdfConfig: { engine: 'native' } } : undefined);
         fs.writeFileSync(file, Buffer.from(value));
       }
-      return { output: `Documento criado: ${rel(args.path)} (${size(fs.statSync(file).size)})`, summary: `Criou o documento ${rel(args.path)}`, changed: [rel(args.path)] };
+      return { output: `Documento criado: ${rel(args.path)} (${size(fs.statSync(file).size)})${note}`, summary: `Criou o documento ${rel(args.path)}`, changed: [rel(args.path)] };
+    }
+    case 'get_law': {
+      if (!ctx.network) throw new Error('O acesso à internet do agente está desativado nas configurações.');
+      const law = await getLaw(args, { signal: ctx.signal });
+      const target = rel(`leis/${law.file}`);
+      const file = resolvePath(root, target);
+      fs.mkdirSync(path.dirname(file), { recursive: true });
+      const about = `${law.name}\n${law.compiled ? 'Texto compilado (com as alterações)' : 'Publicação original: o portal não tem a versão compilada desta norma. Confira se houve alteração posterior'}.\nFonte oficial: ${law.source} (Congresso Nacional), consultada em ${new Date().toLocaleDateString('pt-BR')}.`;
+      fs.writeFileSync(file, `${about}\n\n${law.text}\n`);
+      const { found, missing } = args.articles ? pickArticles(law.articles, args.articles) : { found: [], missing: [] };
+      let body = args.articles ? found.map(a => a.text).join('\n\n') : `A norma tem ${law.articles.length} artigos. Leia o arquivo com read_file ou peça os artigos com articles (ex.: "1-10, 48").\n\n${law.head.slice(0, 1500)}`;
+      if (body.length > MAX_LAW_CHARS) body = `${body.slice(0, MAX_LAW_CHARS)}\n[… cortado; peça menos artigos por vez ou leia o arquivo]`;
+      return {
+        output: `${about}\nTexto integral gravado em ${target}.${missing.length ? `\nArtigos não encontrados: ${missing.join(', ')}.` : ''}\n\n${body}`,
+        summary: `Buscou ${law.name}${args.articles ? ` (${found.length} artigo(s))` : ''}`, changed: [target]
+      };
     }
     case 'download_url': {
       if (!ctx.network) throw new Error('O acesso à internet do agente está desativado nas configurações.');
       const file = resolvePath(root, args.path);
-      let url = await assertPublicUrl(args.url);
-      let response;
-      for (let hop = 0; hop < 5; hop += 1) {
-        response = await fetch(url, { redirect: 'manual', signal: ctx.signal, headers: { 'User-Agent': 'Cazia-Agent' } });
-        if (response.status >= 300 && response.status < 400 && response.headers.get('location')) {
-          url = await assertPublicUrl(new URL(response.headers.get('location'), url).toString());
-          continue;
-        }
-        break;
-      }
-      if (!response.ok) throw new Error(`HTTP ${response.status} ao baixar.`);
-      const length = Number(response.headers.get('content-length') || 0);
-      if (length > MAX_DOWNLOAD_BYTES) throw new Error('Arquivo maior que 200 MB.');
-      const chunks = [];
-      let total = 0;
-      for await (const chunk of response.body) {
-        total += chunk.length;
-        if (total > MAX_DOWNLOAD_BYTES) throw new Error('Arquivo maior que 200 MB.');
-        chunks.push(chunk);
-      }
+      const { url, data } = await download(args.url, ctx.signal);
+      const total = data.length;
       fs.mkdirSync(path.dirname(file), { recursive: true });
-      fs.writeFileSync(file, Buffer.concat(chunks));
+      fs.writeFileSync(file, data);
       return { output: `Baixado: ${url} → ${rel(args.path)} (${size(total)})`, summary: `Baixou ${rel(args.path)} (${size(total)})`, changed: [rel(args.path)] };
     }
     default:
@@ -372,12 +454,16 @@ export async function runTool(name, args = {}, ctx) {
   }
 }
 
-export const AGENT_PROMPT = `MODO AGENTE ATIVO. Você trabalha numa pasta de trabalho exclusiva desta conversa e tem ferramentas para listar, ler, criar, editar, mover e apagar arquivos, procurar texto, executar comandos no terminal (sandbox), criar documentos Word/Excel/PowerPoint/PDF/LibreOffice e baixar arquivos da internet. No terminal, links simbólicos e hard links são bloqueados: use "npm install --no-bin-links" e "python3 -m venv --copies".
+const LONG_DOCUMENTS = `- Documento longo (apostila, manual, relatório grande): 1) liste os capítulos com update_todos; 2) levante só as fontes necessárias, uma vez, e siga para a escrita; 3) grave cada capítulo completo num arquivo (capitulos/01.md, 02.md…) assim que ficar pronto, com os quadros, tabelas e esquemas descritos em create_document; 4) monte o .docx com create_document e from_files; 5) releia o pedido e confira o que ele exige e o que ele proíbe (ex.: texto integral da lei, sem exercícios, sem sumário), corrija nos arquivos .md isso e o que a conferência apontar, e monte de novo. Não escreva um montador de Word próprio e não resuma o que foi pedido por inteiro. Se um arquivo de capítulo já existe na pasta, continue a partir dele, corrigindo o que não cumprir o pedido.
+- Se um site não responder, não insista no mesmo endereço: procure o mesmo conteúdo em outra fonte oficial e siga. Para o texto de leis e decretos federais, use get_law e copie os dispositivos do arquivo gravado, palavra por palavra. Diga ao final o que não pôde ser conferido.`;
+
+export const AGENT_PROMPT = `MODO AGENTE ATIVO. Você trabalha numa pasta de trabalho exclusiva desta conversa e tem ferramentas para listar, ler, criar, editar, mover e apagar arquivos, procurar texto, executar comandos no terminal (sandbox), criar documentos Word/Excel/PowerPoint/PDF/LibreOffice e baixar arquivos da internet.${LINUX ? '' : ' No terminal, links simbólicos e hard links são bloqueados: use "npm install --no-bin-links" e "python3 -m venv --copies".'}
 Como trabalhar:
 - Use as ferramentas para realmente fazer a tarefa; não apenas descreva o que faria. Antes de alterar um arquivo existente, leia-o.
 - Arquivos que o usuário anexar já estão na pasta de trabalho (veja com list_files).
-- Para programas: crie todos os arquivos com write_file, instale dependências e rode/teste com run_command, corrija erros e só termine quando funcionar. Prefira caminhos relativos.
-- Para Python com pacotes externos: python3 -m venv .venv && .venv/bin/pip install -q … e rode com .venv/bin/python. Use opções silenciosas (pip -q, npm --silent / --no-fund --no-audit) para não gastar contexto com saídas longas.
+- Para programas: crie todos os arquivos com write_file, ${LINUX ? '' : 'instale dependências e '}rode/teste com run_command, corrija erros e só termine quando funcionar. Prefira caminhos relativos.
+${LINUX ? '- O terminal não tem internet: não instale pacotes nem baixe bibliotecas; use as que já existem (veja run_command).' : '- Para Python com pacotes externos: python3 -m venv .venv && .venv/bin/pip install -q … e rode com .venv/bin/python. Use opções silenciosas (pip -q, npm --silent / --no-fund --no-audit) para não gastar contexto com saídas longas.'}
+${LONG_DOCUMENTS}
 - Apresentações, infográficos, mapas mentais e documentos para ler na tela: entregue num bloco \`\`\`artefato (abre editável ao lado da conversa e baixa em PowerPoint, Word ou PDF). Arquivos na pasta (create_document, ou bibliotecas Python/Node para formatação avançada) só quando o usuário pedir o arquivo ou a tarefa precisar dele; uma apresentação .pptx criada na pasta também abre como apresentação editável.
 - Comandos não podem ser interativos (use flags como -y) e cada execução tem tempo limite.
 - Em tarefas com 3 ou mais passos, use update_todos: crie a lista no início e atualize (lista completa) a cada passo, para o usuário acompanhar.
@@ -413,6 +499,7 @@ Como trabalhar:
 - Comece lendo os arquivos relevantes (read_file lê PDF, inclusive digitalizado, Word, Excel, PowerPoint e imagens). Anexos do usuário já estão na pasta.
 - Apresentações, infográficos, mapas mentais e relatórios para ler na tela: entregue como artefato (bloco \`\`\`artefato do tipo certo), que abre ao lado da conversa, o usuário edita ali e baixa em PowerPoint, Word ou PDF.
 - Quando o usuário pedir o arquivo na pasta, use create_document: relatórios e ofícios em .docx (ou .pdf), tabelas e cálculos em .xlsx (cada tabela vira uma planilha), apresentações em .pptx (cada título "## " vira um slide; a Cazia também abre o .pptx como apresentação editável). Use nomes de arquivo claros em português.
+${LONG_DOCUMENTS}
 - Para organizar a pasta: crie subpastas, mova e renomeie arquivos com make_dir e move_path. Antes de reorganizar muita coisa, mostre o plano.
 - Confira números e fontes; quando calcular algo, mostre o resultado na resposta também.
 - Em tarefas com vários passos, use update_todos para mostrar o progresso.

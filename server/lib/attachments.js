@@ -42,6 +42,26 @@ export function decodeText(buffer) {
 const stripFrontMatter = text => String(text || '').replace(/^\s*---\n[\s\S]*?\n---\n/, '').replace(/^\s*---\s*\n/, '').trim();
 const meaningful = text => String(text || '').replace(/\[Página \d+\]/g, '').replace(/[^\p{L}\p{N}]/gu, '').length;
 
+/** Limpa o Markdown que o officeparser tira do Word: sem HTML de alinhamento, sem âncora nos títulos e com os
+ *  quadros (tabelas de uma coluna) virando citação. Vale para a visualização e para o texto que vai ao modelo. */
+export function tidyOffice(markdown) {
+  const plain = String(markdown || '').replace(/<\/?(?:div|mark|span|u|center)\b[^>\n]{0,200}>/gi, '').replace(/^(#{1,6} .*?)[ \t]*\{#[^}\n]*\}[ \t]*$/gm, '$1')
+    .replace(/==(\S(?:[^=\n]*\S)?)==/g, '$1').replace(/\*{4}/g, '');
+  const lines = plain.split('\n');
+  const out = [];
+  const cell = line => /^\s*\|(.*)\|\s*$/.exec(line)?.[1].trim();
+  for (let i = 0; i < lines.length; i += 1) {
+    if (cell(lines[i]) !== undefined && /^\s*\|\s*:?-{3,}:?\s*\|\s*$/.test(lines[i + 1] || '')) {
+      const rows = [cell(lines[i])];
+      let j = i + 2;
+      while (j < lines.length && cell(lines[j]) !== undefined) { rows.push(cell(lines[j])); j += 1; }
+      out.push(rows.flatMap(row => row.split(/<br\s*\/?>/i)).map(part => part.trim()).filter(Boolean).map(part => `> ${part}`).join('\n>\n'));
+      i = j - 1;
+    } else out.push(lines[i].replace(/\s*<br\s*\/?>\s*/gi, ' '));
+  }
+  return out.join('\n').replace(/\n{3,}/g, '\n\n').trim();
+}
+
 let officeParserPromise;
 const officeParser = () => (officeParserPromise ||= import('officeparser').then(m => m.OfficeParser || m.default?.OfficeParser || m.default));
 
@@ -54,7 +74,7 @@ async function parseWithOffice(buffer, { fileType, ocr = false } = {}) {
   });
   const options = { includeImages: ocr ? 'ocr-text-only' : 'none' };
   let text = '';
-  try { text = stripFrontMatter((await ast.to('md', options)).value); } catch { /* alguns formatos só exportam texto puro */ }
+  try { text = tidyOffice(stripFrontMatter((await ast.to('md', options)).value)); } catch { /* alguns formatos só exportam texto puro */ }
   if (!meaningful(text)) text = (await ast.to('text', options)).value;
   return String(text || '').trim();
 }
@@ -200,7 +220,15 @@ export function toProviderMessage(chatId, message, { includeImages = true, excer
   if (message.role === 'assistant') {
     // Lembra o modelo do que o agente já fez nas respostas anteriores.
     const done = (message.steps || []).filter(s => s.status !== 'running').slice(-40).map(s => `- ${s.summary || s.name}${s.status === 'error' ? ' (falhou)' : ''}`);
-    return { role: 'assistant', content: `${message.text || ''}${done.length ? `\n\n[Ações realizadas nesta resposta:\n${done.join('\n')}]` : ''}` };
+    // Interrompida (ou com tarefas por fazer): diz ao modelo o que falta, para o "continue" seguir dali.
+    const left = (message.todos || []).filter(t => t.status !== 'completed').map(t => `- ${t.content}`);
+    const cut = message.stopped || message.error;
+    const notes = [
+      done.length ? `[Ações realizadas nesta resposta:\n${done.join('\n')}]` : '',
+      cut ? `[Esta resposta foi interrompida antes do fim${message.error ? ` (${String(message.error).slice(0, 200)})` : ''}. Os arquivos já gravados na pasta de trabalho continuam lá.]` : '',
+      left.length ? `[Tarefas que ficaram por concluir:\n${left.join('\n')}]` : ''
+    ].filter(Boolean);
+    return { role: 'assistant', content: [message.text || '', ...notes].filter(Boolean).join('\n\n') };
   }
   let text = message.text || '';
   const images = [];

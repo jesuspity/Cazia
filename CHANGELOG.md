@@ -1,5 +1,37 @@
 # Histórico de versões
 
+## 6.13.0 — Tarefas longas que não se perdem, apostilas em Word e ícones reorganizados
+
+**Tarefas longas**
+
+- **A resposta não depende mais do celular ligado.** Antes, bloquear a tela, trocar de aplicativo ou perder o sinal por um instante cancelava a tarefa (“Load failed”). Agora ela continua no servidor, e a conversa se religa sozinha de onde está. Só o botão Parar ou apagar a conversa interrompem.
+- **Retomada automática:** se a ligação com o ChatGPT cair no meio, a Cazia retoma até três vezes a partir do que já está na pasta. Se o modelo parar com tarefas da lista por fazer, no Automático ela pede para continuar.
+- **O andamento fica guardado** a cada 30 segundos. Se a Cazia reiniciar, a resposta parcial continua na conversa e “Continue” segue dali. As falhas agora aparecem com o motivo.
+- **Notebook também:** a pergunta feita às fontes continua no servidor se você sair, e a tela se liga de novo a ela. O Estúdio já funcionava assim.
+- Conversas que estão respondendo aparecem como “Respondendo…” no menu lateral. Mensagem que não chegou por falta de rede volta para a caixa de texto.
+
+**Documentos longos em Word**
+
+- **Word com cara de apostila:** quadros coloridos (texto de lei, atenção, memorização, já cobrado e outros), tabelas numeradas com cabeçalho repetido, destaques, equações do Word, cabeçalho, número de página e sumário. O documento pode ser montado a partir de um arquivo por capítulo.
+- **Dez tipos de esquema** desenhados a partir de uma descrição em texto: mapa, fluxograma, linha do tempo, pirâmide, camadas, ciclo, organograma, espinha de peixe, matriz e barras.
+- **Conferência depois de montar:** palavras por capítulo, tabelas, figuras e o que ficou sem efeito, para o Agente corrigir antes de entregar.
+- **Texto oficial das leis (`get_law`):** leis, decretos, medidas provisórias, emendas e a Constituição direto do portal do Congresso Nacional (normas.leg.br), com as alterações quando há versão compilada. O site do Planalto não responde ao servidor da VPS; este portal responde.
+- **O documento pronto vira um cartão na resposta**, com abrir e baixar.
+- **Visualização do Word mais limpa:** sem marcações cruas no meio do texto, e com os quadros separados. O texto que vai ao modelo também fica menor.
+- **Bibliotecas do Python** (python-docx, lxml, beautifulsoup4 e pypdf) são instaladas sozinhas no Python da Cazia quando faltam. Páginas baixadas da internet não viram mais artefatos na conversa.
+
+**Ícones e disposição, principalmente no celular**
+
+- **Topo no celular:** menu, título da conversa, opções (⋯) e nova conversa, sem um ícone por cima do outro. Na tela inicial, os modos aparecem com o nome (Chat, Trabalho, Agente); com a conversa aberta, o modo fica embaixo do título e é só tocar para trocar.
+- **Opções da conversa (⋯):** procurar, arquivos, artefatos e baixar ficam juntos num menu com nomes. O tablet e o computador com um painel aberto ao lado usam o mesmo topo quando falta espaço.
+- **Barra de mensagem em uma linha:** no celular, clipe, ferramentas, permissão do Agente, modelo, microfone e enviar têm o mesmo tamanho. As ferramentas ligadas viram um número no botão, em vez de um ícone para cada uma.
+- **Botão Ferramentas** no lugar do “…” da barra de mensagem, em todos os tamanhos de tela. O clipe vem primeiro e não muda mais de lugar quando algo é ligado.
+- **Ações das mensagens no celular:** copiar, baixar, editar ou refazer viram ícones numa linha; as outras ficam em “Mais ações”. O texto passa a usar a largura toda da tela.
+- **Menus que sobem de baixo no celular**, inclusive o de cada conversa e projeto no menu lateral, que aparecia cortado.
+- **Artefato, Arquivos, Notebook, Assistentes e Configurações** no celular: botões maiores, uma linha de controles e nada espremido.
+- **A busca de modelos começa vazia** cada vez que a lista abre.
+- **No computador:** as ações da conversa ficam separadas de ajuda e comandos, e a nova conversa fica só no menu lateral. Configurações agora usa uma engrenagem.
+
 ## 6.12.0 — Serviços conectados em todos os modelos, conversa temporária, busca e avisos
 
 - **Catálogo com 136 serviços** em Configurações → Conectores (Notion, GitHub, Todoist, Airtable, Google Drive e outros), adaptado do nanobot. Uns entram pelo navegador, outros pedem uma chave e alguns rodam no computador da Cazia (npx, uvx ou Docker). Também dá para ligar qualquer servidor MCP pelo endereço ou por um comando.

@@ -2,10 +2,11 @@ import React, { useEffect, useMemo, useState } from 'react';
 import CaziaMark from './CaziaMark.jsx';
 import {
   Archive, ArchiveRestore, Brain, CalendarClock, Check, ChevronDown, ChevronRight, Folder, FolderOpen, Download, FolderKanban, LogOut, MessageSquare, Moon, MoreHorizontal, Pencil, Pin, PinOff,
-  Loader2, PauseCircle, Plus, Search, Settings2, Shapes, Sun, Tag, Trash2, Wand2, X, PanelLeftClose, PanelLeftOpen, HelpCircle, UserRound, NotebookPen, UserPlus, ArrowLeftRight
+  Loader2, PauseCircle, Plus, Search, Settings, Shapes, Sun, Tag, Trash2, Wand2, X, PanelLeftClose, PanelLeftOpen, HelpCircle, UserRound, NotebookPen, UserPlus, ArrowLeftRight
 } from 'lucide-react';
 import { fileUrl, groupChats, IS_HOSTED, getServer } from './api.js';
 import { Avatar } from './common.jsx';
+import ActionMenu, { usePhone } from './ActionMenu.jsx';
 
 const isMac = typeof navigator !== 'undefined' && /Mac/i.test(navigator.platform);
 export const MOD = isMac ? '⌘' : 'Ctrl';
@@ -27,7 +28,7 @@ export default function Sidebar({
     return () => { window.removeEventListener('pointerdown', close); window.removeEventListener('keydown', esc); };
   }, [userMenu]);
   const menuAction = fn => () => { setUserMenu(false); fn?.(); };
-  const [menuChat, setMenuChat] = useState(null);
+  const phone = usePhone();
   const [renaming, setRenaming] = useState(null);
   const [renameValue, setRenameValue] = useState('');
   const archived = view.mode === 'archived';
@@ -44,15 +45,6 @@ export default function Sidebar({
     try { localStorage.setItem('cazia-closed-sections', JSON.stringify([...next])); } catch { /* sem armazenamento */ }
     return next;
   });
-  const [menuProject, setMenuProject] = useState(null);
-  useEffect(() => {
-    if (!menuProject) return undefined;
-    const close = () => setMenuProject(null);
-    const esc = e => { if (e.key === 'Escape') setMenuProject(null); };
-    window.addEventListener('click', close);
-    window.addEventListener('keydown', esc);
-    return () => { window.removeEventListener('click', close); window.removeEventListener('keydown', esc); };
-  }, [menuProject]);
   const byProject = useMemo(() => {
     const map = new Map();
     for (const c of chats) if (c.projectId) { if (!map.has(c.projectId)) map.set(c.projectId, []); map.get(c.projectId).push(c); }
@@ -69,18 +61,27 @@ export default function Sidebar({
   const activeProjectId = chats.find(c => c.id === activeId)?.projectId;
   useEffect(() => { if (activeProjectId) setOpenProjects(prev => (prev.has(activeProjectId) ? prev : new Set(prev).add(activeProjectId))); }, [activeProjectId]);
 
-  React.useEffect(() => {
-    if (!menuChat) return;
-    const close = () => setMenuChat(null);
-    window.addEventListener('click', close);
-    return () => window.removeEventListener('click', close);
-  }, [menuChat]);
-
   function finishRename(id) {
     const title = renameValue.trim();
     setRenaming(null);
     if (title) onChatAction('rename', { id }, title);
   }
+
+  const startRename = chat => { setRenaming(chat.id); setRenameValue(chat.title); };
+  const chatItems = chat => [
+    { id: 'pin', icon: chat.pinned ? PinOff : Pin, label: chat.pinned ? 'Desafixar' : 'Fixar', run: () => onChatAction('pin', chat) },
+    { id: 'rename', icon: Pencil, label: 'Renomear', run: () => startRename(chat) },
+    { id: 'tags', icon: Tag, label: 'Etiquetas…', run: () => onChatAction('tags', chat) },
+    { id: 'move', icon: FolderKanban, label: 'Mover para projeto…', run: () => onChatAction('move', chat) },
+    { id: 'archive', icon: chat.archived ? ArchiveRestore : Archive, label: chat.archived ? 'Desarquivar' : 'Arquivar', run: () => onChatAction('archive', chat) },
+    { id: 'export', icon: Download, label: 'Exportar (.md)', href: fileUrl(`/chats/${chat.id}/export`) },
+    { id: 'delete', icon: Trash2, label: 'Excluir', danger: true, run: () => onChatAction('delete', chat) }
+  ];
+  const projectItems = p => [
+    { id: 'pin', icon: p.pinned ? PinOff : Pin, label: p.pinned ? 'Desafixar' : 'Fixar', run: () => onProjectAction?.('pin', p) },
+    { id: 'new', icon: Plus, label: 'Nova conversa', run: () => onNewProjectChat(p.id) },
+    { id: 'edit', icon: Pencil, label: 'Instruções e arquivos', run: () => onEditProject(p) }
+  ];
 
   const renderChat = (chat, nested) => {
                 const project = !nested && chat.projectId ? projects.find(p => p.id === chat.projectId) : null;
@@ -93,7 +94,7 @@ export default function Sidebar({
                       </form>
                     ) : (
                       <>
-                        <button className="history-item" onClick={() => onOpenChat(chat.id)} onDoubleClick={() => { setRenaming(chat.id); setRenameValue(chat.title); }}>
+                        <button className="history-item" onClick={() => onOpenChat(chat.id)} onDoubleClick={() => startRename(chat)}>
                           {runStates[chat.id] === 'waiting' ? <PauseCircle size={14} className="run-wait" aria-label="Aguardando sua permissão" />
                             : runStates[chat.id] ? <Loader2 size={14} className="spin run-spin" aria-label="Respondendo…" />
                               : chat.pinned ? <Pin size={14} /> : <MessageSquare size={14} />}
@@ -106,18 +107,7 @@ export default function Sidebar({
                             )}
                           </span>
                         </button>
-                        <button className="history-more" onClick={e => { e.stopPropagation(); setMenuChat(menuChat === chat.id ? null : chat.id); }} aria-label="Opções"><MoreHorizontal size={16} /></button>
-                        {menuChat === chat.id && (
-                          <div className="chat-context-menu" onClick={e => e.stopPropagation()}>
-                            <button onClick={() => { setMenuChat(null); onChatAction('pin', chat); }}>{chat.pinned ? <><PinOff size={14} /> Desafixar</> : <><Pin size={14} /> Fixar</>}</button>
-                            <button onClick={() => { setMenuChat(null); setRenaming(chat.id); setRenameValue(chat.title); }}><Pencil size={14} /> Renomear</button>
-                            <button onClick={() => { setMenuChat(null); onChatAction('tags', chat); }}><Tag size={14} /> Etiquetas…</button>
-                            <button onClick={() => { setMenuChat(null); onChatAction('move', chat); }}><FolderKanban size={14} /> Mover para projeto…</button>
-                            <button onClick={() => { setMenuChat(null); onChatAction('archive', chat); }}>{chat.archived ? <><ArchiveRestore size={14} /> Desarquivar</> : <><Archive size={14} /> Arquivar</>}</button>
-                            <a href={fileUrl(`/chats/${chat.id}/export`)} onClick={() => setMenuChat(null)}><Download size={14} /> Exportar (.md)</a>
-                            <button className="danger-item" onClick={() => { setMenuChat(null); onChatAction('delete', chat); }}><Trash2 size={14} /> Excluir</button>
-                          </div>
-                        )}
+                        <ActionMenu className="history-more" label={`Opções de ${chat.title}`} title="Opções" heading={phone ? chat.title : ''} items={() => chatItems(chat)}><MoreHorizontal size={16} /></ActionMenu>
                       </>
                     )}
                   </div>
@@ -147,14 +137,7 @@ export default function Sidebar({
             <span className="count">{list.length || ''}</span>
           </button>
           <button className="project-edit" onClick={() => onNewProjectChat(p.id)} aria-label={`Nova conversa em ${p.name}`} title="Nova conversa neste projeto"><Plus size={14} /></button>
-          <button className="project-edit" onClick={e => { e.stopPropagation(); setMenuProject(menuProject === p.id ? null : p.id); }} aria-label={`Opções de ${p.name}`} title="Opções"><MoreHorizontal size={15} /></button>
-          {menuProject === p.id && (
-            <div className="chat-context-menu project-menu" onClick={e => e.stopPropagation()}>
-              <button onClick={() => { setMenuProject(null); onProjectAction?.('pin', p); }}>{p.pinned ? <><PinOff size={14} /> Desafixar</> : <><Pin size={14} /> Fixar</>}</button>
-              <button onClick={() => { setMenuProject(null); onNewProjectChat(p.id); }}><Plus size={14} /> Nova conversa</button>
-              <button onClick={() => { setMenuProject(null); onEditProject(p); }}><Pencil size={14} /> Instruções e arquivos</button>
-            </div>
-          )}
+          <ActionMenu className="project-edit" label={`Opções de ${p.name}`} title="Opções" heading={phone ? p.name : ''} items={() => projectItems(p)}><MoreHorizontal size={15} /></ActionMenu>
         </div>
         {expanded && (
           <div className="project-chats">
@@ -188,7 +171,7 @@ export default function Sidebar({
       <hr />
       <button role="menuitem" onClick={menuAction(() => onOpenSettings('account'))}><UserRound size={15} /> Minha conta <small>dados e senha</small></button>
       <button role="menuitem" onClick={menuAction(onOpenPersonalize)}><Brain size={15} /> Personalização e memória</button>
-      <button role="menuitem" onClick={menuAction(() => onOpenSettings())}><Settings2 size={15} /> Configurações</button>
+      <button role="menuitem" onClick={menuAction(() => onOpenSettings())}><Settings size={15} /> Configurações</button>
       <button role="menuitem" onClick={menuAction(onOpenHelp)}><HelpCircle size={15} /> Ajuda</button>
       <button role="menuitem" onClick={menuAction(onToggleTheme)}>{theme === 'dark' ? <Sun size={15} /> : <Moon size={15} />} Tema {theme === 'dark' ? 'claro' : 'escuro'}</button>
       <hr />
@@ -215,7 +198,7 @@ export default function Sidebar({
           <div className="user-bar">
             <button className="user-chip" onClick={() => setUserMenu(o => !o)} title="Sua conta" aria-haspopup="menu"><span className="avatar-wrap"><Avatar user={user} size={32} /><span className={`presence ${enabledProviders.length ? 'on' : 'off'}`} /></span></button>
           </div>
-          <button className={`icon-button settings-gear ${updateAvailable && !pendingRequests ? 'has-update' : ''}`} onClick={() => onOpenSettings(pendingRequests ? 'users' : updateAvailable ? 'about' : undefined)} title={pendingRequests ? `${pendingRequests} pedido(s) de acesso aguardando (Configurações → Usuários)` : updateAvailable ? 'Há uma atualização disponível (Configurações → Sobre)' : `Configurações (${MOD} ,)`} aria-label={pendingRequests ? `Configurações, ${pendingRequests} pedido(s) de acesso` : updateAvailable ? 'Configurações, atualização disponível' : 'Configurações'}><Settings2 size={18} />{pendingRequests > 0 && <span className="gear-count">{pendingRequests > 9 ? '9+' : pendingRequests}</span>}</button>
+          <button className={`icon-button settings-gear ${updateAvailable && !pendingRequests ? 'has-update' : ''}`} onClick={() => onOpenSettings(pendingRequests ? 'users' : updateAvailable ? 'about' : undefined)} title={pendingRequests ? `${pendingRequests} pedido(s) de acesso aguardando (Configurações → Usuários)` : updateAvailable ? 'Há uma atualização disponível (Configurações → Sobre)' : `Configurações (${MOD} ,)`} aria-label={pendingRequests ? `Configurações, ${pendingRequests} pedido(s) de acesso` : updateAvailable ? 'Configurações, atualização disponível' : 'Configurações'}><Settings size={18} />{pendingRequests > 0 && <span className="gear-count">{pendingRequests > 9 ? '9+' : pendingRequests}</span>}</button>
         </div>
       </aside>
     );
@@ -312,7 +295,7 @@ export default function Sidebar({
             <span className="avatar-wrap"><Avatar user={user} size={32} /><span className={`presence ${enabledProviders.length ? 'on' : 'off'}`} title={enabledProviders.length ? 'Provedores conectados' : 'Nenhum provedor ativo'} /></span>
             <span className="user-chip-text"><strong>{user.name}</strong><small>{user.username}{user.admin ? ' · admin' : ''}</small></span>
           </button>
-          <button className={`icon-button settings-gear ${updateAvailable && !pendingRequests ? 'has-update' : ''}`} onClick={() => onOpenSettings(pendingRequests ? 'users' : updateAvailable ? 'about' : undefined)} title={pendingRequests ? `${pendingRequests} pedido(s) de acesso aguardando (Configurações → Usuários)` : updateAvailable ? 'Há uma atualização disponível (Configurações → Sobre)' : `Configurações (${MOD} ,)`} aria-label={pendingRequests ? `Configurações, ${pendingRequests} pedido(s) de acesso` : updateAvailable ? 'Configurações, atualização disponível' : 'Configurações'}><Settings2 size={17} />{pendingRequests > 0 && <span className="gear-count">{pendingRequests > 9 ? '9+' : pendingRequests}</span>}</button>
+          <button className={`icon-button settings-gear ${updateAvailable && !pendingRequests ? 'has-update' : ''}`} onClick={() => onOpenSettings(pendingRequests ? 'users' : updateAvailable ? 'about' : undefined)} title={pendingRequests ? `${pendingRequests} pedido(s) de acesso aguardando (Configurações → Usuários)` : updateAvailable ? 'Há uma atualização disponível (Configurações → Sobre)' : `Configurações (${MOD} ,)`} aria-label={pendingRequests ? `Configurações, ${pendingRequests} pedido(s) de acesso` : updateAvailable ? 'Configurações, atualização disponível' : 'Configurações'}><Settings size={17} />{pendingRequests > 0 && <span className="gear-count">{pendingRequests > 9 ? '9+' : pendingRequests}</span>}</button>
         </div>
       </div>
     </aside>

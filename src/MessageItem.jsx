@@ -1,13 +1,16 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { AlertCircle, ClipboardCheck, FolderDown, Undo2, Brain, ChevronLeft, ChevronRight, Clipboard, Columns2, GitBranch, Pencil, RotateCcw, Sparkles, ChevronDown, Search, Presentation, PanelRightOpen } from 'lucide-react';
+import { AlertCircle, ClipboardCheck, FolderDown, Undo2, Brain, ChevronLeft, ChevronRight, Clipboard, Columns2, GitBranch, Pencil, RotateCcw, Sparkles, ChevronDown, Download, MoreHorizontal, Search, Presentation, PanelRightOpen } from 'lucide-react';
 import { ToolSteps, actionName } from './AgentUI.jsx';
 import { TodoList } from './AgentExtras.jsx';
 import { namedFiles } from './ApplyDialog.jsx';
-import MarkdownMessage, { ArtifactCard } from './MarkdownMessage.jsx';
+import MarkdownMessage, { ArtifactCard, downloadWorkspaceFile } from './MarkdownMessage.jsx';
 import { effortLabel } from './EffortPicker.jsx';
-import { DownloadMenu, Reasoning, fileIcon, Avatar } from './common.jsx';
-import { fileUrl, formatTime } from './api.js';
+import ActionMenu, { usePhone } from './ActionMenu.jsx';
+import { DownloadMenu, downloadItems, Reasoning, fileIcon, Avatar } from './common.jsx';
+import { fileUrl, formatTime, prettySize } from './api.js';
 import { openFile } from './openFile.js';
+
+const DOCUMENT_KINDS = { docx: 'Documento Word', xlsx: 'Planilha Excel', pdf: 'PDF', odt: 'Documento LibreOffice', ods: 'Planilha LibreOffice', odp: 'Apresentação LibreOffice' };
 
 /** Menu "Refazer com outro modelo". */
 function RegenerateMenu({ models, favorites, currentKey, onPick }) {
@@ -86,7 +89,27 @@ export default function MessageItem({
   const shown = all[shownIndex];
   const isCurrent = shownIndex === all.length - 1;
   const info = shown.role === 'assistant' ? modelInfo(`${shown.providerID}::${shown.model}`) : null;
+  const phone = usePhone();
   const provisional = String(message.id).startsWith('local-') || String(message.id).startsWith('err-');
+
+  const mine = message.role === 'user';
+  const answer = message.role === 'assistant';
+  const idle = !sending && !provisional;
+  const favFirst = () => [...models].sort((x, y) => favorites.includes(y.key) - favorites.includes(x.key));
+  // Uma lista só de ações. No computador aparecem com o nome; no celular as principais viram ícones e o resto vai para “Mais ações”.
+  const actions = [
+    shown.text && { id: 'copy', main: true, icon: Clipboard, label: 'Copiar', run: () => onCopy(shown.text) },
+    answer && shown.text && activeId && !provisional && isCurrent && { id: 'download', main: true, icon: Download, label: 'Baixar', heading: 'Baixar esta resposta como', items: () => downloadItems({ chatId: activeId, messageId: message.id, texts: [shown.text] }) },
+    mine && idle && { id: 'edit', main: true, icon: Pencil, label: 'Editar', run: () => onEditStart(message) },
+    mine && !provisional && message.text && { id: 'remember', icon: Brain, label: 'Lembrar', title: 'Guardar na memória para as próximas conversas', run: () => onRemember(message.text) },
+    isLastAssistant && idle && { id: 'redo', main: true, icon: RotateCcw, label: `Refazer${currentModel && info?.key !== currentModel.key ? ` com ${currentModel.name}` : ''}`, run: () => onRegenerate() },
+    isLastAssistant && idle && { id: 'other', icon: Columns2, label: 'Refazer com outro modelo', search: 'Buscar modelo', items: () => favFirst().map(m => ({ id: m.key, label: m.name, hint: m.providerName, run: () => onRegenerate(m.key) })) },
+    answer && agentAllowed && !shown.steps?.length && idle && isCurrent && activeId && namedFiles(shown.text || '').length > 0 && { id: 'apply', icon: FolderDown, label: 'Aplicar na pasta', title: 'Gravar os arquivos desta resposta na pasta de trabalho da conversa, vendo o que muda antes', run: () => onApply?.(shown) },
+    answer && shown.checkpoint && isCurrent && idle && agentAllowed && { id: 'undo', icon: Undo2, label: 'Desfazer alterações', title: 'Voltar a pasta de trabalho ao estado de antes desta resposta', run: () => onUndo?.(shown) },
+    all.length > 1 && { id: 'compare', icon: Columns2, label: compare ? 'Fechar comparação' : 'Comparar versões', active: compare, run: () => setCompare(c => !c) },
+    idle && activeId && onBranch && { id: 'branch', icon: GitBranch, label: 'Ramificar', title: 'Abrir uma nova conversa a partir daqui, sem mexer nesta', run: () => onBranch(message.id) }
+  ].filter(Boolean);
+  const stats = answer && [shown.durationMs ? `${(shown.durationMs / 1000).toFixed(1)} s` : '', shown.usage?.total_tokens ? `${shown.usage.total_tokens} tokens` : ''].filter(Boolean).join(' · ');
 
   return (
     <article className={`message-row ${message.role}`}>
@@ -158,6 +181,23 @@ export default function MessageItem({
                 ) : <ArtifactCard key={a.id} source={`tipo: ${a.type || 'html'}\nid: ${a.id}\ntitulo: ${String(a.title || '').replace(/\n/g, ' ')}\n---\n`} closed />))}
               </div>
             )}
+            {!editing && shown.documents?.length > 0 && (
+              <div className="file-artifacts">
+                {shown.documents.map(doc => {
+                  const name = doc.path.split('/').pop();
+                  const open = () => openFile({ chatId: activeId, src: 'out', path: doc.path, name });
+                  return (
+                    <div className="document-card" key={doc.path}>
+                      <button type="button" className="artifact-card" onClick={open} title={`Abrir ${name}`}>
+                        <span className="artifact-badge">{fileIcon({ name })}</span>
+                        <span className="artifact-card-text"><strong>{name}</strong><small>{DOCUMENT_KINDS[name.split('.').pop().toLowerCase()] || 'Documento'}, {prettySize(doc.size)}</small></span>
+                      </button>
+                      <button type="button" className="document-download" onClick={() => downloadWorkspaceFile(activeId, doc.path).catch(open)} title={`Baixar ${name}`} aria-label={`Baixar ${name}`}><Download size={18} /></button>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
             {shown.files?.length > 0 && (
               <div className="message-files">
                 {shown.files.map((file, i) => file.kind === 'image' && file.stored && activeId
@@ -167,7 +207,7 @@ export default function MessageItem({
                     : <span className="message-file" key={i} title={file.note || (file.ocr ? 'Texto reconhecido por OCR' : '')}>{fileIcon(file)}{file.name}{file.ocr && <span className="ocr-badge">OCR</span>}{file.note && <AlertCircle size={12} className="warn" />}</span>)}
               </div>
             )}
-            {shown.stopped && <div className="message-note">Resposta interrompida.</div>}
+            {shown.stopped && <div className="message-note">{shown.partial ? 'A Cazia reiniciou no meio desta resposta. O que foi feito está guardado: envie “Continue” para seguir de onde parou.' : 'Resposta interrompida.'}</div>}
             {shown.error && <div className="message-error"><AlertCircle size={14} /><span>{shown.error}</span></div>}
             {shown.error && shown.errorHint && <div className="message-hint">{shown.errorHint}</div>}
             {shown.error && isLastAssistant && !sending && !provisional && (() => {
@@ -184,31 +224,22 @@ export default function MessageItem({
           </>
         )}
 
-        {!editing && (
-          <div className="message-actions">
-            {shown.text && <button onClick={() => onCopy(shown.text)}><Clipboard size={13} /> Copiar</button>}
-            {message.role === 'assistant' && shown.text && activeId && !provisional && isCurrent && <DownloadMenu chatId={activeId} messageId={message.id} text={shown.text} />}
-            {message.role === 'user' && !sending && !provisional && <button onClick={() => onEditStart(message)}><Pencil size={13} /> Editar</button>}
-            {message.role === 'user' && !provisional && message.text && <button onClick={() => onRemember(message.text)} title="Guardar na memória para as próximas conversas"><Brain size={13} /> Lembrar</button>}
-            {isLastAssistant && !sending && !provisional && (
-              <>
-                <button onClick={() => onRegenerate()}><RotateCcw size={13} /> Refazer{currentModel && info?.key !== currentModel.key ? ` com ${currentModel.name}` : ''}</button>
-                <RegenerateMenu models={models} favorites={favorites} currentKey={currentModel?.key} onPick={onRegenerate} />
-              </>
-            )}
-            {message.role === 'assistant' && agentAllowed && !shown.steps?.length && !sending && !provisional && isCurrent && activeId && namedFiles(shown.text || '').length > 0 && (
-              <button onClick={() => onApply?.(shown)} title="Gravar os arquivos desta resposta na pasta de trabalho da conversa, vendo o que muda antes"><FolderDown size={13} /> Aplicar na pasta</button>
-            )}
-            {message.role === 'assistant' && shown.checkpoint && isCurrent && !sending && !provisional && agentAllowed && (
-              <button onClick={() => onUndo?.(shown)} title="Voltar a pasta de trabalho ao estado de antes desta resposta"><Undo2 size={13} /> Desfazer alterações</button>
-            )}
-            {all.length > 1 && <button onClick={() => setCompare(c => !c)} className={compare ? 'on' : ''}><Columns2 size={13} /> {compare ? 'Fechar comparação' : 'Comparar versões'}</button>}
-            {!provisional && !sending && activeId && onBranch && <button onClick={() => onBranch(message.id)} title="Abrir uma nova conversa a partir daqui, sem mexer nesta"><GitBranch size={13} /> Ramificar</button>}
-            {message.role === 'assistant' && (shown.durationMs || shown.usage) && (
-              <span className="message-stats">{shown.durationMs ? `${(shown.durationMs / 1000).toFixed(1)} s` : ''}{shown.usage?.total_tokens ? ` · ${shown.usage.total_tokens} tokens` : ''}</span>
-            )}
+        {!editing && (phone ? (
+          <div className="message-actions compact">
+            {actions.filter(x => x.main).map(x => (x.items
+              ? <ActionMenu key={x.id} label={x.label} heading={x.heading} items={x.items} align="start"><x.icon size={18} /></ActionMenu>
+              : <button key={x.id} className="icon-button" onClick={x.run} aria-label={x.label} title={x.label}><x.icon size={18} /></button>))}
+            {actions.some(x => !x.main) && <ActionMenu label="Mais ações" items={actions.filter(x => !x.main)} align="start"><MoreHorizontal size={18} /></ActionMenu>}
+            {stats && <span className="message-stats">{stats}</span>}
           </div>
-        )}
+        ) : (
+          <div className="message-actions">
+            {actions.map(x => (x.id === 'download' ? <DownloadMenu key={x.id} chatId={activeId} messageId={message.id} text={shown.text} />
+              : x.id === 'other' ? <RegenerateMenu key={x.id} models={models} favorites={favorites} currentKey={currentModel?.key} onPick={onRegenerate} />
+                : <button key={x.id} onClick={x.run} title={x.title} className={x.active ? 'on' : undefined}><x.icon size={13} /> {x.label}</button>))}
+            {stats && <span className="message-stats">{stats}</span>}
+          </div>
+        ))}
       </div>
     </article>
   );

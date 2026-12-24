@@ -1,5 +1,5 @@
 #!/bin/sh
-# Cria o Python da Cazia para "Executar código" (numpy, pandas, matplotlib, openpyxl).
+# Cria o Python da Cazia: "Executar código", modo Agente e esquemas dos documentos Word.
 # Fica em ~/.casagpt/python (ou CASA_PYTHON_DIR), separado de outros Pythons do computador.
 set -e
 DIR="${CASA_PYTHON_DIR:-$HOME/.casagpt/python}"
@@ -8,5 +8,5 @@ for c in /opt/homebrew/bin/python3.1[0-9]* /usr/local/bin/python3.1[0-9]*; do ca
 [ -n "$PY" ] || { echo "Instale o Python 3 (ex.: brew install python)."; exit 1; }
 echo "Usando $PY → $DIR"
 "$PY" -m venv "$DIR"
-"$DIR/bin/pip" install -q --disable-pip-version-check --only-binary=:all: numpy pandas matplotlib openpyxl
-"$DIR/bin/python" -c "import numpy, pandas, matplotlib, openpyxl; print('Python da Cazia pronto.')"
+"$DIR/bin/pip" install -q --disable-pip-version-check --only-binary=:all: numpy pandas matplotlib openpyxl python-docx lxml beautifulsoup4 pypdf
+"$DIR/bin/python" -c "import numpy, pandas, matplotlib, openpyxl, docx, lxml, bs4, pypdf; print('Python da Cazia pronto.')"

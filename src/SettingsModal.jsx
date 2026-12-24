@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Bug, Copy, Globe, AlertCircle, Check, ChevronDown, ChevronRight, ExternalLink, Info, KeyRound, LoaderCircle,
-  BarChart3, Bell, CalendarClock, Plug, Plus, Save, Settings2, SlidersHorizontal, Trash2, X, LogIn, Users, UserRound, Brain, ArrowLeft, Gauge, Leaf
+  BarChart3, Bell, CalendarClock, Plug, Plus, Save, Settings2, SlidersHorizontal, Trash2, X, LogIn, Users, UserCog, UserRound, Brain, ArrowLeft, Gauge, Leaf
 } from 'lucide-react';
 import TokenSaverPanel from './TokenSaverPanel.jsx';
 import UpdatesPanel from './UpdatesPanel.jsx';
@@ -299,7 +299,7 @@ const SECTIONS = [
     { id: 'providers', label: 'Provedores', icon: KeyRound, hint: 'Provedores de IA e chaves' },
     { id: 'general', label: 'Geral', icon: SlidersHorizontal, hint: 'Agente, voz, imagens, acesso e prompt' },
     { id: 'users', label: 'Usuários', icon: Users, hint: 'Contas, permissões e provedores' },
-    { id: 'defaults', label: 'Padrões dos usuários', icon: SlidersHorizontal, hint: 'Valores iniciais para todos' },
+    { id: 'defaults', label: 'Padrões dos usuários', icon: UserCog, hint: 'Valores iniciais para todos' },
     { id: 'connectors', label: 'Conectores', icon: Plug, hint: 'Notion, GitHub, Todoist e outros' }
   ] },
   { group: 'Modelos', items: [

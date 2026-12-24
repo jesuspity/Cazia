@@ -201,13 +201,29 @@ No seletor do campo de mensagem escolha **Chat**, **Trabalho** ou **Agente** (o 
 | Listar, ler, procurar | Lê código e texto com números de linha; PDF (com OCR), Word, Excel, PowerPoint e LibreOffice viram texto |
 | Criar, editar, mover, apagar | Cria arquivos e pastas, troca trechos exatos, renomeia e remove |
 | Executar comandos | Python, Node, npm, npx, git, deno, curl… para instalar dependências, rodar e testar programas |
-| Criar documentos | Word, LibreOffice Writer, PDF, Excel, LibreOffice Calc, PowerPoint e LibreOffice Impress a partir de Markdown |
+| Criar documentos | Word, LibreOffice Writer, PDF, Excel, LibreOffice Calc, PowerPoint e LibreOffice Impress a partir de Markdown. O Word pode juntar vários arquivos (um por capítulo) e aceita quadros, esquemas e equações |
+| Buscar lei | Texto oficial de leis, decretos, emendas e da Constituição (normas.leg.br, Congresso Nacional), gravado em `leis/` |
 | Baixar da internet | Baixa arquivos (http/https) para a pasta |
 
+- **A tarefa roda no servidor.** Pode bloquear o celular, trocar de aplicativo ou perder o sinal: a resposta continua e a conversa se religa sozinha ao voltar. Só **Parar** ou apagar a conversa interrompem. Se a ligação com o ChatGPT cair, a Cazia retoma até três vezes; se ela própria reiniciar, o que foi feito fica guardado e **Continue** segue dali. Vale para Chat, Trabalho, Agente e Notebook. Cada tarefa do Agente com o ChatGPT pode durar até 3 horas. Na autonomia **Perguntar**, a tarefa espera a sua permissão por até 6 horas; use **Automático** para ela seguir sozinha. A conversa temporária é apagada ao sair.
 - Ações aparecem ao vivo em cada resposta (**Ações (N)**, com o comando, a saída e os erros de cada passo).
 - O painel **Arquivos** (ícone de pasta no topo) mostra a pasta: abrir qualquer arquivo no visualizador (PDF, imagens, planilhas, Word, HTML, CSV, código — como um artefato), baixar um arquivo, uma pasta ou **tudo em .zip**, apagar e enviar arquivos (botão ou arrastar). Anexos enviados no modo Agente também vão para a pasta.
 - Funciona com modelos que aceitam ferramentas: Groq (GPT OSS 120B, Llama, Qwen…), Google Gemini, OpenRouter, FreeLLM API, Ollama (modelos com tools) e **ChatGPT pela sua conta**. Se o provedor pedir para esperar (limite por minuto), o agente espera e continua sozinho.
 - As pastas ficam em `~/.casagpt/workspaces/<conversa>` (fora do Google Drive) e são apagadas junto com a conversa.
+
+### Documentos longos em Word (apostilas, manuais, relatórios)
+
+O Agente escreve um arquivo por capítulo (`capitulos/01.md`, `02.md`…) e monta tudo com `create_document` (`from_files`). Além do Markdown comum, valem:
+
+| No texto | No Word |
+|---|---|
+| `:::lei Lei nº 9.784/1999, art. 2º` … `:::` | Quadro com barra lateral. Tipos: `lei`, `conceito`, `explicacao`, `pegadinha`, `cobrado`, `memorizacao`, `formulas`, `exemplo`, `jurisprudencia`, `nota`, entre outros |
+| Bloco de código ` ```figura ` | Esquema desenhado: mapa, fluxograma, linha do tempo, pirâmide, camadas, ciclo, organograma, espinha de peixe, matriz ou barras |
+| `==trecho==` | Destaque amarelo |
+| `$...$` e `$$...$$` | Equação do Word |
+| `[[sumario]]` e `[[quebra]]` | Sumário e nova página |
+
+No fim, a ferramenta devolve uma conferência (palavras por capítulo, tabelas, figuras e marcas sem efeito). Os esquemas usam o matplotlib do Python da Cazia; sem ele, viram lista. O sumário é preenchido quando o Word abre o arquivo e pergunta se pode atualizar os campos.
 
 **Segurança dos comandos (macOS):** cada comando roda num **sandbox do macOS** que só deixa escrever na pasta da conversa, não lê suas outras pastas (Documentos, Google Drive, chaves, `users.json`…), não abre aplicativos, não controla outros programas (AppleScript), não lê a área de transferência, não acessa o Keychain e não alcança serviços do próprio computador (`localhost`). Cada comando tem tempo limite (até 15 min). Em **Configurações → Geral → Modo Agente** dá para desligar a execução de comandos ou o acesso à internet (endereços da rede local ficam sempre bloqueados para downloads). No Windows o agente manipula arquivos, mas a execução de comandos fica desativada.
 
@@ -289,7 +305,7 @@ Ao lado do modelo, na barra de mensagem, o botão **Esforço** escolhe quanto o 
 
 ## Acesso à internet
 
-A **Internet** (no menu **…** à esquerda da barra de mensagem, junto com Pesquisa profunda, Executar código e Conectores) deixa o modelo pesquisar e ler páginas para responder. Vem ligada por padrão; quando ligada, aparece como um globo ao lado do “…”. A escolha fica salva no navegador.
+A **Internet** (no botão **Ferramentas**, ao lado do clipe na barra de mensagem, junto com Pesquisa profunda, Executar código e Conectores) deixa o modelo pesquisar e ler páginas para responder. Vem ligada por padrão; quando ligada, aparece como um globo ao lado do botão (no celular, como um número no próprio botão). A escolha fica salva no navegador.
 
 | Provedor | Como pesquisa |
 | --- | --- |
@@ -395,7 +411,7 @@ Em **⌘K → Assistentes e skills** (ou no atalho da barra lateral) você cria 
 
 Google Drive e Google Docs exigem um aplicativo seu no Google Cloud; a tela mostra o endereço de retorno para copiar.
 
-Na mensagem, escreva `@Notion` (ou `@"Nome com espaço"`) para usar só aquele serviço, ou ligue **Conectores** no botão **…** para deixar todos à disposição. Funciona com o ChatGPT e com qualquer modelo que aceite ferramentas; se o modelo não aceitar, a resposta vem sem os serviços e avisa.
+Na mensagem, escreva `@Notion` (ou `@"Nome com espaço"`) para usar só aquele serviço, ou ligue **Conectores** no botão **Ferramentas** para deixar todos à disposição. Funciona com o ChatGPT e com qualquer modelo que aceite ferramentas; se o modelo não aceitar, a resposta vem sem os serviços e avisa.
 
 - Ler e procurar não pede permissão. Criar, alterar e apagar mostra um cartão para permitir ou negar.
 - No Agente em **Automático**, a Cazia age nos serviços sem perguntar. Em **Planejar** e nos agendamentos, só lê.
@@ -404,7 +420,7 @@ Na mensagem, escreva `@Notion` (ou `@"Nome com espaço"`) para usar só aquele s
 
 **Conversa temporária.** O balão tracejado no topo. Não entra na lista, não usa a memória e é apagada ao sair, ao fechar a página ou depois de 12 horas parada. As mensagens nunca vão para o banco de dados; os anexos e arquivos gerados ficam em pastas próprias, apagadas junto com ela. O provedor do modelo recebe as mensagens normalmente.
 
-**Procurar nesta conversa.** `⌘F` / `Ctrl+F`, a lupa no topo ou, no celular, o botão **…**.
+**Procurar nesta conversa.** `⌘F` / `Ctrl+F`, a lupa no topo ou, no celular, o **⋯** do topo.
 
 **Som e avisos.** Configurações → Som e avisos: som e aviso do sistema quando a resposta termina ou quando a Cazia precisa da sua permissão. Vale para cada navegador.
 
@@ -512,6 +528,10 @@ Cazia/
 │   │   ├── chatgpt.js     # ChatGPT pela sua conta (Codex oficial; ferramentas da Cazia no modo Agente)
 │   │   ├── agent.js       # ciclo do modo Agente (chamada de ferramentas)
 │   │   ├── agentTools.js  # ferramentas: arquivos, comandos, documentos, downloads
+│   │   ├── runs.js        # respostas em andamento, independentes da conexão do navegador
+│   │   ├── richDocx.js    # Word com quadros, tabelas, equações e figuras; figures.js + python/figuras.py desenham os esquemas
+│   │   ├── laws.js        # texto oficial de leis (normas.leg.br)
+│   │   ├── pythonSetup.js # instala as bibliotecas que faltam no Python da Cazia
 │   │   ├── web.js         # internet: pesquisa (DuckDuckGo/Bing), leitura de páginas e bloqueio da rede local
 │   │   ├── formatPrompt.js # instruções de fórmulas, gráficos, diagramas e figuras enviadas aos modelos
 │   │   ├── workspace.js   # pasta de trabalho de cada conversa (caminhos confinados)

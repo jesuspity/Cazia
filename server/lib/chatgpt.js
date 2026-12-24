@@ -38,6 +38,7 @@ const DISABLED_FEATURES = [
 // executa as ferramentas do Codex). Ele só fica ligado nesses casos; terminal (shell_tool/unified_exec) e o "code_mode" continuam desligados.
 const disabledFeatures = web => DISABLED_FEATURES.filter(f => !(web && f === 'code_mode_host'));
 const TIMEOUT_MS = 15 * 60 * 1000;
+const AGENT_TIMEOUT_MS = 3 * 60 * 60 * 1000; // tarefas longas (apostila, pesquisa com subagentes)
 
 function codexScript() {
   if (process.env.CODEX_BIN) return process.env.CODEX_BIN;
@@ -268,7 +269,7 @@ export function buildPrompt(messages, { agent = false, web = false, connectors =
       : agent?.toolset === 'code'
       ? 'Você está respondendo dentro da Cazia, um aplicativo de chat. Responda em Markdown. Nesta conversa você pode executar código com as ferramentas run_python (Python com numpy, pandas, matplotlib, openpyxl) e run_javascript (Node.js) do servidor MCP "casa", isoladas e sem internet. Não use outras ferramentas locais.'
       : agent
-      ? 'Você está respondendo dentro da Cazia, no modo Agente. Para trabalhar com arquivos, comandos, documentos e downloads use SOMENTE as ferramentas do servidor MCP "casa" (list_files, read_file, write_file, edit_file, delete_path, move_path, make_dir, search_files, run_command, create_document, download_url, update_todos, load_skill, delegate; run_command só existe quando a execução de comandos está ligada). Elas atuam na pasta de trabalho desta conversa. Responda em Markdown.'
+      ? 'Você está respondendo dentro da Cazia, no modo Agente. Para trabalhar com arquivos, comandos, documentos e downloads use SOMENTE as ferramentas do servidor MCP "casa" (list_files, read_file, write_file, edit_file, delete_path, move_path, make_dir, search_files, run_command, create_document, get_law, download_url, update_todos, load_skill, delegate; run_command só existe quando a execução de comandos está ligada). Elas atuam na pasta de trabalho desta conversa. Responda em Markdown.'
       : connectors.length && !web
         ? 'Você está respondendo dentro da Cazia, um aplicativo de chat. Responda com texto (Markdown). Você não tem terminal, arquivos locais nem internet; as únicas ferramentas permitidas são as dos conectores descritos abaixo.'
       : web
@@ -336,7 +337,9 @@ export async function streamChatGPT({ model, messages, signal, onEvent, reasonin
   child.stdin.on('error', () => { /* idem: a saída antecipada já é tratada pelo código de saída */ });
   const onAbort = () => child.kill('SIGTERM');
   signal?.addEventListener('abort', onAbort, { once: true });
-  const timer = setTimeout(() => child.kill('SIGTERM'), agent ? TIMEOUT_MS * 4 : TIMEOUT_MS);
+  const limitMs = agent ? AGENT_TIMEOUT_MS : TIMEOUT_MS;
+  let timedOut = false;
+  const timer = setTimeout(() => { timedOut = true; child.kill('SIGTERM'); }, limitMs);
   child.stdin.end(buildPrompt(messages, { agent: agent ? { toolset: agent.toolset || '' } : false, web, connectors, browser }));
   onEvent({ type: 'model', model });
 
@@ -347,6 +350,7 @@ export async function streamChatGPT({ model, messages, signal, onEvent, reasonin
   child.stderr.on('data', d => { stderr += d; });
 
   let wroteText = false;
+  let completed = false; // o Codex avisou que terminou a resposta
   const handle = event => {
     const item = event.item || {};
     if (item.type === 'web_search' && (event.type === 'item.started' || event.type === 'item.completed')) {
@@ -399,8 +403,10 @@ export async function streamChatGPT({ model, messages, signal, onEvent, reasonin
       pending = item.text;
     } else if (event.type === 'item.completed' && item.type === 'reasoning' && item.text) {
       onEvent({ type: 'reasoning', delta: `${item.text}\n\n` });
-    } else if (event.type === 'turn.completed' && event.usage) {
+    } else if (event.type === 'turn.completed') {
+      completed = true;
       const u = event.usage;
+      if (!u) return;
       onEvent({ type: 'usage', usage: { prompt_tokens: u.input_tokens, completion_tokens: u.output_tokens, total_tokens: (u.input_tokens || 0) + (u.output_tokens || 0) } });
     } else if (event.type === 'turn.failed') {
       failure = event.error?.message || 'falha ao gerar a resposta';
@@ -429,11 +435,13 @@ export async function streamChatGPT({ model, messages, signal, onEvent, reasonin
 
   if (pending) onEvent({ type: 'text', delta: pending });
   if (signal?.aborted) return { steps };
-  if (!pending && !wroteText) {
-    const reason = failure || stderr.trim().split('\n').filter(l => !/^WARNING|^- /.test(l)).at(-1) || 'sem resposta';
+  const answered = Boolean(pending || wroteText || steps.length);
+  if (!completed || !(pending || wroteText)) {
+    const reason = timedOut ? `passou do limite de ${Math.round(limitMs / 60_000)} minutos` : failure || stderr.trim().split('\n').filter(l => !/^WARNING|^- /.test(l)).at(-1) || (completed || !answered ? 'sem resposta' : 'a ligação com o ChatGPT terminou antes da resposta final');
     if (/usage limit|rate limit|quota/i.test(reason)) throw new Error(`ChatGPT: limite de uso da sua assinatura atingido. ${reason}`);
-    if (/log ?in|auth|401|unauthorized/i.test(reason)) { statusCache.delete(home); throw new Error(`ChatGPT: é preciso entrar de novo com sua conta. ${reason}`); }
-    throw new Error(`ChatGPT: ${reason}`);
+    if (!answered && /log ?in|auth|401|unauthorized/i.test(reason)) { statusCache.delete(home); throw new Error(`ChatGPT: é preciso entrar de novo com sua conta. ${reason}`); }
+    // Já havia começado: quem chamou pode retomar de onde parou.
+    throw Object.assign(new Error(`ChatGPT: ${reason}`), answered && !timedOut ? { interrupted: true } : {});
   }
   return { steps };
 }

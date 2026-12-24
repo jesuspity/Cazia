@@ -16,6 +16,9 @@ export const RISKY_TOOLS = new Set(['run_command', 'delete_path', 'download_url'
 const pending = new Map(); // id -> { chatId, username, tool, args, resolve, createdAt }
 const channels = new Map(); // token -> { gate, actions } (para o servidor MCP do ChatGPT)
 
+/** Sem resposta por tanto tempo (a pessoa saiu e não voltou), a ação é negada e a tarefa segue ou termina. */
+export const APPROVAL_WAIT_MS = 6 * 60 * 60 * 1000;
+
 const newId = () => `ap_${crypto.randomBytes(9).toString('hex')}`;
 
 /**
@@ -38,10 +41,14 @@ export function createGate({ autonomy, chatId, username, emit, signal, unattende
     const id = newId();
     const approval = { id, tool: service ? service.action : name, ...(service ? { service: service.name } : {}), args: service ? serviceArgs(args) : summarize(args), createdAt: Date.now() };
     emit?.({ type: 'approval', approval: { ...approval, status: 'pending' } });
+    let timer;
     const decision = await new Promise(resolve => {
       pending.set(id, { chatId, username, resolve });
+      timer = setTimeout(() => resolve('deny'), APPROVAL_WAIT_MS);
+      timer.unref?.();
       signal?.addEventListener('abort', () => resolve('deny'), { once: true });
     });
+    clearTimeout(timer);
     pending.delete(id);
     if (decision === 'always') always.add(name);
     const allow = decision === 'allow' || decision === 'always';

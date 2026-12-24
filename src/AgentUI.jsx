@@ -3,7 +3,7 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   AlertCircle, Check, ChevronDown, ChevronRight, Download, Eye, File, FileArchive, FilePlus, FileText, Folder,
   FolderOpen, FolderPlus, Globe, Link2, Loader2, Pencil, RefreshCw, Search, Terminal, Trash2, Upload, X, ArrowRightLeft, Square,
-  ShieldAlert, ShieldCheck, ShieldX, ClipboardList, Hand, Zap, BookOpen, Users, Plug, FileImage, FileSpreadsheet, Presentation, FileCode2, Globe2, LayoutGrid, List as ListIcon, Music
+  ShieldAlert, ShieldCheck, ShieldX, ClipboardList, Hand, Zap, BookOpen, Users, Plug, FileImage, FileSpreadsheet, Presentation, FileCode2, Globe2, LayoutGrid, List as ListIcon, Music, Landmark
 } from 'lucide-react';
 import { api, fileUrl, prettySize } from './api.js';
 import { AgentsMdEditor, FolderPicker } from './AgentExtras.jsx';
@@ -12,9 +12,19 @@ import { openFile } from './openFile.js';
 const TOOL_ICONS = {
   list_files: FolderOpen, read_file: Eye, write_file: FilePlus, edit_file: Pencil, delete_path: Trash2,
   move_path: ArrowRightLeft, make_dir: FolderPlus, search_files: Search, run_command: Terminal,
-  create_document: FileText, download_url: Download, web_search: Globe, read_url: Link2,
+  create_document: FileText, get_law: Landmark, download_url: Download, web_search: Globe, read_url: Link2,
   load_skill: BookOpen, delegate: Users
 };
+
+// O que aparece enquanto a ação está em andamento (depois vale o resumo que o servidor manda).
+const TOOL_DOING = {
+  list_files: 'Vendo os arquivos', read_file: 'Lendo o arquivo', write_file: 'Escrevendo o arquivo', edit_file: 'Editando o arquivo', delete_path: 'Apagando',
+  move_path: 'Movendo', make_dir: 'Criando a pasta', search_files: 'Procurando nos arquivos', run_command: 'Executando o comando', create_document: 'Montando o documento',
+  get_law: 'Buscando a lei', download_url: 'Baixando', web_search: 'Pesquisando na internet', read_url: 'Lendo a página', load_skill: 'Abrindo a skill', delegate: 'Trabalhando em paralelo'
+};
+const doing = step => TOOL_DOING[step.name] || actionName(step.name);
+/** Alvo da ação em andamento: arquivo, comando, endereço, pesquisa ou lei. */
+const target = ({ args = {} }) => (args.type && (args.number || /constitui/i.test(args.type)) ? [args.type, args.number, args.year].filter(Boolean).join(' ') : args.path || args.command || args.url || args.query || '');
 
 function StepDetails({ step }) {
   const args = step.args || {};
@@ -123,7 +133,7 @@ export function ToolSteps({ steps: allSteps, live, waiting = false }) {
     <div className={`tool-steps ${open ? 'open' : ''}`}>
       <button className="tool-steps-head" onClick={() => setOpen(o => !o)}>
         {running ? <Loader2 size={13} className="spin" /> : <Terminal size={13} />}
-        <span>{waiting ? 'Aguardando sua permissão…' : running ? (running.summary && running.status !== 'running' ? running.summary : running.service ? `Usando ${running.service}…` : `Executando ${running.name.replace('_', ' ')}…`) : `Ações (${steps.length})`}</span>
+        <span>{waiting ? 'Aguardando sua permissão…' : running ? (running.summary && running.status !== 'running' ? running.summary : running.service ? `Usando ${running.service}…` : `${doing(running)}…`) : `Ações (${steps.length})`}</span>
         {!running && errors > 0 && <span className="tool-steps-badge">{errors} com erro</span>}
         {open ? <ChevronDown size={13} /> : <ChevronRight size={13} />}
       </button>
@@ -139,7 +149,7 @@ export function ToolSteps({ steps: allSteps, live, waiting = false }) {
                     {step.status === 'running' ? <Loader2 size={12} className="spin" /> : step.status === 'error' ? <X size={12} /> : step.status === 'denied' ? <ShieldX size={12} /> : step.status === 'stopped' ? <Square size={10} /> : <Check size={12} />}
                   </span>
                   <Icon size={13} className="step-icon" />
-                  <span className="step-summary">{step.service ? step.summary || `${step.service}: ${actionName(step.name)}` : step.status === 'running' ? `${step.name.replace('_', ' ')}${step.args?.path ? ` · ${step.args.path}` : step.args?.command ? ` · ${step.args.command}` : ''}` : step.summary || step.name}</span>
+                  <span className="step-summary">{step.service ? step.summary || `${step.service}: ${actionName(step.name)}` : step.status === 'running' ? `${doing(step)}${target(step) ? `: ${target(step)}` : ''}` : step.summary || step.name}</span>
                   {isOpen ? <ChevronDown size={12} /> : <ChevronRight size={12} />}
                 </button>
                 {isOpen && <StepDetails step={step} />}

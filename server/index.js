@@ -39,6 +39,7 @@ import { loginStatus, startLogin, cancelLogin, getLoginState, forgetAccount, cod
 import { extractCodeBlocks, collectProjectFiles } from '../src/codefiles.js';
 import { WORKSPACES_DIR, workspaceDir, removeWorkspace, resolvePath, listTree, zipWorkspace, relativePath } from './lib/workspace.js';
 import { sandboxAvailable, sandboxKind, analysisPython } from './lib/sandbox.js';
+import { ensurePythonLibraries } from './lib/pythonSetup.js';
 import { fetchGithubSkills } from './lib/githubSkills.js';
 import { downloadDriveLink } from './lib/drive.js';
 import { REFS_DIR, refRoot, refInfo, listRefFiles, readRefFile, findMentions, saveUploadedFolder, setLocalRef, clearRef, removeRefDir, REF_LIMITS } from './lib/refFolder.js';
@@ -50,12 +51,13 @@ import { agentRoot, agentsPrompt, validateFolder, listFolders, getUserAgentsMd, 
 import { CHECKPOINTS_DIR, createCheckpoint, restoreCheckpoint, listCheckpoints, removeCheckpoints } from './lib/checkpoints.js';
 import { runAgent } from './lib/agent.js';
 import { streamChatGPT } from './lib/chatgpt.js';
-import { htmlFileArtifacts, pptxFileArtifacts } from './lib/fileArtifacts.js';
+import { documentFiles, htmlFileArtifacts, pptxFileArtifacts } from './lib/fileArtifacts.js';
 import { listNotebooks, getNotebook, createNotebook, renameNotebook, deleteNotebook, publicNotebook, addFileSources, addUrlSource, addTextSource, updateSource, removeSource, sourceText, overviewMessages, parseJsonLoose, setOverview, chatMessages, appendChat, clearChat, studioMessages, startOutput, patchOutput, finishOutput, removeOutput, editOutput, parseScript, renderAudio, audioFile, audioSegmentName, saveOutputImage, outputImageFile, parseImageBrief, recoverStuckOutputs, CONTEXT_CHARS } from './lib/notebooks.js';
 import { login, logout, authenticate, tokenFrom, loadUsers, USERS_FILE, listUsersAdmin, createUser, updateUser, deleteUser, changeOwnPassword, startSession, publicUser, canUseProvider, AVATAR_DIR, avatarFile } from './lib/auth.js';
 import { listProjects, getProject, createProject, updateProject, deleteProject, addProjectFiles, removeProjectFile, getPrefs, setPrefs, listMemories, addMemory, updateMemory, deleteMemory, buildUserContext } from './lib/projects.js';
 import { startTunnel, stopTunnel, tunnelState } from './lib/tunnel.js';
 import { publishSiteAddress, FIXED_URL } from './lib/siteAddress.js';
+import { openRun, getRun, runsOf, stopRun } from './lib/runs.js';
 import { beginRun, activeRuns, checkUpdate, cachedCheck, applyUpdate, updateStatus, precheck, markBootOk, recentNotice, dismissNotice, isSupervised, restartExitCode } from './lib/updater.js';
 
 const VERSION = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8')).version;
@@ -820,6 +822,7 @@ app.delete('/api/my-providers/:id', (req, res) => {
 
 /** Apaga a conversa e tudo o que era só dela (anexos, pasta de trabalho, checkpoints e pasta de referência enviada). */
 function dropChat(id) {
+  stopRun(id);
   deleteChat(id);
   removeWorkspace(id);
   removeCheckpoints(id);
@@ -827,7 +830,7 @@ function dropChat(id) {
 }
 /** Conversas temporárias: apaga as paradas e as pastas que sobraram de quando o programa fechou. */
 function sweepTemporary() {
-  for (const id of staleTemporaryChats()) if (!activeAgents.has(id)) dropChat(id);
+  for (const id of staleTemporaryChats()) if (!getRun(id)) dropChat(id);
   for (const dir of [UPLOADS_DIR, WORKSPACES_DIR, CHECKPOINTS_DIR, REFS_DIR]) {
     let names = [];
     try { names = fs.readdirSync(dir); } catch { continue; }
@@ -882,7 +885,9 @@ app.get('/api/artifacts', (req, res) => {
 app.get('/api/chats/:id', (req, res) => {
   const chat = ownChat(req);
   if (!chat) return res.status(404).json({ error: 'Conversa não encontrada.' });
-  res.json({ chat });
+  const running = Boolean(getRun(chat.id));
+  // A cópia de segurança do andamento só interessa se a resposta não estiver mais em curso.
+  res.json({ chat: running && chat.messages.at(-1)?.partial ? { ...chat, messages: chat.messages.slice(0, -1) } : chat, running });
 });
 
 app.patch('/api/chats/:id', (req, res) => {
@@ -1237,7 +1242,6 @@ app.post('/api/chats/:id/run', wrap(async (req, res) => {
   } finally { runningCode.delete(req.user.username); }
 }));
 
-const activeAgents = new Set(); // conversas com o Agente trabalhando agora
 
 // Aprovação de uma ação do agente (Permitir / Permitir sempre nesta resposta / Negar).
 app.post('/api/chats/:id/approvals/:approvalId', (req, res) => {
@@ -1252,7 +1256,7 @@ app.post('/api/chats/:id/approvals/:approvalId', (req, res) => {
 app.post('/api/chats/:id/workspace/apply', (req, res) => {
   const root = ownWorkspace(req, res);
   if (!root) return;
-  if (activeAgents.has(req.params.id)) return res.status(409).json({ error: 'Aguarde o Agente terminar.' });
+  if (getRun(req.params.id)) return res.status(409).json({ error: 'Aguarde o Agente terminar.' });
   const files = Array.isArray(req.body?.files) ? req.body.files.slice(0, 100) : [];
   if (!files.length) return res.status(400).json({ error: 'Nenhum arquivo para aplicar.' });
   try {
@@ -1295,7 +1299,7 @@ app.get('/api/chats/:id/workspace/agents-md', (req, res) => {
 app.put('/api/chats/:id/workspace/agents-md', (req, res) => {
   const root = ownWorkspace(req, res);
   if (!root) return;
-  if (activeAgents.has(req.params.id)) return res.status(409).json({ error: 'Aguarde o Agente terminar antes de editar.' });
+  if (getRun(req.params.id)) return res.status(409).json({ error: 'Aguarde o Agente terminar antes de editar.' });
   const text = String(req.body?.text ?? '');
   if (text.length > 100_000) return res.status(400).json({ error: 'Texto grande demais.' });
   fs.writeFileSync(path.join(root, AGENTS_FILE), text);
@@ -1313,7 +1317,7 @@ app.get('/api/folders', requireAdmin, (req, res) => {
 app.put('/api/chats/:id/folder', requireAdmin, (req, res) => {
   const chat = ownChat(req);
   if (!chat) return res.status(404).json({ error: 'Conversa não encontrada.' });
-  if (activeAgents.has(chat.id)) return res.status(409).json({ error: 'Aguarde o Agente terminar antes de trocar a pasta.' });
+  if (getRun(chat.id)) return res.status(409).json({ error: 'Aguarde o Agente terminar antes de trocar a pasta.' });
   try {
     if (req.body?.path) chat.folder = validateFolder(req.body.path); else delete chat.folder;
   } catch (error) { return res.status(400).json({ error: error.message }); }
@@ -1331,7 +1335,7 @@ app.get('/api/chats/:id/checkpoints', (req, res) => {
 app.post('/api/chats/:id/checkpoints/:cp/restore', (req, res) => {
   const root = ownWorkspace(req, res);
   if (!root) return;
-  if (activeAgents.has(req.params.id)) return res.status(409).json({ error: 'Aguarde o Agente terminar (ou interrompa) antes de desfazer.' });
+  if (getRun(req.params.id)) return res.status(409).json({ error: 'Aguarde o Agente terminar (ou interrompa) antes de desfazer.' });
   try {
     res.json(restoreCheckpoint(req.params.id, root, req.params.cp));
   } catch (error) {
@@ -1508,6 +1512,7 @@ app.post('/api/chats/:id/truncate', (req, res) => {
   const chat = ownChat(req);
   if (!chat) return res.status(404).json({ error: 'Conversa não encontrada.' });
   const index = chat.messages.findIndex(m => m.id === req.body?.messageId);
+  if (getRun(chat.id)) return res.status(409).json({ error: 'Espere a resposta terminar (ou toque em Parar) antes de editar.' });
   if (index >= 0) chat.messages = chat.messages.slice(0, index);
   saveChat(chat);
   res.json({ chat });
@@ -1578,8 +1583,37 @@ app.post('/api/update/apply', requireAdmin, wrap(async (req, res) => {
 
 // Conta as respostas de IA em andamento (conversa, Agente e agendamentos, que usam esta rota):
 // a atualização não começa no meio de uma.
-app.post('/api/chats/:id/messages', (req, res, next) => { const done = beginRun(); res.on('close', done); res.on('finish', done); next(); });
+app.post('/api/chats/:id/messages', (req, res, next) => {
+  req.endRun = beginRun();
+  // Depois que a resposta começa, quem marca o fim é ela (a conexão pode cair antes).
+  res.on('close', () => { if (!req.run) req.endRun(); });
+  next();
+});
 app.post('/api/chats/:id/messages', uploadFiles, wrap(async (req, res) => {
+  try { await answerMessage(req, res); } catch (error) {
+    if (!req.run) throw error;
+    console.error(error);
+    logError({ kind: 'servidor', user: req.user.username, message: error.message, stack: error.stack, route: 'POST /api/chats/:id/messages' });
+    req.run.emit({ type: 'done', message: { id: `err-${Date.now()}`, role: 'assistant', text: '', error: error.message || 'Erro interno.', createdAt: Date.now() } });
+  } finally { req.run?.close(); req.endRun(); }
+}));
+const RESUME_WAIT_MS = Number(process.env.CASA_RESUME_MS) || 4000;
+const PROGRESS_SAVE_MS = Number(process.env.CASA_PROGRESS_MS) || 30_000;
+const RESUME_PROMPT = 'A ligação caiu no meio desta tarefa. Continue exatamente de onde parou: confira com list_files o que já está gravado na pasta, aproveite esses arquivos sem refazê-los e conclua as tarefas pendentes até entregar o resultado pedido.';
+/** Respostas em andamento da pessoa: a tela se liga a elas ao abrir ou ao voltar. */
+app.get('/api/runs', (req, res) => res.json({ runs: runsOf(req.user.username) }));
+app.get('/api/chats/:id/run', (req, res) => {
+  if (!ownChat(req)) return res.status(404).json({ error: 'Conversa não encontrada.' });
+  const run = getRun(req.params.id);
+  if (!run) return res.status(204).end();
+  run.attach(res, { resume: true });
+});
+app.post('/api/chats/:id/stop', (req, res) => {
+  if (!ownChat(req)) return res.status(404).json({ error: 'Conversa não encontrada.' });
+  res.json({ ok: true, stopped: stopRun(req.params.id) });
+});
+
+async function answerMessage(req, res) {
   const chat = ownChat(req);
   if (!chat) return res.status(404).json({ error: 'Conversa não encontrada.' });
   let { providerID, modelID } = parseModelKey(req.body?.model);
@@ -1643,17 +1677,16 @@ app.post('/api/chats/:id/messages', uploadFiles, wrap(async (req, res) => {
   const citedOff = req.user.admin ? mentionedConnectors(askedText, listConnectors().filter(c => !c.enabled || c.missing)).filter(c => !cited.some(x => x.name === c.name)) : [];
   const unattended = Boolean(req.internal); // tarefa agendada: ninguém para aprovar
 
-  // A partir daqui a resposta é um fluxo de eventos (o OCR de arquivos grandes pode demorar).
-  res.setHeader('Content-Type', 'text/event-stream; charset=utf-8');
-  res.setHeader('Cache-Control', 'no-cache, no-transform');
-  res.setHeader('Connection', 'keep-alive');
-  res.flushHeaders?.();
-  const send = payload => { if (!res.writableEnded) res.write(`data: ${JSON.stringify(payload)}\n\n`); };
-  // Criados já aqui para que fechar a aba durante o OCR também interrompa a geração.
+  // A partir daqui a resposta é um fluxo de eventos (o OCR de arquivos grandes pode demorar) e não depende
+  // mais desta conexão: se o celular apagar a tela, ela continua, e a tela se liga de novo depois.
   const controller = new AbortController();
-  res.on('close', () => { if (!res.writableFinished) controller.abort(); });
-  const heartbeat = setInterval(() => { if (!res.writableEnded) res.write(': ping\n\n'); }, 15000);
-  res.on('close', () => clearInterval(heartbeat));
+  const run = openRun({ chatId: chat.id, owner: req.user.username, controller });
+  if (!run) return res.status(409).json({ error: 'Esta conversa ainda está respondendo. Espere terminar ou toque em Parar.', running: true });
+  req.run = run;
+  run.attach(res);
+  const send = run.emit;
+  // Agendamento: quem chama é o próprio servidor, com prazo; se ele desiste, a tarefa para.
+  if (unattended) res.on('close', () => { if (!res.writableFinished) controller.abort(); });
 
   // Trabalho = Agente sem terminal, com foco em documentos (estilo Cowork).
   const workMode = chat.mode === 'work';
@@ -1665,7 +1698,6 @@ app.post('/api/chats/:id/messages', uploadFiles, wrap(async (req, res) => {
   const codeRoot = codeRun ? workspaceDir(chat.id) : null;
   const autonomy = normalizeAutonomy(req.body?.autonomy);
   const planMode = agentMode && autonomy === 'plan';
-  if (agentMode) { activeAgents.add(chat.id); res.on('close', () => activeAgents.delete(chat.id)); }
   if (!regenerate) {
     // No modo Agente, os anexos também vão para a pasta de trabalho, para o agente manipulá-los.
     if (agentMode || codeRun) {
@@ -1680,7 +1712,7 @@ app.post('/api/chats/:id/messages', uploadFiles, wrap(async (req, res) => {
     send({ type: 'status', status: '' });
   }
   chat.model = req.body.model;
-  if (controller.signal.aborted && !regenerate) { saveChat(chat); return res.end(); }
+  if (controller.signal.aborted && !regenerate) { saveChat(chat); return; }
   saveChat(chat);
   send({ type: 'chat', chat: { id: chat.id, title: chat.title, mode: chat.mode, messages: chat.messages } });
   if (citedOff.length) send({ type: 'connectors', problems: citedOff.map(c => ({ name: c.name, error: c.missing === 'login' ? 'Entre no serviço em Configurações → Conectores.' : c.missing ? 'Complete o cadastro em Configurações → Conectores.' : 'Este conector está desligado em Configurações → Conectores.' })) });
@@ -1758,7 +1790,25 @@ app.post('/api/chats/:id/messages', uploadFiles, wrap(async (req, res) => {
     try { assistant.checkpoint = createCheckpoint(chat.id, root, { label: chat.temporary ? 'Conversa temporária' : text.slice(0, 80) }) || undefined; } catch { /* sem checkpoint nesta resposta */ }
     if (!assistant.checkpoint) { delete assistant.checkpoint; assistant.noCheckpoint = true; }
   }
+  run.track(assistant);
   const started = Date.now();
+  // Refazer guarda a resposta anterior como outra versão (dá para voltar a ela ou comparar).
+  const keepVersions = () => {
+    if (!previousAnswer) return;
+    const { versions: older = [], ...rest } = previousAnswer;
+    assistant.versions = [...older, rest].slice(-8);
+  };
+  // Tarefa longa: guarda o andamento de tempos em tempos. Se o programa reiniciar no meio, o que foi feito não some.
+  let savedSize = 0;
+  run.every(PROGRESS_SAVE_MS, () => {
+    const size = assistant.text.length + JSON.stringify(assistant.steps || []).length;
+    const stored = size !== savedSize && !chat.temporary && getChat(chat.id);
+    if (!stored) return;
+    savedSize = size;
+    keepVersions();
+    stored.messages = chat.messages.concat({ ...assistant, text: assistant.text.trim(), steps: (assistant.steps || []).map(s => (s.status === 'running' ? { ...s, status: 'stopped' } : s)), durationMs: Date.now() - started, stopped: true, partial: true });
+    try { saveChat(stored); } catch { /* tenta de novo na próxima vez */ }
+  });
   const onEvent = event => {
     if (event.type === 'text') assistant.text += event.delta;
     if (event.type === 'reasoning') assistant.reasoning += event.delta;
@@ -1801,6 +1851,39 @@ app.post('/api/chats/:id/messages', uploadFiles, wrap(async (req, res) => {
     onStatus: status => { if (/conversa/i.test(status)) assistant.adjusted = status; send({ type: 'status', status }); },
     attempt: async msgs => { const out = await run(msgs); send({ type: 'status', status: '' }); return out; }
   });
+  /** Tarefa do Agente que caiu no meio, ou que o modelo deu por encerrada com tarefas por começar:
+   *  segue de onde parou, sabendo o que já foi feito. */
+  const keepGoing = async attempt => {
+    let drops = 0;
+    let nudges = 0;
+    let note = RESUME_PROMPT;
+    for (let again = 0; ; again += 1) {
+      const listen = again ? event => watched(event.type === 'tool' ? { ...event, step: { ...event.step, id: `r${again}_${event.step.id}` } } : event) : watched;
+      const base = again ? [...messages, toProviderMessage(chat.id, { ...assistant, stopped: true }), { role: 'user', content: note }] : messages;
+      try {
+        const result = await recover(base, msgs => attempt(msgs, listen));
+        const waiting = (assistant.todos || []).filter(t => t.status === 'pending').map(t => t.content);
+        const asksUser = /\?["”»)*_\s]*$/.test(assistant.text);
+        if (!waiting.length || nudges >= 2 || asksUser || autonomy !== 'auto' || controller.signal.aborted) return result;
+        nudges += 1;
+        note = `Sua lista ainda tem tarefas por começar: ${waiting.join('; ')}. Continue agora, aproveitando o que já está gravado na pasta, até entregar o resultado pedido. Se alguma não for mais necessária, atualize a lista com update_todos. Só pare antes se depender de uma decisão do usuário; nesse caso, faça a pergunta.`;
+        if (assistant.text) onEvent({ type: 'text', delta: '\n\n' });
+      } catch (error) {
+        const reason = error.message || '';
+        const dropped = error.interrupted || (produced && failureKind(reason) === 'transient' && !/limite de uso|usage limit|quota|per day|daily/i.test(reason));
+        if (!dropped || controller.signal.aborted || drops >= 3) throw error;
+        drops += 1;
+        note = RESUME_PROMPT;
+        for (const step of assistant.steps || []) if (step.status === 'running') onEvent({ type: 'tool', step: { ...step, status: 'stopped' } });
+        assistant.resumed = drops;
+        send({ type: 'status', status: 'A ligação com o modelo caiu; retomando de onde parou…' });
+        await new Promise(resolve => { const timer = setTimeout(resolve, RESUME_WAIT_MS * drops); controller.signal.addEventListener('abort', () => { clearTimeout(timer); resolve(); }, { once: true }); });
+        if (controller.signal.aborted) return undefined;
+        send({ type: 'status', status: '' });
+        if (assistant.text) onEvent({ type: 'text', delta: '\n\n' });
+      }
+    }
+  };
   let recoveryLog = [];
   const preparedFor = new Set();
   const prepareConnectors = async () => {
@@ -1858,9 +1941,9 @@ app.post('/api/chats/:id/messages', uploadFiles, wrap(async (req, res) => {
         const channel = openChannel(gate, actions);
         try {
           const agent = { ...ctx, autonomy, gateUrl: `http://127.0.0.1:${PORT}/api/agent-gate`, gateToken: channel.token };
-          await recover(messages, msgs => streamChatGPT({ account: provider.id, model: modelID, messages: msgs, signal: controller.signal, onEvent: watched, agent, reasoningEffort: effort, web, connectors: codexConnectors }));
+          await keepGoing((msgs, listen) => streamChatGPT({ account: provider.id, model: modelID, messages: msgs, signal: controller.signal, onEvent: listen, agent, reasoningEffort: effort, web, connectors: codexConnectors }));
         } finally { channel.close(); }
-      } else await recover(messages, msgs => runAgent({ provider, model: modelID, messages: msgs, ctx, signal: controller.signal, onEvent: watched, effort, contextTokens: modelContext, toolOutputMax: saver.compactTools ? TOOL_OUTPUT_SHORT : undefined, toolset: { files: true, web: webTools, readOnly: planMode, extras: Object.keys(actions), commands: ctx.allowCommands } }));
+      } else await keepGoing((msgs, listen) => runAgent({ provider, model: modelID, messages: msgs, ctx, signal: controller.signal, onEvent: listen, effort, contextTokens: modelContext, toolOutputMax: saver.compactTools ? TOOL_OUTPUT_SHORT : undefined, toolset: { files: true, web: webTools, readOnly: planMode, extras: Object.keys(actions), commands: ctx.allowCommands } }));
     } else if (codeRun && provider.type === 'chatgpt') {
       const agent = { root: codeRoot, scratch: codeRoot, network: false, allowCommands: false, autonomy: 'auto', toolset: 'code' };
       await recover(messages, msgs => streamChatGPT({ account: provider.id, model: modelID, messages: msgs, signal: controller.signal, onEvent: watched, agent, reasoningEffort: effort, web, connectors: codexConnectors }));
@@ -1929,9 +2012,9 @@ app.post('/api/chats/:id/messages', uploadFiles, wrap(async (req, res) => {
       if (hint) assistant.errorHint = hint;
       recoveryLog = error.recoveryLog || [];
     }
-  } finally {
-    clearInterval(heartbeat);
   }
+  // Parar no meio não gera erro em todos os provedores (o ChatGPT só encerra); a marca vale para todos.
+  if (controller.signal.aborted) { assistant.stopped = true; delete assistant.error; }
   if (assistant.error) {
     // Sugere um modelo que respondeu bem recentemente (mesmo provedor primeiro).
     try {
@@ -1961,9 +2044,15 @@ app.post('/api/chats/:id/messages', uploadFiles, wrap(async (req, res) => {
   if (!changedFiles) delete assistant.noCheckpoint;
   if (linked) assistant.folderName = path.basename(root);
   // Página HTML criada na pasta nesta resposta: vira artefato (abre no painel ao terminar).
+  if (root || codeRoot) {
+    const received = [...(assistant.steps || []).filter(s => s.name === 'download_url').map(s => String(s.args?.path || '').replace(/^\.?\//, '')), ...(req.files || []).map(f => path.basename(f.originalname))];
+    try { const made = documentFiles(root || codeRoot, started, { skip: received }); if (made.length) assistant.documents = made; } catch { /* o painel Arquivos continua mostrando */ }
+  }
   if (!assistant.error && (root || codeRoot)) {
     try {
-      const pages = [...htmlFileArtifacts(root || codeRoot, started), ...pptxFileArtifacts(root || codeRoot, started)];
+      // Páginas baixadas da internet (leis, notícias) são fonte de pesquisa, não resultado: não viram cartão.
+      const fetched = (assistant.steps || []).filter(s => s.name === 'download_url').map(s => String(s.args?.path || '').replace(/^\.?\//, ''));
+      const pages = [...htmlFileArtifacts(root || codeRoot, started, { skip: fetched }), ...pptxFileArtifacts(root || codeRoot, started)];
       const inText = new Set(scanArtifacts(assistant.text).map(a => a.id));
       const extra = pages.filter(p => !inText.has(p.id));
       if (extra.length) assistant.fileArtifacts = extra;
@@ -1981,11 +2070,7 @@ app.post('/api/chats/:id/messages', uploadFiles, wrap(async (req, res) => {
       recordUse(req.user, provider, { tokens, costPerM: intel.billing === 'paid' ? intel.cost : null });
     } catch { /* o limite é só uma conta auxiliar */ }
   }
-  // Refazer guarda a resposta anterior como outra versão (dá para voltar a ela ou comparar).
-  if (previousAnswer) {
-    const { versions: older = [], ...rest } = previousAnswer;
-    assistant.versions = [...older, rest].slice(-8);
-  }
+  keepVersions();
   if (!assistant.reasoning) delete assistant.reasoning;
   const fresh = getChat(chat.id);
   if (fresh) {
@@ -1995,8 +2080,7 @@ app.post('/api/chats/:id/messages', uploadFiles, wrap(async (req, res) => {
     saveChat(fresh);
   }
   send({ type: 'done', message: assistant });
-  res.end();
-}));
+}
 
 // ---------- Notebook (no estilo do NotebookLM) ----------
 /** Modelos a tentar para um pedido interno (Notebook): o escolhido, ou os primeiros do Automático. */
@@ -2055,7 +2139,7 @@ app.get('/api/notebooks', nbRoute((req, res) => res.json({ notebooks: listNotebo
 app.post('/api/notebooks', nbRoute((req, res) => res.json({ notebook: publicNotebook(createNotebook(req.user.username, req.body || {})) })));
 app.get('/api/notebooks/:id', nbRoute((req, res) => res.json({ notebook: publicNotebook(ownNotebook(req)) })));
 app.patch('/api/notebooks/:id', nbRoute((req, res) => res.json({ notebook: publicNotebook(renameNotebook(req.user.username, req.params.id, req.body?.title)) })));
-app.delete('/api/notebooks/:id', nbRoute((req, res) => res.json({ ok: deleteNotebook(req.user.username, req.params.id) })));
+app.delete('/api/notebooks/:id', nbRoute((req, res) => { stopRun(`nb:${ownNotebook(req).id}`); res.json({ ok: deleteNotebook(req.user.username, req.params.id) }); }));
 
 // Fontes: arquivos (multipart "files"), link ({ url }) ou texto colado ({ text, name }).
 app.post('/api/notebooks/:id/sources', uploadFiles, nbRoute(async (req, res) => {
@@ -2098,31 +2182,42 @@ app.post('/api/notebooks/:id/chat', nbRoute(async (req, res) => {
   const question = String(req.body?.text || '').trim().slice(0, 8000);
   if (!question) return res.status(400).json({ error: 'Escreva uma pergunta.' });
   let { ctx } = chatMessages(nb, question);
-  res.setHeader('Content-Type', 'text/event-stream');
-  res.setHeader('Cache-Control', 'no-cache');
-  const send = payload => { if (!res.writableEnded) res.write(`data: ${JSON.stringify(payload)}\n\n`); };
   const controller = new AbortController();
-  res.on('close', () => { if (!res.writableFinished) controller.abort(); });
-  send({ type: 'citations', citations: ctx.citations });
+  const owner = req.user.username;
+  const run = openRun({ chatId: `nb:${nb.id}`, owner, controller });
+  if (!run) return res.status(409).json({ error: 'Este notebook ainda está respondendo à pergunta anterior.', running: true });
+  const answer = { question, text: '', citations: ctx.citations };
+  run.track(answer);
+  run.attach(res);
+  const save = (text, extra = {}) => appendChat(owner, nb.id, [
+    { id: newId('q'), role: 'user', text: question, at: Date.now() },
+    { id: newId('a'), role: 'assistant', text, at: Date.now(), ...extra }
+  ]);
+  run.emit({ type: 'citations', citations: ctx.citations });
   try {
     const build = budget => {
       const built = chatMessages(nb, question, budget);
-      if (budget !== CONTEXT_CHARS) { ctx = built.ctx; send({ type: 'citations', citations: ctx.citations }); }
+      if (budget !== CONTEXT_CHARS) { ctx = built.ctx; answer.citations = ctx.citations; run.emit({ type: 'citations', citations: ctx.citations }); }
       return built.messages;
     };
-    const { text, model } = await completeText(req.user, req.body?.model, build, { signal: controller.signal, onText: delta => send({ type: 'text', delta }) });
-    const used = Object.fromEntries(Object.entries(ctx.citations).filter(([n]) => text.includes(`[${n}]`)));
-    appendChat(req.user.username, req.params.id, [
-      { id: newId('q'), role: 'user', text: question, at: Date.now() },
-      { id: newId('a'), role: 'assistant', text, citations: used, model, at: Date.now() }
-    ]);
-    send({ type: 'done', model });
+    const { text, model } = await completeText(req.user, req.body?.model, build, { signal: controller.signal, onText: delta => { answer.text += delta; run.emit({ type: 'text', delta }); } });
+    if (controller.signal.aborted) throw new Error('Interrompido.'); // nem todo provedor avisa a interrupção com erro
+    save(text, { citations: Object.fromEntries(Object.entries(ctx.citations).filter(([n]) => text.includes(`[${n}]`))), model });
+    run.emit({ type: 'done', model });
   } catch (error) {
-    send({ type: 'error', error: controller.signal.aborted ? 'Interrompido.' : error.message });
-  }
-  res.end();
+    // Ninguém olhando: a falha fica na conversa, para a pergunta não sumir sem explicação.
+    if (!controller.signal.aborted && !run.clients) { try { save(`Não consegui responder: ${error.message}`); } catch { /* notebook apagado */ } }
+    run.emit({ type: 'error', error: controller.signal.aborted ? 'Interrompido.' : error.message });
+  } finally { run.close(); }
 }));
-app.delete('/api/notebooks/:id/chat', nbRoute((req, res) => res.json({ ok: clearChat(req.user.username, req.params.id) })));
+// A tela volta e se liga à resposta em andamento (204: não há nenhuma).
+app.get('/api/notebooks/:id/chat/run', nbRoute((req, res) => {
+  const run = getRun(`nb:${ownNotebook(req).id}`);
+  if (!run) return res.status(204).end();
+  run.attach(res, { resume: true });
+}));
+app.post('/api/notebooks/:id/chat/stop', nbRoute((req, res) => res.json({ ok: stopRun(`nb:${ownNotebook(req).id}`) })));
+app.delete('/api/notebooks/:id/chat', nbRoute((req, res) => { stopRun(`nb:${ownNotebook(req).id}`); res.json({ ok: clearChat(req.user.username, req.params.id) }); }));
 
 // Estúdio: gera em segundo plano; a tela acompanha pelo GET do notebook.
 const studioJobs = new Map(); // id da saída -> AbortController
@@ -2330,6 +2425,8 @@ app.listen(PORT, HOST, () => {
   // Publica o endereço fixo no site só no programa de verdade (cópias de teste rodam com CASA_TUNNEL=0).
   // A versão subiu bem: 20 s depois, conclui a atualização (se houver) e zera o contador de quedas.
   setTimeout(() => markBootOk(logError), 20000);
+  // Bibliotecas novas do Python da Cazia (só no programa de verdade; cópias de teste usam CASA_DATA_DIR).
+  if (!process.env.CASA_DATA_DIR) setTimeout(() => ensurePythonLibraries(), 30_000).unref();
   // Verifica atualizações uma vez por dia (o aviso aparece só para administradores).
   if (process.env.CAZIA_UPDATE_CHECK !== '0' && process.env.CASA_TUNNEL !== '0') {
     const daily = () => checkUpdate({ force: true }).catch(() => {});

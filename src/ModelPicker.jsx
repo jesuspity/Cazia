@@ -63,6 +63,7 @@ export default function ModelPicker({ status, selected, onSelect, favorites, onT
 
   useEffect(() => {
     if (!open) return;
+    setQuery('');
     inputRef.current?.focus();
     const close = event => { if (!wrapRef.current?.contains(event.target)) setOpen(false); };
     const esc = event => { if (event.key === 'Escape') setOpen(false); };

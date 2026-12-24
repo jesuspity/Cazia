@@ -1,11 +1,12 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { AudioLines, AlertCircle, ArrowUp, Search, Bot, Briefcase, Check, MoreHorizontal, SquareTerminal, FolderSearch, Cloud, HelpCircle, Globe, MessageSquare, Paperclip, Plug, Square, Telescope, Volume2, X } from 'lucide-react';
+import { AudioLines, AlertCircle, ArrowUp, Bot, Briefcase, Check, ChevronDown, SlidersHorizontal, SquareTerminal, FolderSearch, Cloud, HelpCircle, Globe, MessageSquare, Paperclip, Plug, Square, Telescope, Volume2, X } from 'lucide-react';
 import ModelPicker from './ModelPicker.jsx';
 import VoiceButton, { joinDictation } from './VoiceButton.jsx';
 import { speechSupported } from './speech.js';
 import { fileIcon } from './common.jsx';
 import { prettySize } from './api.js';
 import { AutonomyPicker } from './AgentUI.jsx';
+import ActionMenu, { usePhone } from './ActionMenu.jsx';
 
 const GROUP_ORDER = ['Serviços', 'Pasta de referência', 'Pasta do Agente', 'Anexos da conversa'];
 
@@ -14,7 +15,7 @@ export const MAX_FILES = 20;
 const ACCEPT_HINT = 'PDF (inclusive digitalizado), Word, Excel, PowerPoint, LibreOffice, imagens, texto, código e .zip';
 
 const MODES = [
-  { id: 'chat', label: 'Chat', icon: MessageSquare, title: 'Chat: conversa normal. No menu “…” liga Internet, Pesquisa profunda e Executar código.' },
+  { id: 'chat', label: 'Chat', icon: MessageSquare, title: 'Chat: conversa normal. No botão Ferramentas liga Internet, Pesquisa profunda e Executar código.' },
   { id: 'work', label: 'Trabalho', icon: Briefcase, title: 'Trabalho: lê seus documentos e entrega Word, Excel, PowerPoint e PDF prontos na pasta da conversa, sem terminal.', workOnly: true },
   { id: 'agent', label: 'Agente', icon: Bot, title: 'Agente: cria, executa e testa programas na pasta da conversa, dentro do sandbox (pode perguntar antes de agir).', agentOnly: true }
 ];
@@ -25,11 +26,16 @@ const PLACEHOLDERS = {
   work: 'Peça um trabalho: resumir estes PDFs, montar uma planilha, criar uma apresentação, organizar a pasta…',
   plan: 'Descreva a tarefa: o Agente vai investigar e propor um plano antes de mexer em algo…'
 };
+// No celular a frase precisa caber em uma linha.
+const PHONE_PLACEHOLDERS = { chat: 'Envie uma mensagem…', agent: 'Peça uma tarefa…', work: 'Peça um trabalho…', plan: 'Descreva a tarefa…' };
+
+const MODE_HINTS = { chat: 'Conversa normal', work: 'Lê seus documentos e entrega arquivos prontos', agent: 'Cria, executa e testa programas' };
+const allowedModes = (allowAgent, allowWork) => MODES.filter(m => (!m.agentOnly || allowAgent) && (!m.workOnly || allowWork));
 
 export function ModeSwitch({ mode, onChange, allowAgent, allowWork = allowAgent, disabled }) {
   return (
     <div className="mode-switch" role="radiogroup" aria-label="Modo">
-      {MODES.filter(m => (!m.agentOnly || allowAgent) && (!m.workOnly || allowWork)).map(({ id, label, icon: Icon, title }) => (
+      {allowedModes(allowAgent, allowWork).map(({ id, label, icon: Icon, title }) => (
         <button key={id} role="radio" aria-checked={mode === id} className={`mode-option ${id} ${mode === id ? 'active' : ''}`}
           onClick={() => onChange(id)} disabled={disabled} title={title}><Icon size={14} /><span>{label}</span></button>
       ))}
@@ -37,11 +43,26 @@ export function ModeSwitch({ mode, onChange, allowAgent, allowWork = allowAgent,
   );
 }
 
+/** Topo do celular com a conversa aberta: o título e, embaixo, o modo. Tocar troca o modo. */
+export function ConversationTitle({ title, mode, onChange, allowAgent, allowWork, disabled }) {
+  const modes = allowedModes(allowAgent, allowWork);
+  const current = modes.find(m => m.id === mode) || modes[0];
+  if (modes.length < 2) return <div className="conversation-title"><strong>{title}</strong></div>;
+  return (
+    <ActionMenu className="conversation-title" align="start" disabled={disabled} heading="Modo desta conversa" label={`${title}. Modo ${current.label}. Trocar o modo`} title={title}
+      items={modes.map(m => ({ id: m.id, label: m.label, icon: m.icon, on: m.id === current.id, hint: MODE_HINTS[m.id], run: () => onChange(m.id) }))}>
+      <strong>{title}</strong>
+      <span className="conversation-mode"><current.icon size={13} aria-hidden="true" />{current.label}<ChevronDown size={13} aria-hidden="true" /></span>
+    </ActionMenu>
+  );
+}
+
 export default function Composer({
   draft, setDraft, attachments, setAttachments, addFiles, dragging, mode, onMode, user, sending, status,
   selectedModel, onSelectModel, favorites, onToggleFavorite, onRefresh, onOpenSettings, currentModel, currentEffort, onEffort,
-  autonomy, onAutonomy, webOn, onToggleWeb, researchOn, onToggleResearch, codeOn, onToggleCode, tokenEstimate = 0, refData = null, onDrivePick, onDriveLink, onRefUpload, onRefLocal, onRefClear, isAdmin = false, onFind = null, services = [], connectorsAvailable, canTestModels, connectorsOn, onToggleConnectors, skills = [], onHelp, dictationInterim, setDictationInterim, voiceRef, voiceChat, onVoiceSend, speakOn, onToggleSpeak, speaking, onToggleVoiceChat, notify, onSend, onStop, textareaRef
+  autonomy, onAutonomy, webOn, onToggleWeb, researchOn, onToggleResearch, codeOn, onToggleCode, tokenEstimate = 0, refData = null, onDrivePick, onDriveLink, onRefUpload, onRefLocal, onRefClear, isAdmin = false, services = [], connectorsAvailable, canTestModels, connectorsOn, onToggleConnectors, skills = [], onHelp, dictationInterim, setDictationInterim, voiceRef, voiceChat, onVoiceSend, speakOn, onToggleSpeak, speaking, onToggleVoiceChat, notify, onSend, onStop, textareaRef
 }) {
+  const phone = usePhone();
   const fileInputRef = useRef(null);
   // Menu de skills: aparece quando a mensagem é só "/" ou "/pedaço-do-nome".
   const [slashIndex, setSlashIndex] = useState(0);
@@ -92,7 +113,7 @@ export default function Composer({
     document.addEventListener('mousedown', onDown);
     return () => { document.removeEventListener('keydown', onKey); document.removeEventListener('mousedown', onDown); };
   }, [moreMenu, driveMenu]);
-  // Menu "…": internet, pesquisa profunda, executar código e conectores.
+  // Menu Ferramentas: internet, pesquisa profunda, executar código e conectores.
   const chatLike = mode !== 'agent' && mode !== 'work';
   const extraOptions = [
     { id: 'web', label: 'Internet', icon: Globe, on: webOn, toggle: onToggleWeb, hint: 'Pesquisa e lê páginas e PDFs quando precisa', title: 'O modelo pode pesquisar na internet e ler páginas para responder.' },
@@ -102,6 +123,7 @@ export default function Composer({
     speechSupported && { id: 'speak', label: 'Falar as respostas', icon: Volume2, on: speakOn, toggle: onToggleSpeak, hint: 'Lê cada resposta em voz alta', title: 'Falar: ler as respostas em voz alta.' },
     connectorsAvailable && { id: 'connectors', label: 'Conectores', icon: Plug, on: connectorsOn, toggle: onToggleConnectors, hint: services.slice(0, 3).map(s => s.name).join(', ') + (services.length > 3 ? ' e outros' : ''), title: 'Deixa todos os seus serviços à disposição do modelo. Para usar um só, escreva @ e o nome dele.' }
   ].filter(Boolean);
+  const toolsOn = extraOptions.filter(o => o.on);
 
   // Ajusta a altura do campo de texto ao conteúdo.
   useEffect(() => {
@@ -109,7 +131,7 @@ export default function Composer({
     if (!el) return;
     el.style.height = 'auto';
     el.style.height = `${Math.min(el.scrollHeight, 220)}px`;
-  }, [draft, textareaRef]);
+  }, [draft, textareaRef, phone]);
 
   return (
     <footer className="composer-area">
@@ -186,33 +208,13 @@ export default function Composer({
             if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); onSend(); }
           }}
           onPaste={e => { const files = Array.from(e.clipboardData?.files || []); if (files.length) { e.preventDefault(); addFiles(files); } }}
-          placeholder={dragging ? 'Solte os arquivos aqui…' : PLACEHOLDERS[(mode === 'agent' || mode === 'work') && autonomy === 'plan' ? 'plan' : mode]}
+          placeholder={dragging ? 'Solte os arquivos aqui…' : (phone ? PHONE_PLACEHOLDERS : PLACEHOLDERS)[(mode === 'agent' || mode === 'work') && autonomy === 'plan' ? 'plan' : mode]}
           rows={1}
         />
         <div className="composer-toolbar">
           <div className="composer-tools">
             <input ref={fileInputRef} type="file" multiple hidden onChange={e => { addFiles(e.target.files); e.target.value = ''; }} />
             <input ref={refInput} type="file" hidden webkitdirectory="" directory="" multiple onChange={e => { onRefUpload?.(e.target.files); e.target.value = ''; }} />
-            <div className="ref-menu-wrap">
-              <button className={`composer-tool more-tool ${moreMenu ? 'open' : ''}`} disabled={sending} onClick={() => setMoreMenu(o => !o)} aria-haspopup="menu" aria-expanded={moreMenu} title="Mais opções: internet, pesquisa profunda, código e conectores"><MoreHorizontal size={18} /></button>
-              {moreMenu && (
-                <div className="ref-menu more-menu" role="menu" onMouseLeave={() => setMoreMenu(false)}>
-                  {extraOptions.map(o => (
-                    <button key={o.id} role="menuitemcheckbox" aria-checked={o.on} className={o.on ? 'on' : ''} onClick={() => { o.toggle(); if (o.id === 'research') setMoreMenu(false); }} title={o.title}>
-                      <span className="more-icon"><o.icon size={15} /></span><span className="more-text">{o.label}<small>{o.hint}</small></span>{o.on && <Check size={15} className="more-check" />}
-                    </button>
-                  ))}
-                  {onFind && (
-                    <button role="menuitem" className="phone-only" onClick={() => { setMoreMenu(false); onFind(); }}>
-                      <span className="more-icon"><Search size={15} /></span><span className="more-text">Procurar nesta conversa<small>Acha uma palavra e anda entre as ocorrências</small></span>
-                    </button>
-                  )}
-                </div>
-              )}
-            </div>
-            {extraOptions.filter(o => o.on).map(o => (
-              <button key={o.id} className={`web-toggle on icon-only ${o.id}`} disabled={sending} onClick={o.toggle} title={`${o.label} ligado. Clique para desligar.`} aria-label={`Desligar ${o.label}`}><o.icon size={14} /></button>
-            ))}
             {/* Anexar (só o clipe): arquivos do computador, Google Drive e pasta de referência num menu só. */}
             <div className="ref-menu-wrap">
               <button className={`composer-tool attach-tool ${driveMenu ? 'open' : ''} ${refData?.folder ? 'on' : ''}`} disabled={sending} onClick={() => setDriveMenu(o => !o)}
@@ -242,6 +244,22 @@ export default function Composer({
                 </div>
               )}
             </div>
+            <div className="ref-menu-wrap">
+              <button className={`composer-tool more-tool ${moreMenu ? 'open' : ''}`} disabled={sending} onClick={() => setMoreMenu(o => !o)} aria-haspopup="menu" aria-expanded={moreMenu} aria-label={toolsOn.length ? `Ferramentas. Ligadas: ${toolsOn.map(o => o.label).join(', ')}` : 'Ferramentas'} title="Ferramentas: internet, pesquisa profunda, código e conectores"><SlidersHorizontal size={17} />{phone && toolsOn.length > 0 && <i className="tool-count" aria-hidden="true">{toolsOn.length}</i>}</button>
+              {moreMenu && (
+                <div className="ref-menu more-menu" role="menu" onMouseLeave={() => { if (!phone) setMoreMenu(false); }}>
+                  {extraOptions.map(o => (
+                    <button key={o.id} role="menuitemcheckbox" aria-checked={o.on} className={o.on ? 'on' : ''} onClick={() => { o.toggle(); if (o.id === 'research') setMoreMenu(false); }} title={o.title}>
+                      <span className="more-icon"><o.icon size={15} /></span><span className="more-text">{o.label}<small>{o.hint}</small></span>{o.on && <Check size={15} className="more-check" />}
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+            {/* No celular os ligados viram o número no botão Ferramentas, para a barra não quebrar em duas linhas. */}
+            {!phone && toolsOn.map(o => (
+              <button key={o.id} className={`web-toggle on icon-only ${o.id}`} disabled={sending} onClick={o.toggle} title={`${o.label} ligado. Clique para desligar.`} aria-label={`Desligar ${o.label}`}><o.icon size={14} /></button>
+            ))}
             {(mode === 'agent' || mode === 'work') && <AutonomyPicker value={autonomy} onChange={onAutonomy} disabled={sending} />}
           </div>
           <div className="composer-actions">

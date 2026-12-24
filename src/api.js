@@ -96,28 +96,73 @@ export async function apiBlob(path, { json, signal } = {}) {
 }
 
 /** Faz POST e lê a resposta em streaming (eventos "data: {...}"). */
-export async function streamPost(path, body, { signal, onEvent, headers }) {
-  const response = await doFetch(path, { method: 'POST', body, signal, ...(headers ? { headers } : {}) });
+/** A ligação com o servidor caiu no meio (a resposta continua lá). */
+export class LostError extends Error { constructor(message = 'A ligação com a Cazia caiu.') { super(message); this.lost = true; } }
+const SILENCE_MS = 45_000; // com `pulse`, o servidor dá sinal a cada 15 s: silêncio maior é ligação morta
+const GATEWAY = new Set([502, 503, 504, 520, 521, 522, 523, 524, 530]); // o túnel responde, mas o programa não
+
+async function streamFrom(path, init, { signal, onEvent, pulse = false }) {
+  let response;
+  try { response = await doFetch(path, { ...init, signal }); } catch (error) { if (error instanceof OfflineError) throw new LostError(error.message); throw error; }
+  if (response.status === 204) return false;
   if (!response.ok || !response.body) {
     const payload = await response.json().catch(() => null);
-    throw new Error(payload?.error || `Erro HTTP ${response.status}`);
+    if (GATEWAY.has(response.status) && !payload?.error) throw new LostError();
+    throw Object.assign(new Error(payload?.error || `Erro HTTP ${response.status}`), { status: response.status, data: payload });
   }
   const reader = response.body.getReader();
   const decoder = new TextDecoder();
   let buffer = '';
-  while (true) {
-    const { value, done } = await reader.read();
-    if (done) break;
-    buffer += decoder.decode(value, { stream: true });
-    const blocks = buffer.split('\n\n');
-    buffer = blocks.pop() || '';
-    for (const block of blocks) {
-      const line = block.split('\n').find(l => l.startsWith('data:'));
-      if (!line) continue;
-      try { onEvent(JSON.parse(line.slice(5))); } catch { /* ignora trechos inválidos */ }
+  // Celular que dormiu ou trocou de rede: a leitura pode ficar parada para sempre, sem erro.
+  let lastByte = Date.now();
+  let giveUp;
+  const silent = new Promise((_, reject) => { giveUp = () => reject(new LostError()); });
+  silent.catch(() => {});
+  const check = limit => { if (Date.now() - lastByte > limit) giveUp(); };
+  const timer = pulse ? setInterval(() => check(SILENCE_MS), 5000) : 0;
+  const onVisible = () => { if (pulse && document.visibilityState === 'visible') check(20_000); };
+  document.addEventListener('visibilitychange', onVisible);
+  try {
+    await readEvents();
+  } catch (error) {
+    if (signal?.aborted) throw error.name === 'AbortError' ? error : new DOMException('Interrompido', 'AbortError');
+    throw error.lost ? error : new LostError();
+  } finally {
+    clearInterval(timer);
+    document.removeEventListener('visibilitychange', onVisible);
+    reader.cancel().catch(() => {});
+  }
+  return true;
+
+  async function readEvents() {
+    while (true) {
+      const { value, done } = await Promise.race([reader.read(), silent]);
+      if (done) break;
+      lastByte = Date.now();
+      buffer += decoder.decode(value, { stream: true });
+      const blocks = buffer.split('\n\n');
+      buffer = blocks.pop() || '';
+      for (const block of blocks) {
+        const line = block.split('\n').find(l => l.startsWith('data:'));
+        if (!line) continue;
+        try { onEvent(JSON.parse(line.slice(5))); } catch { /* ignora trechos inválidos */ }
+      }
     }
   }
 }
+export const streamPost = (path, body, { headers, ...options }) => streamFrom(path, { method: 'POST', body, ...(headers ? { headers } : {}) }, options);
+/** Liga a tela a uma resposta em andamento. Devolve false se ela já terminou. */
+export const streamGet = (path, options) => streamFrom(path, {}, options);
+
+/** Espera um pouco para tentar de novo; volta antes se a rede ou a tela voltarem. */
+export const untilBack = (ms, signal) => new Promise(resolve => {
+  const done = () => { clearTimeout(timer); window.removeEventListener('online', done); document.removeEventListener('visibilitychange', onVisible); signal?.removeEventListener('abort', done); resolve(); };
+  const onVisible = () => { if (document.visibilityState === 'visible') done(); };
+  const timer = setTimeout(done, ms);
+  window.addEventListener('online', done);
+  document.addEventListener('visibilitychange', onVisible);
+  signal?.addEventListener('abort', done);
+});
 
 export function formatTime(value) {
   if (!value) return '';

@@ -6,7 +6,7 @@ import path from 'node:path';
 import { extractDocumentText, decodeText } from './attachments.js';
 
 // Identificação genérica (sem dados do usuário ou do projeto) para os sites consultados.
-const USER_AGENT = 'Mozilla/5.0 (compatible; WebReader/1.0)';
+export const USER_AGENT = 'Mozilla/5.0 (compatible; WebReader/1.0)';
 const MAX_PAGE_BYTES = 15 * 1024 * 1024;
 const READ_CHARS = 15_000;
 const SEARCH_RESULTS = 8;
@@ -79,6 +79,17 @@ export async function fetchPublic(raw, { signal, headers = {}, timeout = 25_000 
   }
   throw new Error('Redirecionamentos demais.');
 }
+
+// ---------- Sites que não respondem ----------
+// O Planalto, por exemplo, não responde a alguns servidores (como o da VPS): depois da primeira falha, nem espera de novo.
+const silentHosts = new Map(); // host -> até quando não tentar
+export const hostOf = raw => { try { return new URL(raw).hostname; } catch { return ''; } };
+export function markSilent(raw) { silentHosts.set(hostOf(raw), Date.now() + 10 * 60_000); }
+export const isSilent = raw => (silentHosts.get(hostOf(raw)) || 0) > Date.now();
+/** O site não respondeu ou cortou a ligação (e não: o endereço está errado ou a página não existe)? */
+export const siteSilent = error => ['TimeoutError', 'AbortError'].includes(error?.name) || error?.message === 'fetch failed' || error?.message === 'terminated'
+  || /TIMEOUT|ECONNRESET|ECONNREFUSED|EHOSTUNREACH|ENETUNREACH|EPIPE/.test(String(error?.cause?.code || error?.code || ''));
+export const silentReason = raw => `${hostOf(raw) || raw} não respondeu a este servidor. Não insista neste endereço: ${/(^|\.)planalto\.gov\.br$/.test(hostOf(raw)) ? 'para o texto de leis e decretos, use get_law (portal oficial do Congresso) ou www2.camara.leg.br/legin' : 'use outra fonte (web_search ajuda a achar)'}.`;
 
 async function readBody(response, max) {
   const length = Number(response.headers.get('content-length') || 0);
@@ -253,10 +264,20 @@ export async function fetchPageText(raw, { signal, maxChars = 400_000 } = {}) {
 }
 
 export async function readUrl(raw, { signal, start = 0, full = false } = {}) {
-  const { response, url } = await fetchPublic(raw, { signal, headers: { Accept: 'text/html,application/xhtml+xml,application/pdf,*/*;q=0.8' } });
-  if (!response.ok) throw new Error(`A página respondeu HTTP ${response.status}.`);
-  const type = (response.headers.get('content-type') || '').toLowerCase();
-  const buffer = await readBody(response, MAX_PAGE_BYTES);
+  const headers = { Accept: 'text/html,application/xhtml+xml,application/pdf,*/*;q=0.8' };
+  const open = async address => {
+    const { response, url } = await fetchPublic(address, { signal, headers });
+    if (!response.ok) throw new Error(`A página respondeu HTTP ${response.status}.`);
+    return { url, type: (response.headers.get('content-type') || '').toLowerCase(), buffer: await readBody(response, MAX_PAGE_BYTES) };
+  };
+  let page;
+  if (isSilent(raw)) throw new Error(silentReason(raw));
+  try { page = await open(raw); } catch (error) {
+    if (signal?.aborted || !siteSilent(error)) throw error;
+    markSilent(raw);
+    throw new Error(silentReason(raw));
+  }
+  const { url, type, buffer } = page;
   const baseName = path.basename(url.pathname) || 'arquivo';
   let fileName = baseName;
   try { fileName = decodeURIComponent(baseName); } catch { /* nome com % solto: usa como está */ }

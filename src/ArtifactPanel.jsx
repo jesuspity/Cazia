@@ -90,7 +90,7 @@ function DownloadButton({ formats, onPick, busy }) {
   }, [open]);
   return (
     <span className="download-menu artifact-download" ref={ref}>
-      <button className="code-copy" onClick={() => setOpen(o => !o)} disabled={busy}>{busy ? <LoaderCircle size={14} className="spin" /> : <Download size={14} />} Baixar <ChevronDown size={12} /></button>
+      <button className="code-copy" onClick={() => setOpen(o => !o)} disabled={busy} aria-label="Baixar">{busy ? <LoaderCircle size={14} className="spin" /> : <Download size={14} />}<span>Baixar</span><ChevronDown size={12} /></button>
       {open && (
         <div className="download-dropdown">
           <div className="download-title">Baixar como</div>
@@ -336,7 +336,7 @@ export default function ArtifactPanel({ artifacts, activeId, live, sending, onSe
         </div>
         <div className="artifact-actions">
           {artifact.type === 'html' && !isLive && <button className="icon-button" onClick={openInTab} title="Abrir numa aba nova do navegador"><ExternalLink size={16} /></button>}
-          <button className="icon-button" onClick={() => setFull(f => !f)} title={full ? 'Reduzir' : 'Tela cheia'}>{full ? <Minimize2 size={16} /> : <Maximize2 size={16} />}</button>
+          <button className="icon-button full-toggle" onClick={() => setFull(f => !f)} title={full ? 'Reduzir' : 'Tela cheia'}>{full ? <Minimize2 size={16} /> : <Maximize2 size={16} />}</button>
           <button className="icon-button" onClick={onClose} title="Fechar painel"><X size={17} /></button>
         </div>
       </header>
@@ -381,8 +381,8 @@ export default function ArtifactPanel({ artifacts, activeId, live, sending, onSe
               <button className={editMode === 'code' ? 'on' : ''} onClick={() => switchMode('code')}><Code2 size={13} /> {artifact.type === 'planilha' ? 'CSV' : artifact.type === 'html' ? 'Código' : 'Markdown'}</button>
             </div>
           )}
-          {!isLive && !editing && <button className="code-copy" onClick={() => startEdit()}><Pencil size={14} /> Editar</button>}
-          {!editing && <button className="code-copy" onClick={copy}>{copied ? <Check size={14} /> : <Copy size={14} />}{copied ? 'Copiado' : 'Copiar'}</button>}
+          {!isLive && !editing && <button className="code-copy" onClick={() => startEdit()} aria-label="Editar"><Pencil size={14} /><span>Editar</span></button>}
+          {!editing && <button className="code-copy" onClick={copy} aria-label="Copiar">{copied ? <Check size={14} /> : <Copy size={14} />}<span>{copied ? 'Copiado' : 'Copiar'}</span></button>}
           {!isLive && !editing && <DownloadButton formats={formats} onPick={download} busy={busy} />}
         </div>
       </div>
